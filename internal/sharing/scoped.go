@@ -321,53 +321,46 @@ func (s renderObjects) ListExpired(ctx context.Context, now time.Time, limit int
 	return s.d.renderAll(ctx, objs)
 }
 
-// Update refuses to write back an object the viewer sees rendered
-// (refuseRendered).
+// Update refuses every write back of a whole object (refuseRendered).
 func (s renderObjects) Update(ctx context.Context, obj *storage.KnowledgeObject) error {
-	if err := s.refuseRendered(ctx, "update", obj); err != nil {
+	if err := refuseRendered("update", obj); err != nil {
 		return err
 	}
 	return s.ObjectStore.Update(ctx, obj)
 }
 
-// UpdateUnchanged refuses, as Update does, an object the viewer sees
-// rendered.
+// UpdateUnchanged refuses, as Update does, every whole object.
 func (s renderObjects) UpdateUnchanged(ctx context.Context, obj *storage.KnowledgeObject, changeSeq int64) error {
-	if err := s.refuseRendered(ctx, "update", obj); err != nil {
+	if err := refuseRendered("update", obj); err != nil {
 		return err
 	}
 	return s.ObjectStore.UpdateUnchanged(ctx, obj, changeSeq)
 }
 
-// Patch refuses, as Update does, an object part the viewer sees
-// rendered; a patch with no object part writes no field of the row.
+// Patch refuses, as Update does, an object part; a patch with no object
+// part writes no field of the row.
 func (s renderObjects) Patch(ctx context.Context, id string, p storage.ObjectPatchWrite) (storage.ObjectPatchResult, error) {
-	if err := s.refuseRendered(ctx, "patch", p.Object); err != nil {
+	if err := refuseRendered("patch", p.Object); err != nil {
 		return storage.ObjectPatchResult{}, err
 	}
 	return s.ObjectStore.Patch(ctx, id, p)
 }
 
-// refuseRendered fails with storage.ErrRestrictedViewer when obj is a
-// copy the viewer sees rendered: the stored row holds what the view
-// withheld or masked, and the copy a handler edited is the projection,
-// so written back it would erase the withheld fields and put the masked
-// text over the stored one. Only when the grants covering the object
-// project every field of its type and mask nothing is the row read
-// whole, and may it be written. A nil obj writes nothing and passes.
-func (s renderObjects) refuseRendered(ctx context.Context, op string, obj *storage.KnowledgeObject) error {
+// refuseRendered fails with storage.ErrRestrictedViewer for every whole
+// object a restricted viewer writes: the only copy it can read is
+// rendered, and a rendered copy never carries the row whole. Masked text
+// stands in for the stored one, and the classes, content hash, sealing
+// fields, expiry, session, reminder, reinforcement data and registry
+// influences are left out even when the covering grants project every
+// field and mask nothing; written back, the copy would erase them. A
+// restricted write lands on the stored row, read unscoped, through the
+// unscoped driver (service.writeTarget). A nil obj writes nothing and
+// passes.
+func refuseRendered(op string, obj *storage.KnowledgeObject) error {
 	if obj == nil {
 		return nil
 	}
-	a, err := s.d.attribute(ctx, []string{obj.ID})
-	if err != nil {
-		return fmt.Errorf("%s object %s: %w", op, obj.ID, err)
-	}
-	plan := s.d.v.ObjectPlan(a.of(obj.ID))
-	if !newFieldSet(plan.FieldsFor(obj.Type)).all || len(plan.Masked) > 0 {
-		return fmt.Errorf("%s object %s: the viewer sees it rendered, a write back would erase withheld fields and store masked text: %w", op, obj.ID, storage.ErrRestrictedViewer)
-	}
-	return nil
+	return fmt.Errorf("%s object %s: a restricted viewer's copy is rendered, a write back would erase what the render leaves out: %w", op, obj.ID, storage.ErrRestrictedViewer)
 }
 
 // ledgerEntities records every entity the scoped entity store releases.

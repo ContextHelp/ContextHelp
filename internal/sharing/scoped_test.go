@@ -112,8 +112,10 @@ func TestScopedRendersAndRecords(t *testing.T) {
 	assert.True(t, errors.Is(err, storage.ErrRestrictedViewer))
 }
 
-// A viewer whose policy projects every field may write an object back.
-func TestScopedEveryFieldMayUpdate(t *testing.T) {
+// A viewer whose policy projects every field still may not write its
+// copy back: the copy is rendered, so it lacks the fields the render
+// leaves out whatever the policy projects.
+func TestScopedEveryFieldMayNotWriteBack(t *testing.T) {
 	driver := storageutil.NewTestDriver(t)
 	ctx := scopedCtx(sharing.Unrestricted)
 	obj := noteObject()
@@ -129,7 +131,7 @@ func TestScopedEveryFieldMayUpdate(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, obj.Summaries, got.Summaries, "every field: nothing withheld")
 	got.Tags = append(got.Tags, storage.Tag{Label: "edited"})
-	require.NoError(t, st.Objects().Update(rctx, got))
+	require.ErrorIs(t, st.Objects().Update(rctx, got), storage.ErrRestrictedViewer)
 }
 
 // The ledger records entities, edges and both ends of each edge.

@@ -1052,16 +1052,27 @@ func isPageStub(obj *storage.KnowledgeObject) bool {
 // hash another object holds is not taken: the filled stub stores none,
 // as a body replacement does. It reports whether it settled the job;
 // false (a draft that stages items) leaves the stub to updateStored. The
-// row is written through st, as the submitting principal sees the store,
-// only while the stub is unchanged since it was loaded.
+// row is written only while the stub is unchanged since it was loaded,
+// through st, as the submitting principal sees the store. A restricted
+// principal's stub is the rendered copy, which the scoped store refuses
+// to write back: the stub row is loaded unscoped, keeps its owner's note,
+// and is written through the unscoped store with its own change_seq.
 func (p *WorkerPool) fillStub(ctx context.Context, st storage.StorageDriver, job *storage.Job, stub, draft *storage.KnowledgeObject, durationMs int64) bool {
 	staged, md, err := storageutil.TakeStagedItems(draft.Metadata)
 	if err != nil || len(staged) > 0 {
 		return false
 	}
+	stub, objs, err := p.stubRow(ctx, st, stub)
+	if err != nil {
+		p.retryOrFail(ctx, job, fmt.Sprintf("fill stub page object: %s", err), stub.ID)
+		return true
+	}
 	draft.Metadata = md
 	storage.DropInvalidTags(draft)
 	submission(job).Apply(draft)
+	if restrictedViewer(ctx) {
+		draft.InboxNote = stub.InboxNote
+	}
 	delete(draft.Metadata, storage.MetadataPageStub)
 	draft.ID = stub.ID
 	draft.CreatedAt = stub.CreatedAt
@@ -1080,7 +1091,7 @@ func (p *WorkerPool) fillStub(ctx context.Context, st storage.StorageDriver, job
 		}
 	}
 	uctx, upEv := p.announceUpdated(ctx, draft, []string{"raw_content", "text_content", "content_hash", "metadata", "pipeline"})
-	if err := st.Objects().UpdateUnchanged(uctx, draft, stub.ChangeSeq); err != nil {
+	if err := objs.UpdateUnchanged(uctx, draft, stub.ChangeSeq); err != nil {
 		p.retryOrFail(ctx, job, fmt.Sprintf("fill stub page object: %s", err), stub.ID)
 		return true
 	}
@@ -1103,6 +1114,21 @@ func (p *WorkerPool) fillStub(ctx context.Context, st storage.StorageDriver, job
 		})
 	}
 	return true
+}
+
+// stubRow is the stub row fillStub writes and the store it writes it
+// through: stub itself through st for an unrestricted principal; for a
+// restricted one, whose stub is the rendered copy, the row read unscoped
+// and the unscoped store.
+func (p *WorkerPool) stubRow(ctx context.Context, st storage.StorageDriver, stub *storage.KnowledgeObject) (*storage.KnowledgeObject, storage.ObjectStore, error) {
+	if !restrictedViewer(ctx) {
+		return stub, st.Objects(), nil
+	}
+	row, err := p.store.Objects().Get(ctx, stub.ID)
+	if err != nil {
+		return stub, nil, fmt.Errorf("load stub row: %w", err)
+	}
+	return row, p.store.Objects(), nil
 }
 
 // settledBeforePipeline settles job when it must not reach its pipeline,
