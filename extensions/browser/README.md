@@ -626,9 +626,10 @@ later full-tab page) and in-page UI. They never import from
   `--raised`, `--disabled`/`-foreground`, `--border-strong`/`-stronger`, the
   status fills `--success-bg`, `--warning-bg`, `--info-bg`,
   `--destructive-bg`/`-border`) plus `--stance-*`, light and dark
-  (`prefers-color-scheme`), and the two outlines drawn over web pages,
-  `--ingest` (ingest preview) and `--picker-outline` (element picker), one
-  value for both schemes, 3:1 on a white and on a black page. `--input` is
+  (`prefers-color-scheme`), and the ingest preview outline drawn over web
+  pages, `--ingest`, one value for both schemes, 3:1 on a white and on a
+  black page (the element picker's hover outline is two-toned, ink with a
+  white halo, so it shows on either). `--input` is
   the edge of fields, checkboxes, radios and the switch's off track: their
   only boundary, so 3:1 on every surface. Hover (`--accent`), pressed
   (`--accent-pressed`, a 1.1:1 step past hover), `--raised` and
@@ -1098,7 +1099,8 @@ fixtures and the options, side panel and badge helpers.
 | `options` | Test connection on the Servers page, in the side panel with a server URL that is not valid and on the options page with a token dpkms rejects (401): the result beside the button, the field marked invalid with its message, and focused | runs |
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
-| `capture` | Capture page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; Esc during Pick element: no error, no element POST; Pick element stages without a POST, Capture element sends exactly one element POST carrying the element, note and tag; Pick again replaces, Clear removes; ctxt in a popup window follows the last focused normal window and takes a route handed for it; Capture page with a mention, in a tab and in a popup window: the panel keeps "Captured.", the Recent tab and the mention in Captured before's Details, no alert | runs |
+| `element-tab` | the Element tab per drawn state (a picture of each in the output directory): empty (Pick an element, Capture 0 elements off); picking (the panel's card with Done picking focused, Finish picking first off; in the page the bar, 500 px, centred near the bottom, "n staged" counting, numbered outlines; a click on a staged element removes it; Done picking takes the bar off); the bar's Clear empties the list and picking goes on, Done (Esc) and Esc end it, the list kept, no alert; one staged (row with Remove, no Clear all; Capture element sends one POST with hint and note, once); three staged (numbered rows, Clear all, "Hints · applied to all 3"; Capture 3 elements sends one POST, elements in order, each selector of tag names and positions only, no id, class or attribute value of the page, each naming its element alone); Remove keeps focus in the list, Clear all puts it on Pick an element; nothing sent before Capture; on a page of custom (`my-widget`), unknown (`jane123`) and SVG elements, the custom and unknown ones go as `*:nth-child(n)` steps and their names never in a selector, an SVG tag by its name | runs |
+| `capture` | Capture page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; ctxt in a popup window follows the last focused normal window and takes a route handed for it; Capture page with a mention, in a tab and in a popup window: the panel keeps "Captured.", the Recent tab and the mention in Captured before's Details, no alert | runs |
 | `badge` | badge `1` within 1.5 s of revisiting a captured page, green with "Captured 1 time"; lookups off: grey dash; a page captured here counted once its job settles, no reload; captured while dpkms is down: amber "1 capture queued" over the count; wrong token: red `!` | runs |
 | `menus` | the five context menu items exist and the quick note is gone (titles are pinned in unit tests: no browser API reads them); the keyboard commands say "Capture the current page" / "Capture the selected text" | runs |
 | `sidepanel` | The Page tab shows a page put in over the API as captured before, Capture page (not Update: no source key), and the object (named by its source URL) in Details | runs |
@@ -1333,10 +1335,11 @@ what is asked and when.
 
 ## Content script
 
-The content script answers five requests from the worker:
+The content script answers six requests from the worker:
 `content.extract` with a kind, `content.openCard` (see the in-page card),
 `content.preview` (see the ingest preview), `content.unmark` (see
-Pending captures) and `content.items` (counts only: see List items). It accepts them from the extension's own contexts only
+Pending captures), `content.items` (counts only: see List items) and
+`content.pick.stop` (ends the Element tab's picking: see the side panel). It accepts them from the extension's own contexts only
 (the worker, or an extension page outside a tab such as the side panel:
 the transport cannot tell those apart) and refuses them from a content
 script, an extension page in a tab or a page's own script. It never calls
@@ -1387,14 +1390,32 @@ registered.
 - `selection`: the selected text, the nearest heading before it, and a
   quote anchor (`exact`, `prefix`, `suffix`, 32 characters of context each
   side, whitespace collapsed) for repainting the highlight later.
-- `element` with a `selector` (capture mode's Pick element, which already
-  picked it): the one element the selector names, as markdown, with no
-  picker; a selector that names none, several, or is not one is refused
-  (`ElementNotFound`), and one that is not text or past 4 KiB is refused.
+- `element` with a `selector` (already picked: capture mode's Pick
+  element, or the Element tab's staged list on send): the one element the
+  selector names, as markdown, with no picker; a selector that names none,
+  several, or is not one is refused (`ElementNotFound`), and one that is
+  not text or past 4 KiB is refused.
 - `element`: an outline follows the pointer; click picks, Esc cancels.
-  Returns a CSS selector that matches only the picked element, and the
+  Returns a CSS selector that matches only the picked element, a short
+  label for showing it (`tag.firstclass`, at most 40 characters), and the
   element as markdown. Only real user input counts: events a page script
   dispatches (`isTrusted` false) cannot pick, move the outline or cancel.
+- `element` with `staged` (the Element tab picking): the same pick, with
+  the selectors already staged drawn outlined and numbered and the picker
+  bar shown (see the Element tab under the side panel). At most 50
+  selectors of at most 4 KiB each, never with `selector`. The answer also
+  names the place in that list of the element clicked, when it is one the
+  staged selectors name now (a number, nothing of the page), so a click
+  removes the element drawn with that number even when the page moved
+  things round since it was staged. Done or Clear on the bar while it
+  stays up between rounds ends the next round at once.
+- A selector is made of positions only: a `>` path of standard HTML tag
+  names (`p`, `table:nth-of-type(2)`) and `*:nth-child(n)` for a custom or
+  unknown element, climbed toward the root until it names one element. No
+  id, class, attribute or custom element name goes in, so no page value
+  can reach the server through a selector, and selectors are not run
+  through the redactor. The label is shown in the panel only and never
+  sent.
 
 Page and element markdown is capped at 512 KiB, ending with
 `[truncated by ctxt-browser]` when cut. Tables come out as pipe tables.
@@ -2145,10 +2166,10 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
 - The submit is "Update" on the Page tab when the lookup found the object
   kept under the page's address as its source key in the active profile:
   the server then updates that object in place, however old. Otherwise
-  "Capture page"; Selection and Element always say "Capture selection" /
-  "Capture element". With no profile picked or set, it stays "Capture
-  page". The one function behind it is `primaryLabel` in
-  `capture/primary.ts`. The page's read carries the canonical URL it was
+  "Capture page"; Selection always says "Capture selection", and Element
+  follows its list (below). With no profile picked or set, it stays
+  "Capture page". The words come from `primaryLabel` in
+  `capture/primary.ts`, read through `submitLabel` (below). The page's read carries the canonical URL it was
   looked up for; a read about another page (one from before a tab switch,
   kept while the next read is in flight or has failed) shows no banner and
   no Update.
@@ -2163,21 +2184,46 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
   site the domain lists now leave out, gives no text. A tab that cannot be
   read shows only the line under it; the capture reads the selection
   itself.
-- Element tab: picking stages, it never sends. "Pick element" runs the
-  picker in the page; the element clicked is shown in the tab (its text,
-  cut short, and its selector) and nothing is stored or sent. Hints, note,
-  stance are filled as on the other tabs, and "Capture element"
-  (or Enter in a field) sends it: the worker reads the element again by its
-  selector and stages and submits that one capture. "Capture element" is off
-  until an element is picked. "Pick again" replaces it; "Clear" removes it.
-  Esc in the page ends the pick with no error and nothing staged. One
-  element at a time.
-- The picked element is part of the draft (below): kept across kind tabs,
-  other tabs and a related object and back, dropped on send, Clear or
-  closing the panel. Like the rest of the draft it is not cleared when the
-  followed tab navigates, but it is only sent from the page it was picked
-  on: elsewhere the tab says so and "Capture element" stays off until that
-  page is shown again or another element is picked.
+- Element tab: a list of picked elements sent as one capture. Picking
+  stages, it never sends.
+  - Empty: "Pick parts of this page" with "Pick an element".
+  - Picking: the tab shows "Picking on the page" with Done picking (focused)
+    and the list as it grows, without remove buttons. The page shows each
+    staged element outlined with "n · label" above it and the picker bar
+    at the bottom: Picking, "n staged · click to add, click again to
+    remove" (announced politely), Clear and Done (Esc). A click adds an
+    element, a click on a staged one removes it, Clear empties the list and
+    picking goes on; Done, Esc, Done picking and closing the panel end it,
+    as does another tab or another page in this one becoming the shown
+    page (a pick answered after that is not added). A pick that fails
+    takes the picker off the page too. The panel asks the page for one
+    pick at a time, naming the staged selectors; a round left idle for 20
+    seconds is asked again, so picking waits as long as the user does. The
+    bar only takes the user's own clicks. There is no stance
+    on the bar: the stance is set in the panel, one for the whole capture.
+  - Staged: "Staged · 1 element" or "Staged · n elements, one capture";
+    rows with their number (when there are several), a picture of the kind
+    (chart, quote, table, text), the label, a two-line preview and Remove;
+    Clear all when there are several; "+ Pick another element". After
+    Remove, focus goes to the next row's Remove (the last row's when it was
+    last) or to Pick an element when none is left; after Clear all, to Pick
+    an element. With several, the hints label reads "Hints · applied to all
+    n".
+  - At most 50 elements: a pick past that is not added and the tab says
+    "At most 50 elements go in one capture. Remove one to add another."
+  - The submit reads "Finish picking first" (off) while picking, "Capture
+    element" for one and "Capture n elements" for several ("Capture 0
+    elements", off, for none): `submitLabel` in
+    `src/entrypoints/sidepanel/capture/submit-label.ts`, the one function
+    the form's submit reads. On send the worker reads each element again by
+    its selector in the page, in order, and stages and submits one capture
+    whose `elements[]` keep that order.
+- The staged elements are part of the draft (below): kept across kind tabs,
+  other tabs and a related object and back, dropped on send, Clear all or
+  closing the panel. Like the rest of the draft they are not cleared when
+  the followed tab navigates, but they are only sent from the page they
+  were picked on: elsewhere the tab says so and the submit stays off until
+  that page is shown again or the list is picked again.
 - The active tab is the one in the window the sidebar acts on: its own in
   the side panel, the last focused normal window when ctxt is a window
   (see Where ctxt opens).
@@ -2200,7 +2246,7 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
 - Keyboard: kind tabs (arrow keys), the body, hints, note, stance
   (keys 1–5), then the footer: "Saving to", submit; Enter in a single-line
   field submits (in hints, Enter first accepts an open completion).
-- The draft (kind, hints, note, picked stance, picked element) is kept
+- The draft (kind, hints, note, picked stance, staged elements) is kept
   in memory for as long as the panel is open: opening a related object and
   going Back finds it as it was. Closing the panel drops it.
 
