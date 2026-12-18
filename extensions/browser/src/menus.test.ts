@@ -3,7 +3,7 @@ import { NotImplemented, type CaptureRequest } from './services/contracts';
 import type { Gestures } from './gestures';
 import type { PendingRoute } from './routes/handoff';
 import { sidebarNavigator } from './worker/testing/navigator';
-import { MENUS, createMenus, handleMenuClick, registerMenus } from './menus';
+import { CONTENT_CONTEXTS, MENUS, createMenus, handleMenuClick, registerMenus } from './menus';
 
 type Tab = { id?: number; windowId?: number };
 type ClickListener = (info: { menuItemId: string | number }, tab?: Tab) => void;
@@ -57,13 +57,26 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 describe('context menus', () => {
   it('declares the menu items, their contexts and sentence-case titles', () => {
     expect(MENUS.map(({ id, contexts }) => [id, contexts])).toEqual([
-      ['clip-page', ['page']],
       ['clip-selection', ['selection']],
-      ['clip-element', ['all']],
-      ['note', ['action']],
-      ['open-panel', ['action', 'page']],
+      ['clip-page', ['page', 'selection']],
+      ['clip-element', [...CONTENT_CONTEXTS]],
+      ['open-panel', ['page']],
+      ['open-panel-toolbar', ['action']],
     ]);
     for (const { title } of MENUS) expect(title).toMatch(/^[A-Z][^A-Z]*$/);
+  });
+
+  // The browser lists an extension's items in the order they were created.
+  it.each([
+    ['page', ['Capture page to ctxt', 'Capture element to ctxt', 'Open ctxt side panel']],
+    ['selection', ['Capture selection to ctxt', 'Capture page to ctxt', 'Capture element to ctxt']],
+    ['action', ['Open side panel']],
+  ] as const)('right-click on the %s lists the items as drawn', (context, titles) => {
+    expect(MENUS.filter((m) => (m.contexts as readonly string[]).includes(context)).map((m) => m.title)).toEqual(titles);
+  });
+
+  it('the verb is "capture" everywhere and there is no quick note', () => {
+    for (const { title } of MENUS) expect(title).not.toMatch(/\b(clip|note)\b/i);
   });
 
   it('creates every item once, after clearing the old ones', async () => {
@@ -97,10 +110,16 @@ describe('context menus', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it('note opens the panel, where the note form is', async () => {
-    await handleMenuClick('note', { id: 4 }, gestures());
+  it('open-panel-toolbar opens the panel for the clicked tab', async () => {
+    await handleMenuClick('open-panel-toolbar', { id: 4 }, gestures());
     expect(sideOpen).toHaveBeenCalledWith({ tabId: 4 });
     expect(routes).toEqual([{ path: '/' }]);
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('an item no longer declared (the old quick note) does nothing', async () => {
+    await handleMenuClick('note', { id: 4 }, gestures());
+    expect(sideOpen).not.toHaveBeenCalled();
     expect(request).not.toHaveBeenCalled();
   });
 
@@ -135,7 +154,7 @@ describe('context menus', () => {
     expect(request).not.toHaveBeenCalled();
   });
 
-  it.each([['clip-page'], ['clip-element'], ['note'], ['open-panel']])('%s never asks for the card', async (id) => {
+  it.each([['clip-page'], ['clip-element'], ['open-panel'], ['open-panel-toolbar']])('%s never asks for the card', async (id) => {
     openCard.mockResolvedValue(true);
     await handleMenuClick(id, { id: 4 }, gestures());
     expect(openCard).not.toHaveBeenCalled();

@@ -276,6 +276,10 @@ export interface CaptureStoreOptions {
   now?: () => number;
   newId?: () => string;
   newKey?: () => string;
+  /** After every write of a capture record (the toolbar badge reads queued and failed captures). */
+  onChange?: () => void;
+  /** After a server job moved a capture to done or failed, with the capture as saved. */
+  onSettled?: (capture: Capture) => void;
 }
 
 const IN_FLIGHT: readonly CaptureState[] = ['queued', 'sent'];
@@ -304,8 +308,23 @@ export function createCaptureStore({
   now = Date.now,
   newId = () => crypto.randomUUID(),
   newKey = () => crypto.randomUUID(),
+  onChange = () => undefined,
+  onSettled = () => undefined,
 }: CaptureStoreOptions) {
-  const captures = defineModel({ name: 'captures', schema: captureSchema, adapter });
+  const model = defineModel({ name: 'captures', schema: captureSchema, adapter });
+  // Every write goes through here, so onChange misses none.
+  const captures = {
+    find: (id: string) => model.find(id),
+    all: () => model.all(),
+    async save(c: Capture): Promise<void> {
+      await model.save(c);
+      onChange();
+    },
+    async delete(id: string): Promise<void> {
+      await model.delete(id);
+      onChange();
+    },
+  };
   const payloads = defineModel({ name: 'capturePayloads', schema: payloadSchema, adapter });
 
   async function load(id: string): Promise<Capture> {
@@ -497,11 +516,13 @@ export function createCaptureStore({
       for (const c of await waiting(serverOrigin)) {
         if (c.jobId !== jobId) continue;
         if (outcome.status === 'completed') {
-          await move(c.id, 'done', { error: undefined, ...(outcome.objectId ? { objectId: outcome.objectId } : {}) });
+          onSettled(
+            await move(c.id, 'done', { error: undefined, ...(outcome.objectId ? { objectId: outcome.objectId } : {}) }),
+          );
         } else if (outcome.status === 'cancelled') {
           await move(c.id, 'cancelled', { error: outcome.error || undefined });
         } else {
-          await move(c.id, 'failed', { error: outcome.error || JOB_FAILED });
+          onSettled(await move(c.id, 'failed', { error: outcome.error || JOB_FAILED }));
         }
         moved.push(c.id);
       }

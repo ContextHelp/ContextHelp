@@ -1,6 +1,7 @@
 import type { Lookup } from '../services/contracts';
-import { BADGE_BACKGROUND, BADGE_TEXT } from '../ui/badge-colors';
+import { BADGE_COUNT, BADGE_ERROR, BADGE_OFF, BADGE_QUEUED } from '../ui/badge-colors';
 import { BADGE_DEBOUNCE_MS, BadgeController, type BadgeDeps } from './badge';
+import { BADGE_TITLE, LOOKUPS_OFF_TEXT, NO_STATUS, type BadgeStatus } from './state';
 
 const PAGE = 'https://example.com/a';
 
@@ -14,23 +15,38 @@ function world(answer: (url: string) => Lookup | null = (url) => ({ url, total: 
   const deps = {
     lookups: { forUrl, active: jest.fn(async (): Promise<boolean> => true) },
     tabsGranted: jest.fn(async (): Promise<boolean> => true),
+    status: jest.fn(async (): Promise<BadgeStatus> => NO_STATUS),
     action: {
       setBadgeText: jest.fn(async (_: { tabId?: number; text: string }) => undefined),
       setBadgeBackgroundColor: jest.fn(async (_: { tabId?: number; color: string }) => undefined),
       setBadgeTextColor: jest.fn(async (_: { tabId?: number; color: string }) => undefined),
+      setTitle: jest.fn(async (_: { tabId?: number; title: string }) => undefined),
     },
     tabs: {
       get: jest.fn(async (id: number) => ({ id, url: PAGE, incognito: false })),
-      query: jest.fn(async (_: object): Promise<Array<{ id?: number }>> => [{ id: 1 }, { id: 2 }, {}]),
+      query: jest.fn(async (_: object): Promise<Array<{ id?: number; url?: string }>> => [{ id: 1 }, { id: 2 }, {}]),
     },
   } satisfies BadgeDeps;
   const badge = new BadgeController(deps);
-  const texts = () => deps.action.setBadgeText.mock.calls.map(([a]) => a);
+  // Tab badges only: the global one (no tabId) is read with shown(undefined).
+  const texts = () => deps.action.setBadgeText.mock.calls.map(([a]) => a).filter((a) => a.tabId !== undefined);
+  /** The latest text, fill, text colour and title painted on `tabId` (undefined: the global badge). */
+  const shown = (tabId?: number) => {
+    const last = <T extends { tabId?: number }>(calls: Array<[T]>) =>
+      calls.map(([a]) => a).filter((a) => a.tabId === tabId).at(-1);
+    return {
+      text: last(deps.action.setBadgeText.mock.calls)?.text,
+      background: last(deps.action.setBadgeBackgroundColor.mock.calls)?.color,
+      color: last(deps.action.setBadgeTextColor.mock.calls)?.color,
+      title: last(deps.action.setTitle.mock.calls)?.title,
+    };
+  };
   return {
     deps,
     badge,
     forUrl,
     texts,
+    shown,
     holdLookups: () => (hold = true),
     releaseLookup: () => release?.(),
   };
@@ -45,13 +61,12 @@ beforeEach(() => jest.useFakeTimers());
 afterEach(() => jest.useRealTimers());
 
 describe('known-page badge', () => {
-  it('shows the count for a known page, in the theme colours', async () => {
+  it('shows the count for a known page, green, with its tooltip', async () => {
     const w = world();
     w.badge.onUpdated(7, { status: 'complete' }, { id: 7, url: PAGE });
     await settle();
     expect(w.texts()).toEqual([{ tabId: 7, text: '3' }]);
-    expect(w.deps.action.setBadgeBackgroundColor).toHaveBeenCalledWith({ tabId: 7, color: BADGE_BACKGROUND });
-    expect(w.deps.action.setBadgeTextColor).toHaveBeenCalledWith({ tabId: 7, color: BADGE_TEXT });
+    expect(w.shown(7)).toEqual({ text: '3', ...BADGE_COUNT, title: 'Captured 3 times' });
   });
 
   it('shows nothing for an unknown page (total 0) or a page not looked up', async () => {
@@ -132,7 +147,7 @@ describe('known-page badge', () => {
     expect(w.forUrl).not.toHaveBeenCalled();
   });
 
-  it('clears every badge when lookups go off, and drops an answer still in flight', async () => {
+  it('shows the grey dash on every tab when lookups go off, and drops an answer still in flight', async () => {
     const w = world();
     w.holdLookups();
     w.badge.onUpdated(7, { status: 'complete' }, { id: 7, url: PAGE });
@@ -140,14 +155,26 @@ describe('known-page badge', () => {
 
     w.deps.lookups.active.mockResolvedValue(false);
     await w.badge.refresh();
+    const dash = { text: LOOKUPS_OFF_TEXT, ...BADGE_OFF, title: BADGE_TITLE };
     expect(w.texts()).toEqual([
-      { tabId: 1, text: '' },
-      { tabId: 2, text: '' },
+      { tabId: 1, text: LOOKUPS_OFF_TEXT },
+      { tabId: 2, text: LOOKUPS_OFF_TEXT },
     ]);
+    expect(w.shown(1)).toEqual(dash);
+    // A tab never painted (a new one) shows the global badge.
+    expect(w.shown()).toEqual(dash);
 
     w.releaseLookup();
     await settle(0);
     expect(w.texts()).toHaveLength(2);
+  });
+
+  it('shows the grey dash without the tabs grant', async () => {
+    const w = world();
+    w.deps.tabsGranted.mockResolvedValue(false);
+    await w.badge.refresh();
+    expect(w.shown().text).toBe(LOOKUPS_OFF_TEXT);
+    expect(w.forUrl).not.toHaveBeenCalled();
   });
 
   it('refreshes the active tabs when lookups are on', async () => {
@@ -161,5 +188,114 @@ describe('known-page badge', () => {
       { tabId: 5, text: '' },
       { tabId: 5, text: '3' },
     ]);
+  });
+});
+
+describe('badge precedence across tabs', () => {
+  it('queued captures show on every tab over its count, amber, and the count comes back once sent', async () => {
+    const w = world();
+    w.badge.onUpdated(7, { status: 'complete' }, { id: 7, url: PAGE });
+    await settle();
+    w.deps.tabs.query.mockResolvedValue([{ id: 7 }, { id: 8 }]);
+
+    w.deps.status.mockResolvedValue({ queued: { 'http://localhost:8080': 2 }, error: false });
+    await w.badge.statusChanged();
+    const queued = { text: '2', ...BADGE_QUEUED, title: '2 captures queued' };
+    expect(w.shown(7)).toEqual(queued);
+    expect(w.shown(8)).toEqual(queued);
+    expect(w.shown()).toEqual(queued);
+
+    w.deps.status.mockResolvedValue(NO_STATUS);
+    await w.badge.statusChanged();
+    expect(w.shown(7)).toEqual({ text: '3', ...BADGE_COUNT, title: 'Captured 3 times' });
+    expect(w.shown(8).text).toBe('');
+    expect(w.shown().text).toBe('');
+  });
+
+  it('an error shows over queued captures and counts, red "!"', async () => {
+    const w = world();
+    w.badge.onUpdated(7, { status: 'complete' }, { id: 7, url: PAGE });
+    await settle();
+    w.deps.tabs.query.mockResolvedValue([{ id: 7 }]);
+    w.deps.status.mockResolvedValue({ queued: { a: 2 }, error: true });
+    await w.badge.statusChanged();
+    expect(w.shown(7)).toEqual({ text: '!', ...BADGE_ERROR, title: BADGE_TITLE });
+  });
+
+  it('a lookup answered while captures are queued keeps the queued badge', async () => {
+    const w = world();
+    w.deps.status.mockResolvedValue({ queued: { a: 1 }, error: false });
+    await w.badge.refresh();
+    w.badge.onUpdated(7, { status: 'complete' }, { id: 7, url: PAGE });
+    await settle();
+    expect(w.shown(7).text).toBe('1');
+    expect(w.shown(7).title).toBe('1 capture queued');
+  });
+});
+
+describe('a settled capture refreshes its page', () => {
+  it('looks up again the tabs showing the page, fragment and all', async () => {
+    const w = world();
+    w.deps.tabs.query.mockResolvedValue([
+      { id: 7, url: `${PAGE}#part` },
+      { id: 8, url: 'https://example.com/other' },
+    ]);
+    w.badge.pageChanged(PAGE);
+    await settle();
+    expect(w.deps.tabs.query).toHaveBeenCalledWith({});
+    expect(w.forUrl.mock.calls).toEqual([[`${PAGE}#part`]]);
+    expect(w.texts()).toEqual([{ tabId: 7, text: '3' }]);
+  });
+
+  it('does nothing while lookups are off', async () => {
+    const w = world();
+    w.deps.lookups.active.mockResolvedValue(false);
+    w.deps.tabs.query.mockResolvedValue([{ id: 7, url: PAGE }]);
+    w.badge.pageChanged(PAGE);
+    await settle();
+    expect(w.forUrl).not.toHaveBeenCalled();
+  });
+});
+
+describe('worker start', () => {
+  it('paints the global badge and leaves the counts the tabs still show; nothing is looked up', async () => {
+    const w = world();
+    w.deps.tabs.query.mockResolvedValue([{ id: 7, active: true } as { id: number }]);
+    await w.badge.start();
+    await settle();
+    expect(w.shown()).toEqual({ text: '', background: undefined, color: undefined, title: BADGE_TITLE });
+    expect(w.texts()).toEqual([]);
+    expect(w.forUrl).not.toHaveBeenCalled();
+  });
+
+  it('covers every tab when captures are queued', async () => {
+    const w = world();
+    w.deps.status.mockResolvedValue({ queued: { a: 3 }, error: false });
+    w.deps.tabs.query.mockResolvedValue([{ id: 7 }]);
+    await w.badge.start();
+    expect(w.shown(7).text).toBe('3');
+    expect(w.shown().text).toBe('3');
+  });
+
+  it('covers every tab with the dash while lookups are off', async () => {
+    const w = world();
+    w.deps.lookups.active.mockResolvedValue(false);
+    w.deps.tabs.query.mockResolvedValue([{ id: 7 }]);
+    await w.badge.start();
+    expect(w.shown(7).text).toBe(LOOKUPS_OFF_TEXT);
+  });
+
+  it('once the queue is empty, the active tab whose count is not known is looked up again', async () => {
+    const w = world();
+    w.deps.status.mockResolvedValue({ queued: { a: 1 }, error: false });
+    w.deps.tabs.query.mockResolvedValue([{ id: 7, active: true }, { id: 8 }] as Array<{ id: number }>);
+    await w.badge.start();
+    w.deps.status.mockResolvedValue(NO_STATUS);
+    await w.badge.statusChanged();
+    await settle();
+    expect(w.deps.tabs.get).toHaveBeenCalledWith(7);
+    expect(w.deps.tabs.get).not.toHaveBeenCalledWith(8);
+    expect(w.shown(7).text).toBe('3');
+    expect(w.shown(8).text).toBe('');
   });
 });

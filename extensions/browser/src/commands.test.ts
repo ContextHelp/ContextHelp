@@ -78,6 +78,14 @@ describe('commands', () => {
     expect(sidebarOpen).toHaveBeenCalledTimes(1);
   });
 
+  it('describes the capture commands with the verb "capture"', async () => {
+    const vars = { EXO_PUBLIC_CTXT_SERVER_URL: 'https://ctxt.example.test' };
+    const c = await (configFn as ExoConfigFn)({ mode: 'production', env: vars, publicEnv: vars as never });
+    const commands = c.manifest?.commands as Record<string, { description: string }>;
+    expect(commands['clip-page'].description).toBe('Capture the current page');
+    expect(commands['clip-selection'].description).toBe('Capture the selected text');
+  });
+
   it('declares the profile switcher as Alt+Shift+P, within the four suggested keys Chrome allows', async () => {
     const vars = { EXO_PUBLIC_CTXT_SERVER_URL: 'https://ctxt.example.test' };
     const c = await (configFn as ExoConfigFn)({ mode: 'production', env: vars, publicEnv: vars as never });

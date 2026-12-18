@@ -236,7 +236,11 @@ export async function seedCapture(server: Server, url: string): Promise<string> 
 /** The worker APIs the assertions below call; there is no @types/chrome in this project. */
 declare const chrome: {
   tabs: { query(q: { url: string }): Promise<Array<{ id?: number }>> };
-  action: { getBadgeText(d: { tabId: number }): Promise<string> };
+  action: {
+    getBadgeText(d: { tabId: number }): Promise<string>;
+    getBadgeBackgroundColor(d: { tabId: number }): Promise<[number, number, number, number]>;
+    getTitle(d: { tabId: number }): Promise<string>;
+  };
   scripting: { getRegisteredContentScripts(): Promise<Array<{ id: string; matches?: string[]; excludeMatches?: string[] }>> };
 };
 
@@ -255,3 +259,23 @@ export function badgeText(extension: ExtensionFixture, url: string): Promise<str
     return chrome.action.getBadgeText({ tabId: tab.id });
   }, url);
 }
+
+/** The toolbar badge on the tab showing `url`: text, fill as #rrggbb, tooltip; read in the worker. */
+export function badgeState(
+  extension: ExtensionFixture,
+  url: string,
+): Promise<{ text: string; background: string; title: string } | null> {
+  return extension.evaluate(async (u: string) => {
+    const [tab] = await chrome.tabs.query({ url: u });
+    if (tab?.id === undefined) return null;
+    const tabId = tab.id;
+    const [r, g, b] = await chrome.action.getBadgeBackgroundColor({ tabId });
+    const hex = (n: number) => n.toString(16).padStart(2, '0');
+    return {
+      text: await chrome.action.getBadgeText({ tabId }),
+      background: `#${hex(r)}${hex(g)}${hex(b)}`,
+      title: await chrome.action.getTitle({ tabId }),
+    };
+  }, url);
+}
+

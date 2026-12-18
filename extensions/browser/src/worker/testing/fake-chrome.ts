@@ -64,7 +64,7 @@ export type InstalledListener = (details: { reason: string }) => void;
 export type TabUpdatedListener = (
   tabId: number,
   change: { url?: string; status?: string },
-  tab: { id?: number; url?: string; incognito?: boolean },
+  tab: { id?: number; url?: string; incognito?: boolean; active?: boolean },
 ) => void;
 
 export function fakeChrome(base = BASE) {
@@ -118,6 +118,7 @@ export function fakeChrome(base = BASE) {
       setBadgeText: jest.fn(async (_: { tabId?: number; text: string }) => undefined),
       setBadgeBackgroundColor: jest.fn(async (_: { tabId?: number; color: string }) => undefined),
       setBadgeTextColor: jest.fn(async (_: { tabId?: number; color: string }) => undefined),
+      setTitle: jest.fn(async (_: { tabId?: number; title: string }) => undefined),
     },
     permissions: {
       contains: jest.fn(async (_: { permissions?: string[]; origins?: string[] }) => false),
@@ -131,7 +132,7 @@ export function fakeChrome(base = BASE) {
       onActivated: new Event<(info: { tabId: number; windowId?: number }) => void>(),
       onRemoved: new Event<(tabId: number) => void>(),
       sendMessage: jest.fn(async () => undefined),
-      query: jest.fn(async (_: object): Promise<Array<{ id?: number; windowId?: number; url?: string; title?: string; incognito?: boolean }>> => []),
+      query: jest.fn(async (_: object): Promise<Array<{ id?: number; windowId?: number; url?: string; title?: string; incognito?: boolean; active?: boolean }>> => []),
       get: jest.fn(async (id: number): Promise<{ id: number; url?: string; incognito: boolean }> => ({
         id,
         url: 'https://example.com/a',

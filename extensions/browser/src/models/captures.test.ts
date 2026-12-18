@@ -23,7 +23,7 @@ const NEW: NewCapture = {
   serverOrigin: 'https://a.example',
 };
 
-function store(opts: { now?: () => number } = {}) {
+function store(opts: { now?: () => number; onChange?: () => void; onSettled?: (c: Capture) => void } = {}) {
   let n = 0;
   const adapter = createMemoryStorageAdapter();
   const now = opts.now ?? (() => 1000);
@@ -32,6 +32,8 @@ function store(opts: { now?: () => number } = {}) {
     now,
     newId: () => `cap-${++n}`,
     newKey: () => `key-${n}`,
+    onChange: opts.onChange,
+    onSettled: opts.onSettled,
   });
 }
 
@@ -406,6 +408,32 @@ describe('capture store', () => {
       return s.transition(c.id, 'sent', { jobId });
     }
 
+    it.each([
+      ['completed', 'done'],
+      ['failed', 'failed'],
+    ] as const)('%s: tells onSettled the settled capture, after it is saved', async (status, state) => {
+      const seen: Array<[string, CaptureState | undefined]> = [];
+      const s = store({
+        onSettled: (c) => {
+          void s.get(c.id).then((saved) => seen.push([c.url, saved?.state]));
+        },
+      });
+      await sent(s, 'j1');
+      await s.settleJob('https://a.example', 'j1', { status });
+      await new Promise((r) => setTimeout(r, 0));
+      expect(seen).toEqual([[NEW.url, state]]);
+    });
+
+    it('cancelled, or a job of another server: onSettled is not told', async () => {
+      const onSettled = jest.fn();
+      const s = store({ onSettled });
+      await sent(s, 'j1');
+      await sent(s, 'j2');
+      await s.settleJob('https://a.example', 'j1', { status: 'cancelled' });
+      await s.settleJob('https://b.example', 'j2', { status: 'completed' });
+      expect(onSettled).not.toHaveBeenCalled();
+    });
+
     it('completed: sent -> done with the object id', async () => {
       const s = store();
       const c = await sent(s, 'j1');
@@ -475,5 +503,30 @@ describe('capture store', () => {
       await s.stage(NEW, 'y');
       expect((await s.waiting('https://a.example')).map((c) => c.id)).toEqual([a.id]);
     });
+  });
+});
+
+describe('onChange', () => {
+  it('is told after every write: stage, transition, record an error, discard', async () => {
+    const onChange = jest.fn();
+    const s = store({ onChange });
+    const c = await s.stage(NEW, 'x');
+    expect(onChange).toHaveBeenCalledTimes(1);
+    await s.transition(c.id, 'queued');
+    await s.recordError(c.id, 'offline');
+    await s.transition(c.id, 'failed');
+    expect(onChange).toHaveBeenCalledTimes(4);
+    await s.discard(c.id);
+    expect(onChange).toHaveBeenCalledTimes(5);
+    await s.refuse(NEW, GRANT_DENIED);
+    expect(onChange).toHaveBeenCalledTimes(6);
+  });
+
+  it('is not told by reads', async () => {
+    const onChange = jest.fn();
+    const s = store({ onChange });
+    await s.list();
+    await s.get('none');
+    expect(onChange).not.toHaveBeenCalled();
   });
 });
