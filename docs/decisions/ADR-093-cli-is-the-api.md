@@ -301,7 +301,7 @@ under `/api/v1`.
 | Group | Follow-up | End date |
 |---|---|---|
 | W-ent | ctxt find --graph, ctxt entity pull, ctxt registry sync, pending, approve, reject over the entity routes | 2027-02-28 |
-| W-imp | ctxt feed sync --all, ctxt import dropbox, slack, discord --server, ctxt import status | 2027-02-28 |
+| W-imp | ctxt import slack, dropbox, discord server-run mode, ctxt import status | 2027-02-28 |
 | W-rem | ctxt remind system list, dismiss over the system reminder routes | 2027-02-28 |
 | W-watch | ctxt watch server add, list, show, edit, rm, pause, resume, files over /watches | 2027-03-31 |
 | W-alias | ctxt alias add, list, show, rm over /aliases | 2027-02-28 |
@@ -320,42 +320,41 @@ delete-self` asks for explicit confirmation (or `--yes`) and takes no secret on 
 | 4 | GET | `/entities/registry-pending` | W-ent | 2027-02-28 |
 | 5 | POST | `/entities/registry-pending/approve` | W-ent | 2027-02-28 |
 | 6 | POST | `/entities/registry-pending/reject` | W-ent | 2027-02-28 |
-| 7 | POST | `/feeds/sync` | W-imp | 2027-02-28 |
-| 8 | POST | `/importers/dropbox/run` | W-imp | 2027-02-28 |
-| 9 | POST | `/importers/slack/run` | W-imp | 2027-02-28 |
-| 10 | POST | `/importers/discord/run` | W-imp | 2027-02-28 |
-| 11 | GET | `/importers/runs/{id}` | W-imp | 2027-02-28 |
-| 12 | GET | `/system/reminders` | W-rem | 2027-02-28 |
-| 13 | POST | `/system/reminders/{id}/dismiss` | W-rem | 2027-02-28 |
-| 14 | POST | `/watches` | W-watch | 2027-03-31 |
-| 15 | GET | `/watches` | W-watch | 2027-03-31 |
-| 16 | GET | `/watches/{id}` | W-watch | 2027-03-31 |
-| 17 | PATCH | `/watches/{id}` | W-watch | 2027-03-31 |
-| 18 | DELETE | `/watches/{id}` | W-watch | 2027-03-31 |
-| 19 | POST | `/watches/{id}/pause` | W-watch | 2027-03-31 |
-| 20 | POST | `/watches/{id}/resume` | W-watch | 2027-03-31 |
-| 21 | GET | `/watches/{id}/files` | W-watch | 2027-03-31 |
-| 22 | POST | `/aliases` | W-alias | 2027-02-28 |
-| 23 | GET | `/aliases` | W-alias | 2027-02-28 |
-| 24 | GET | `/aliases/{alias}` | W-alias | 2027-02-28 |
-| 25 | DELETE | `/aliases/{alias}` | W-alias | 2027-02-28 |
-| 26 | POST | `/saved-searches` | W-saved | 2027-02-28 |
-| 27 | GET | `/saved-searches` | W-saved | 2027-02-28 |
-| 28 | GET | `/saved-searches/{name}` | W-saved | 2027-02-28 |
-| 29 | DELETE | `/saved-searches/{name}` | W-saved | 2027-02-28 |
-| 30 | POST | `/share/signup-tickets` | W-share | 2027-03-31 |
-| 31 | GET | `/share/signup-tickets` | W-share | 2027-03-31 |
-| 32 | DELETE | `/share/signup-tickets/{id}` | W-share | 2027-03-31 |
-| 33 | GET | `/self/subscriptions` | W-share-ds | 2027-01-31 |
-| 34 | DELETE | `/self/subscriptions/{topic}` | W-share-ds | 2027-01-31 |
-| 35 | DELETE | `/self` | W-share-ds | 2027-01-31 |
-| 36 | GET | `/share/audiences/{audience}` | W-share | 2027-03-31 |
-| 37 | GET | `/share/grants` | W-share | 2027-03-31 |
-| 38 | GET | `/principals/{id}/ceiling` | W-share | 2027-03-31 |
-| 39 | PUT | `/share/keys/{key}/policy` | W-share | 2027-03-31 |
-| 40 | PUT | `/self/keys/{key}/policy` | W-share | 2027-03-31 |
+| 7 | POST | `/importers/dropbox/run` | W-imp | 2027-02-28 |
+| 8 | POST | `/importers/slack/run` | W-imp | 2027-02-28 |
+| 9 | POST | `/importers/discord/run` | W-imp | 2027-02-28 |
+| 10 | GET | `/importers/runs/{id}` | W-imp | 2027-02-28 |
+| 11 | GET | `/system/reminders` | W-rem | 2027-02-28 |
+| 12 | POST | `/system/reminders/{id}/dismiss` | W-rem | 2027-02-28 |
+| 13 | POST | `/watches` | W-watch | 2027-03-31 |
+| 14 | GET | `/watches` | W-watch | 2027-03-31 |
+| 15 | GET | `/watches/{id}` | W-watch | 2027-03-31 |
+| 16 | PATCH | `/watches/{id}` | W-watch | 2027-03-31 |
+| 17 | DELETE | `/watches/{id}` | W-watch | 2027-03-31 |
+| 18 | POST | `/watches/{id}/pause` | W-watch | 2027-03-31 |
+| 19 | POST | `/watches/{id}/resume` | W-watch | 2027-03-31 |
+| 20 | GET | `/watches/{id}/files` | W-watch | 2027-03-31 |
+| 21 | POST | `/aliases` | W-alias | 2027-02-28 |
+| 22 | GET | `/aliases` | W-alias | 2027-02-28 |
+| 23 | GET | `/aliases/{alias}` | W-alias | 2027-02-28 |
+| 24 | DELETE | `/aliases/{alias}` | W-alias | 2027-02-28 |
+| 25 | POST | `/saved-searches` | W-saved | 2027-02-28 |
+| 26 | GET | `/saved-searches` | W-saved | 2027-02-28 |
+| 27 | GET | `/saved-searches/{name}` | W-saved | 2027-02-28 |
+| 28 | DELETE | `/saved-searches/{name}` | W-saved | 2027-02-28 |
+| 29 | POST | `/share/signup-tickets` | W-share | 2027-03-31 |
+| 30 | GET | `/share/signup-tickets` | W-share | 2027-03-31 |
+| 31 | DELETE | `/share/signup-tickets/{id}` | W-share | 2027-03-31 |
+| 32 | GET | `/self/subscriptions` | W-share-ds | 2027-01-31 |
+| 33 | DELETE | `/self/subscriptions/{topic}` | W-share-ds | 2027-01-31 |
+| 34 | DELETE | `/self` | W-share-ds | 2027-01-31 |
+| 35 | GET | `/share/audiences/{audience}` | W-share | 2027-03-31 |
+| 36 | GET | `/share/grants` | W-share | 2027-03-31 |
+| 37 | GET | `/principals/{id}/ceiling` | W-share | 2027-03-31 |
+| 38 | PUT | `/share/keys/{key}/policy` | W-share | 2027-03-31 |
+| 39 | PUT | `/self/keys/{key}/policy` | W-share | 2027-03-31 |
 
-40 rows: 3 end 2027-01-31, 21 end 2027-02-28, 16 end 2027-03-31.
+39 rows: 3 end 2027-01-31, 20 end 2027-02-28, 16 end 2027-03-31.
 
 ## Attachment B – 500 message text (dated, shrink-only)
 
@@ -369,7 +368,7 @@ code. A new site fails; a pinned site that no longer passes error text fails (de
 the same commit). When the list is empty the entry and the `WriteError` string backstop are
 deleted. It covers no log calls (§4).
 
-63 handler functions:
+62 handler functions:
 
 | # | File | Function |
 |---|---|---|
@@ -390,52 +389,51 @@ deleted. It covers no log calls (§4).
 | 15 | `handlers_feeds.go` | `CreateFeed` |
 | 16 | `handlers_feeds.go` | `ListFeeds` |
 | 17 | `handlers_feeds.go` | `SyncFeed` |
-| 18 | `handlers_feeds.go` | `SyncAllFeeds` |
-| 19 | `handlers_feeds.go` | `DeleteFeed` |
-| 20 | `handlers_holds.go` | `ListHolds` |
-| 21 | `handlers_holds.go` | `PlaceHold` |
-| 22 | `handlers_holds.go` | `ReleaseHold` |
-| 23 | `handlers_import.go` | `CreateImport` |
-| 24 | `handlers_inbox.go` | `ListInbox` |
-| 25 | `handlers_inbox.go` | `ListInboxQueue` |
-| 26 | `handlers_inbox.go` | `ClearInbox` |
-| 27 | `handlers_inbox.go` | `writeInboxItemError` |
-| 28 | `handlers_jobs.go` | `ListJobs` |
-| 29 | `handlers_jobs.go` | `RetryJob` |
-| 30 | `handlers_pages.go` | `ListPages` |
-| 31 | `handlers_pages.go` | `GetPage` |
-| 32 | `handlers_pages.go` | `RefreshPage` |
-| 33 | `handlers_pipelines.go` | `CreatePipeline` |
-| 34 | `handlers_pipelines.go` | `ListPipelines` |
-| 35 | `handlers_pipelines.go` | `DeletePipeline` |
-| 36 | `handlers_pipelines.go` | `ArchivePipeline` |
-| 37 | `handlers_pipelines.go` | `UnarchivePipeline` |
-| 38 | `handlers_registries.go` | `FetchRegistry` |
-| 39 | `handlers_registries.go` | `UpdateRegistry` |
-| 40 | `handlers_registries.go` | `ListRegistries` |
-| 41 | `handlers_registry_pending.go` | `ListPendingEntities` |
-| 42 | `handlers_registry_pending.go` | `pendingAction` |
-| 43 | `handlers_retrieve.go` | `Retrieve` |
-| 44 | `handlers_search.go` | `Search` |
-| 45 | `handlers_search_graph.go` | `SearchGraph` |
-| 46 | `handlers_share_audit.go` | `ListShareAudit` |
-| 47 | `handlers_stats.go` | `Stats` |
-| 48 | `handlers_steps.go` | `ListSteps` |
-| 49 | `handlers_steps.go` | `InstallStep` |
-| 50 | `handlers_steps.go` | `UninstallStep` |
-| 51 | `handlers_system.go` | `ListReminders` |
-| 52 | `handlers_system.go` | `DismissReminder` |
-| 53 | `handlers_topic_index.go` | `GetTopicIndex` |
-| 54 | `handlers_topic_index.go` | `GetTopicEntries` |
-| 55 | `handlers_topic_index.go` | `RebuildTopicIndex` |
-| 56 | `handlers_watches.go` | `CreateWatch` |
-| 57 | `handlers_watches.go` | `ListWatches` |
-| 58 | `handlers_watches.go` | `GetWatch` |
-| 59 | `handlers_watches.go` | `UpdateWatch` |
-| 60 | `handlers_watches.go` | `DeleteWatch` |
-| 61 | `handlers_watches.go` | `PauseWatch` |
-| 62 | `handlers_watches.go` | `ResumeWatch` |
-| 63 | `handlers_watches.go` | `ListWatchFiles` |
+| 18 | `handlers_feeds.go` | `DeleteFeed` |
+| 19 | `handlers_holds.go` | `ListHolds` |
+| 20 | `handlers_holds.go` | `PlaceHold` |
+| 21 | `handlers_holds.go` | `ReleaseHold` |
+| 22 | `handlers_import.go` | `CreateImport` |
+| 23 | `handlers_inbox.go` | `ListInbox` |
+| 24 | `handlers_inbox.go` | `ListInboxQueue` |
+| 25 | `handlers_inbox.go` | `ClearInbox` |
+| 26 | `handlers_inbox.go` | `writeInboxItemError` |
+| 27 | `handlers_jobs.go` | `ListJobs` |
+| 28 | `handlers_jobs.go` | `RetryJob` |
+| 29 | `handlers_pages.go` | `ListPages` |
+| 30 | `handlers_pages.go` | `GetPage` |
+| 31 | `handlers_pages.go` | `RefreshPage` |
+| 32 | `handlers_pipelines.go` | `CreatePipeline` |
+| 33 | `handlers_pipelines.go` | `ListPipelines` |
+| 34 | `handlers_pipelines.go` | `DeletePipeline` |
+| 35 | `handlers_pipelines.go` | `ArchivePipeline` |
+| 36 | `handlers_pipelines.go` | `UnarchivePipeline` |
+| 37 | `handlers_registries.go` | `FetchRegistry` |
+| 38 | `handlers_registries.go` | `UpdateRegistry` |
+| 39 | `handlers_registries.go` | `ListRegistries` |
+| 40 | `handlers_registry_pending.go` | `ListPendingEntities` |
+| 41 | `handlers_registry_pending.go` | `pendingAction` |
+| 42 | `handlers_retrieve.go` | `Retrieve` |
+| 43 | `handlers_search.go` | `Search` |
+| 44 | `handlers_search_graph.go` | `SearchGraph` |
+| 45 | `handlers_share_audit.go` | `ListShareAudit` |
+| 46 | `handlers_stats.go` | `Stats` |
+| 47 | `handlers_steps.go` | `ListSteps` |
+| 48 | `handlers_steps.go` | `InstallStep` |
+| 49 | `handlers_steps.go` | `UninstallStep` |
+| 50 | `handlers_system.go` | `ListReminders` |
+| 51 | `handlers_system.go` | `DismissReminder` |
+| 52 | `handlers_topic_index.go` | `GetTopicIndex` |
+| 53 | `handlers_topic_index.go` | `GetTopicEntries` |
+| 54 | `handlers_topic_index.go` | `RebuildTopicIndex` |
+| 55 | `handlers_watches.go` | `CreateWatch` |
+| 56 | `handlers_watches.go` | `ListWatches` |
+| 57 | `handlers_watches.go` | `GetWatch` |
+| 58 | `handlers_watches.go` | `UpdateWatch` |
+| 59 | `handlers_watches.go` | `DeleteWatch` |
+| 60 | `handlers_watches.go` | `PauseWatch` |
+| 61 | `handlers_watches.go` | `ResumeWatch` |
+| 62 | `handlers_watches.go` | `ListWatchFiles` |
 
 ---
 
