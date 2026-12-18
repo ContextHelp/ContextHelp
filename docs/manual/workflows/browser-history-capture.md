@@ -147,6 +147,7 @@ What to expect from the rules:
 - A rule without `://` names a host, never part of a URL: `crm.example.net` matches every page on that host and nothing else. A rule with a path or port, such as `crm.example.net/deals`, stops the command with an error; write it as a URL, `https://crm.example.net/deals`.
 - Only `http` and `https` pages are captured. localhost and every other scheme (`file:`, `about:`, `chrome:`, ...) are always dropped; the preview shows `builtin: scheme not captured (<scheme>)`.
 - If a profile key under `capture.url_filter.browsers.<browser>.profiles` names no profile of that browser, the command warns that its rules apply to nothing.
+- Shipped presets apply too: at the `default` level, sign-in, checkout, banking, webmail and calendar pages are refused without a rule of yours. `capture.url_filter.hygiene.preset: strict` adds admin consoles and URLs whose query carries a `token`, `key`, `code` or `session` key; those are previewed without their query. See [Hygiene presets](https://github.com/ContextHelp/ContextHelp/blob/next/docs/ambient.md#hygiene-presets).
 
 Rule syntax, plus rules for every browser or every profile: [URL filter](https://github.com/ContextHelp/ContextHelp/blob/next/docs/ambient.md#keep-sites-out-of-browser-capture).
 

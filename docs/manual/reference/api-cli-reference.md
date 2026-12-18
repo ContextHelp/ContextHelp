@@ -17,6 +17,7 @@ ctxt import raindrop --collection-id <id>|--all [--token <token>] [--since <RFC3
 ctxt capture [<url>|<file>|<text>] [--stdin] [--source <label>] [--pipeline <name>] [--inbox] [--every <dur>] [--wait] [--hint <t>]... [--mention @e.slug]... [--note <t>] [--raw] [--no-fanout] [--no-dedup] [--source-key <k>] [--llm-timeout <dur>]
 ctxt capture browsers [--browser <b>] [--browser-profile <p>]
 ctxt capture tabs [--browser <b>] [--browser-profile <p>] [--dry-run]
+ctxt capture presets
 ctxt capture history [--browser <b>] [--browser-profile <p>] [--since <t>] [--until <t>] [--range FROM..TO]... [--tz <zone>] [--reset-position] [--dry-run]
 ctxt capture schedule install|uninstall|list [--browser <b>] [--browser-profile <p>] [--no-tabs] [--no-history] [--history-every <dur>] [--tabs-every <dur>]   # macOS
 ctxt watch start|stop|status

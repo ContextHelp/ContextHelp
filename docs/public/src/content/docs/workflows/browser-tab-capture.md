@@ -48,6 +48,8 @@ capture:
 
 Deny rules add up across config files: your user config, a project `.contexthelp/ctxt.yaml`, each `-c <file>` and each `-c key=value`. No project or `-c` file can drop a rule from your user config; to stop denying a site, delete the rule from the file that holds it (`ctxt config paths` lists them). Each layer's `allow_only` list is one more list a URL must match, so a later layer can narrow capture but never widen it.
 
+Shipped presets refuse common private pages without any rule of yours: sign-in, checkout, banking, webmail and calendar pages at the `default` level. Set `capture.url_filter.hygiene.preset: strict` to also refuse cloud and admin consoles and any URL whose query carries a `token`, `key`, `code` or `session` key; `off` and `minimal` refuse less. `ctxt capture presets` lists what each level refuses. Details: [Hygiene presets](https://github.com/ContextHelp/ContextHelp/blob/next/docs/ambient.md#hygiene-presets).
+
 ### Step 2: Preview with a dry run
 
 ```bash
@@ -56,13 +58,14 @@ ctxt capture tabs --browser brave --browser-profile Work --dry-run
 
 ```text
 brave profile "Work" (Profile 1): session as of 2026-09-26 10:34:23 (6m ago)
-  would send  https://example.com/a            "Alpha page"   allowed
-  denied      https://crm.example.net/deal/42  "Deal 42"      denied by deny rule "crm.example.net" (profile:brave/Work)
-  duplicate   https://example.com/a            "Alpha again"  duplicate of an earlier tab
-  denied      http://localhost:3000/           "Local dev"    denied by deny rule "*://localhost/*" (builtin)
-  denied      chrome://settings/               "Settings"     builtin: scheme not captured (chrome)
-  would send  https://github.com/example/repo  "Repo"         allowed
-dry run: 2 would be sent, 3 denied, 1 deduped (6 tabs); nothing sent
+  would send  https://example.com/a              "Alpha page"   allowed
+  denied      https://crm.example.net/deal/42    "Deal 42"      denied by deny rule "crm.example.net" (profile:brave/Work)
+  duplicate   https://example.com/a              "Alpha again"  duplicate of an earlier tab
+  denied      http://localhost:3000/             "Local dev"    denied by deny rule "*://localhost/*" (builtin)
+  denied      chrome://settings/                 "Settings"     builtin: scheme not captured (chrome)
+  denied      https://mail.google.com/mail/u/0/  "Inbox"        denied by deny rule "mail.google.com" (preset:default/webmail)
+  would send  https://github.com/example/repo    "Repo"         allowed
+dry run: 2 would be sent, 4 denied, 1 deduped (7 tabs); nothing sent
 ```
 
 Every tab is listed with the filter's decision and the rule behind it. Nothing is sent. The same URL open in several tabs is sent once.

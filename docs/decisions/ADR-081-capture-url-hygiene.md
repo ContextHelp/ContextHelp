@@ -1,6 +1,6 @@
 # ADR-081 – Capture URL Hygiene: Canonicalization and Noise Presets for Browser Capture
 
-> **Status:** Accepted (2026-11-21; decisions Q1-Q7 and Q9 as recommended, Q8 open; see [Decisions](#decisions))
+> **Status:** Accepted (2026-11-21; decisions Q1-Q7 and Q9 as recommended; Q8 decided 2026-12-18: the credential-key check stays in `strict`; see [Decisions](#decisions)). Stage 2 (noise presets, credential-key check, layer rule) is implemented; see [Implementation](#implementation).
 > **Date:** 2026-11-21
 > **Author:** jadb
 > **Applies to:** ctxt browser capture: `ctxt capture tabs`, `ctxt capture history` and the ambient `browserhistory` source; dpkms only through the existing enqueue API
@@ -109,10 +109,10 @@ Categories (initial, each a small reviewed list of generic hosts and path patter
 |---|---|
 | `webmail` | `mail.google.com`, `outlook.live.com`, `mail.yahoo.com`, `*://outlook.office.com/mail/*`, `*.protonmail.com` app host |
 | `calendar` | `calendar.google.com`, `*://outlook.office.com/calendar/*` |
-| `finance` | major bank and brokerage login/account hosts by region; patterns such as `*://*/accounts/*` are rejected as too broad |
+| `finance` | major bank and brokerage login/account hosts by region, among them the Canadian banks (`accweb.mouv.desjardins.com`, `secure.royalbank.com`, `easyweb.td.com`, `authentication.td.com`, `secure.scotiabank.com`, `app.bnc.ca`, `www.cibconline.cibc.com`, `*://www.tangerine.ca/app`) and Wise account paths (`*://wise.com/home`, `*://wise.com/balances`, ...); where the signed-in area shares a host with the public site, only its path is listed; patterns such as `*://*/accounts/*` are rejected as too broad |
 | `auth` | `accounts.google.com`, `login.microsoftonline.com`, `*.okta.com`, `*.auth0.com`, `appleid.apple.com`, `*://*/login`, `*://*/signin`, `*://*/oauth/authorize` |
 | `checkout` | `*://*/checkout`, `*://*/checkout/*`, `*://*/cart`, `*://*/cart/*`, `checkout.stripe.com`, `*://*.paypal.com/checkoutnow*`; bare `*/cart*` is rejected (it also hits `/cartography`) |
-| `admin_consoles` | `console.aws.amazon.com`, `console.cloud.google.com`, `portal.azure.com`, `*.admin.*` |
+| `admin_consoles` | `console.aws.amazon.com`, `console.cloud.google.com`, `portal.azure.com`, `admin.*` (first label `admin` only: not `myadmin.example.com` or `foo.admin.example.com`) |
 
 `outlook.office.com` is split by path between `webmail` and `calendar` (the earlier draft listed the whole host in both, which made disabling `calendar` a no-op). A shipped-list test asserts no rule string appears in two categories.
 
@@ -125,7 +125,7 @@ Levels (defined here; no preset system exists in the repo yet):
 | `default` | `minimal` + `webmail`, `calendar` |
 | `strict` | `default` + `admin_consoles` + the credential-key check below |
 
-The `strict` credential-key check (`token`, `key`, `code`, `session` as a query key) cannot be a `urlfilter.Rules` entry, because the matcher never looks at queries (`pattern.go:15-17`). It is its own check with its own `Reason` (`credential_query_key`). It logs and reports only the key kind (`credential_query_key`), never the key name or value, and never the URL. Whether it stays in `strict` is open question 8.
+The `strict` credential-key check (`token`, `key`, `code`, `session` as a query key) cannot be a `urlfilter.Rules` entry, because the matcher never looks at queries (`pattern.go:15-17`). It is its own check with its own `Reason` (`credential_query_key`). It logs and reports only the key kind (`credential_query_key`), never the key name or value, and never the URL. It stays in `strict` (question 8).
 
 Config shape. This is new config under the existing `capture.url_filter` key, so presets reuse `Config.For` and `Merge` and the per-browser/per-profile scopes that already live at `capture.url_filter.browsers` (`internal/urlfilter/config.go:41`, `internal/config/config.go:272`), not a parallel `capture.url_hygiene` tree:
 
@@ -212,7 +212,7 @@ Operator impact (ADR-070 declaration, when implemented): behavior change for cli
 
 ## Decisions
 
-The owner accepted the recommendation stated for each of questions 1-7 and 9. The ADR is Accepted with question 8 carved out as open, as ADR-066 and ADR-080 are; nothing is implemented. The review amendments (filter-before-canonicalize, layer rule, config shape) are part of the accepted design.
+The owner accepted the recommendation stated for each of questions 1-7 and 9, and decided question 8 on 2026-12-18. The review amendments (filter-before-canonicalize, layer rule, config shape) are part of the accepted design.
 
 | # | Question | Decision |
 |---|---|---|
@@ -223,11 +223,24 @@ The owner accepted the recommendation stated for each of questions 1-7 and 9. Th
 | 5 | Scope of canonicalization (capture sources) | Browser capture only: `capture tabs`, `capture history` and the ambient `browserhistory` source (same filter, same flow). Not `ctxt capture <url>` or `ctxt analyze <url>`: a pasted URL may be wanted verbatim. Bookmark import is not covered by this decision; see question 9. |
 | 6 | Tracking-param and category list ownership | Release-bound lists maintained in ctxt; no network fetch, no registry-delivered updates. A list change is a release-note item. |
 | 7 | `parseGitHubURL` sharing | Export from a small `internal/githuburl` package so canonicalization and the github strategies agree on URL shape; no duplication. |
+| 8 | Strict-level credential-key check | Keep it in `strict`: a URL whose query carries `token`, `key`, `code` or `session` as a key is refused. Other levels do not run it. |
 | 9 | Bookmark import | In scope: canonicalization and the user `url_filter` deny/`allow_only` rules apply to `ctxt import chrome\|edge\|firefox\|safari`, closing today's bypass. Shipped noise presets default off for bookmarks; `capture.url_filter.hygiene.sources.bookmarks.preset` raises them. Bookmark `--dry-run` reports per-URL status and counters like the other sources. |
 
-## Open questions for the owner
+## Implementation
 
-8. Strict-level credential-key check (`token`, `key`, `code`, `session` in the query): acceptable false-positive rate, or drop it from `strict`? No recommendation is stated; decide before implementing `strict`. Other levels do not depend on it.
+Implemented in `internal/urlfilter` (`presets.go`, `hygiene.go`) and used by `capture tabs`, `capture history` and the ambient `browserhistory` source:
+
+- Stage 2: the four levels, the six shipped categories, `categories` overrides, `custom` categories, `hygiene` at global, browser and profile scope, and `ctxt capture presets`. `default` applies when no layer sets a level.
+- The `strict` credential-key check. A key matches whole, case-insensitively, after unescaping; `&` and `;` both split pairs. Only the query is checked, not the fragment. A report lists a URL refused this way without its query and fragment.
+- The layer rule for the knobs that exist (`preset` below `default`, `categories.<x>: false`). `internal/config` loads the config a second time without the project layer when a project file exists, and `urlfilter.Config.LoweringFrom` keeps only what that load holds. Each ignored key is warned once, by name.
+- Reports carry `denied_by_preset` (JSON); a dry run names `preset:<level>/<category>`, `preset:strict` or `custom:<name>`.
+
+Choices made while building, inside the design:
+
+- Preset path rules match whole path segments (`*://*/cart` refuses `/cart`, `/cart/x`, `/cart?x`, not `/cartography`), because a plain path rule is a prefix match and would refuse `/cartography`. User rules keep the prefix match.
+- A user category's scope is `custom:<name>`.
+
+Not implemented yet: Stage 1 (canonicalization, its knobs and the `canonical_url`/`canonicalized` report fields), bookmark import (question 9 and `sources.<source>.preset`), the one-time first-run notice of question 2, and `--explain-hygiene`.
 
 ## Test plan
 

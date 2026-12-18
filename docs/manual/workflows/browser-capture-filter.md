@@ -7,6 +7,7 @@ Decide which pages `ctxt capture tabs` and `ctxt capture history` may send, usin
 ## Scope
 
 - `capture.url_filter`: global, per-browser and per-profile rules
+- `capture.url_filter.hygiene`: the shipped presets (levels and categories)
 - `capture.browser` and `capture.history.initial_lookback`
 - Platform and browser support for browser capture
 - Not covered: the commands themselves ([tabs](./browser-tab-capture.md), [history](./browser-history-capture.md), [schedule](./browser-capture-schedule.md))
@@ -78,9 +79,24 @@ A bare `-c capture.url_filter.deny=crm.example.net` is not a list and fails; pas
 ctxt capture tabs -c 'capture.url_filter.deny=["crm.example.net"]' --dry-run
 ```
 
+### Presets
+
+Shipped category presets refuse private pages before your own rules run. The level is `capture.url_filter.hygiene.preset`; `default` applies when none is set.
+
+| Level | Refuses |
+|---|---|
+| `off` | nothing beyond the always-applied rules |
+| `minimal` | `auth`, `checkout`, `finance` |
+| `default` | `minimal` + `webmail`, `calendar` |
+| `strict` | `default` + `admin_consoles`, and any URL whose query carries a `token`, `key`, `code` or `session` key |
+
+`categories.<name>: true|false` turns one category on or off over the level; `custom.<name>.deny` adds your own category. `hygiene` also works under `browsers.<b>` and `browsers.<b>.profiles.<p>`, where it overrides the level and each category it names. `ctxt capture presets` lists every level, category and rule.
+
+A project `.contexthelp/ctxt.yaml` cannot lower protection: its `preset: off|minimal` and `categories.<name>: false` are ignored with a warning naming the key. Raising settings count from every layer. Full description: [Hygiene presets](../../ambient.md#hygiene-presets).
+
 ### Preview
 
-`--dry-run` on `capture tabs` and `capture history` lists each URL with its decision and the rule or scope behind it, for example `denied by deny rule "crm.example.net" (profile:brave/Work)`. Scope labels are `builtin`, `global`, `browser:<name>` and `profile:<browser>/<profile>`.
+`--dry-run` on `capture tabs` and `capture history` lists each URL with its decision and the rule or scope behind it, for example `denied by deny rule "crm.example.net" (profile:brave/Work)`. Scope labels are `builtin`, `global`, `browser:<name>`, `profile:<browser>/<profile>`, `preset:<level>/<category>`, `preset:strict` (credential key) and `custom:<name>`. A URL refused for a credential key is shown without its query.
 
 ## Other capture keys
 
@@ -119,6 +135,14 @@ Scheduled capture (`ctxt capture schedule`) is macOS only.
 ### `warning: capture.url_filter.browsers.<browser>.profiles.<key> matches no <browser> profile`
 
 Fix the key to a profile's display name or folder name; `ctxt capture browsers` lists both.
+
+### `warning: capture.url_filter.hygiene.preset in the project config is ignored`
+
+A project config file tried to lower capture hygiene. Set the level in your user config (`ctxt config paths`) if you mean it.
+
+### A page you want is denied by `preset:...`
+
+Turn its category off in your user config (`capture.url_filter.hygiene.categories.<name>: false`) or pick a lower level.
 
 ### A rule fails the command with its text in the error
 

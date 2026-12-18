@@ -13,7 +13,7 @@ Source: `cmd/ctxt/cmd/capture.go`.
 ```
 ctxt capture [<source>] [flags]
 ctxt capture --stdin [flags]
-ctxt capture tabs|history|browsers [flags]
+ctxt capture tabs|history|browsers|presets [flags]
 ctxt capture schedule install|uninstall|list
 ```
 
@@ -81,6 +81,7 @@ ctxt capture "thought I had" --wait
 | `ctxt capture history` | Captures new history entries since the last run | [browser-history-capture.md](../manual/workflows/browser-history-capture.md) |
 | `ctxt capture schedule install` | Runs tabs + history on a timer (macOS LaunchAgent) | [browser-capture-schedule.md](../manual/workflows/browser-capture-schedule.md) |
 | `ctxt capture browsers` | Lists installed Chromium browsers and profiles | `ctxt capture browsers --help` |
+| `ctxt capture presets` | Lists the URL hygiene levels and the categories they refuse | [browser-capture-filter.md](../manual/workflows/browser-capture-filter.md#presets) |
 
 For clipboard and directory watching, see `ctxt watch --help` and
 [../ambient.md](../ambient.md#what-runs-today).

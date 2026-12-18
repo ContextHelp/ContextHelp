@@ -81,6 +81,42 @@ Rules add up across config layers too. Your user file, a project `.contexthelp/c
 
 Every other config key keeps normal layer precedence: the later layer wins.
 
+### Hygiene presets
+
+On top of your own rules, ctxt ships category presets of deny rules ([ADR-081](decisions/ADR-081-capture-url-hygiene.md)). They apply to `ctxt capture tabs`, `ctxt capture history` and the ambient browser-history source, on your machine, before a URL is sent. Pick a level with `capture.url_filter.hygiene.preset`:
+
+| Level | Refuses |
+|---|---|
+| `off` | nothing beyond the builtin rules |
+| `minimal` | `auth` (sign-in pages), `checkout` (carts, payment), `finance` (bank and brokerage accounts) |
+| `default` | `minimal` + `webmail`, `calendar`. This is the level when none is set. |
+| `strict` | `default` + `admin_consoles` (cloud and admin consoles), and any URL whose query carries a credential key: `token`, `key`, `code` or `session` |
+
+```yaml
+capture:
+  url_filter:
+    hygiene:
+      preset: strict             # off | minimal | default | strict
+      categories:                # turn single categories on or off
+        calendar: false
+      custom:                    # your own categories, url_filter rule syntax
+        work_crm:
+          deny: ["crm.example.net"]
+    browsers:
+      brave:
+        profiles:
+          Personal:
+            hygiene: { preset: minimal }
+```
+
+A browser or profile entry overrides the level and each category it names. `ctxt capture presets` lists the levels, the categories and their rules (`--format json` prints every rule), and the level in effect. An unknown level or category name stops the command with an error.
+
+A dry run names the preset behind each refusal: `denied by deny rule "mail.google.com" (preset:default/webmail)`, `denied by deny rule "*.console.aws.amazon.com" (preset:strict/admin_consoles)`, or `denied: credential_query_key (preset:strict)`. A URL refused for a credential key is listed without its query (`https://app.example.com/reset?[query withheld]`), so the credential is never printed; logs and events carry only the reason, never the key, its value or the URL. A user category shows as `custom:<name>`. JSON reports count preset refusals in `denied_by_preset`, part of `denied`.
+
+In a preset rule, a path without `*` matches whole path segments: `*://*/cart` refuses `/cart`, `/cart/items` and `/cart?step=2`, not `/cartography`. Your own rules keep the prefix match described above.
+
+Only your own config can lower protection. A project `.contexthelp/ctxt.yaml` that sets `preset: off` or `minimal`, or turns a category off, is ignored, and the command warns once per key (`capture.url_filter.hygiene.preset in the project config is ignored: ...`, never the value). The same settings count from your user file, the system file, a `-c <file>` and `-c key=value`. Raising settings (`strict`, a category turned on, `custom` rules) count from every layer.
+
 ## Composition
 
 Compose what was captured in a time range:
