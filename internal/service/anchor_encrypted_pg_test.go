@@ -86,3 +86,7 @@ func TestAnchorNeverOnEncrypted_Postgres(t *testing.T) {
 func TestDedupKeyStoredAsHMAC_Postgres(t *testing.T) {
 	RunDedupStorage(t, freshPostgres)
 }
+
+func TestBatchRefusedAtFirstRecord_Postgres(t *testing.T) {
+	RunBatchRefusedAtFirstRecord(t, freshPostgres)
+}
