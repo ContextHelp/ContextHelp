@@ -26,6 +26,9 @@ type Profile struct {
 	RerankBoosts      map[string]float64    `json:"rerank_boosts"`
 	SearchStrategy    ProfileSearchStrategy `json:"search_strategy"`
 	Schema            config.ProfileSchema  `json:"schema"`
+	// ETag is the row's version (profileVersion): what a profile edit
+	// sends back as If-Match, and a delete as its confirm token.
+	ETag string `json:"etag"`
 }
 
 // ProfileSearchStrategy is a profile's search_strategy on the wire. The
@@ -116,11 +119,12 @@ func (s *Service) defaultProfile(pc config.ProfileConfig) string {
 	return pc.EffectiveDefault()
 }
 
+// newProfile is profile slug's served row, its version included.
 func newProfile(slug string, p config.FocusProfile, isDefault bool) Profile {
 	boosts := make(map[string]float64, len(p.RerankBoosts))
 	maps.Copy(boosts, p.RerankBoosts)
 	ss := p.SearchStrategy
-	return Profile{
+	row := Profile{
 		Slug:              slug,
 		Description:       p.Description,
 		Tags:              nonNil(p.Tags),
@@ -140,6 +144,8 @@ func newProfile(slug string, p config.FocusProfile, isDefault bool) Profile {
 			ClassificationRules: nonNil(p.Schema.ClassificationRules),
 		},
 	}
+	row.ETag = profileVersion(row)
+	return row
 }
 
 // nonNil is a copy of s that encodes as [] when s is empty.

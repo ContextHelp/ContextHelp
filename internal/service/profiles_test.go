@@ -78,6 +78,9 @@ func TestProfilesReturnsFullDefinitionsSorted(t *testing.T) {
 			TopicVocabulary:     []string{"security"},
 			ClassificationRules: []config.ClassificationRule{{Pattern: "(?i)deploy", Type: "task"}},
 		},
+		// The row's version: a hash of the row above; a change to the
+		// hash input or to any field changes it.
+		ETag: "ea270b9899360418b00bb18fbb84ea4b",
 	}, full)
 }
 

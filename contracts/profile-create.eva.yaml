@@ -1,0 +1,63 @@
+# `POST /api/v1/profiles` response contract — Tier-1 deterministic.
+#
+# The created focus profile's row, as GET /api/v1/profiles serves it
+# (internal/service.Profile), answered 201 with the row's version in the
+# ETag header, quoted. Owner-only, scope admin:profiles (ADR-093,
+# "Served profile writes"). The request may set only name, description,
+# tags and default; any other key is 400 INVALID_REQUEST.
+#
+#   - slug, description, tags, default   as in profiles.eva.yaml; a
+#                  create without description answers the placeholder
+#                  "Profile for <name>"
+#   - etag         the row's version, 32 hex characters
+#   - mention_namespaces, rerank_boosts, search_strategy, schema
+#                  always present ([] / {} / zero values for a new
+#                  profile: a create never sets them)
+#
+# Error answers (400, 409 PROFILE_EXISTS, DEFAULT_OVERRULED,
+# RELOAD_REFUSED, 503 CONFIG_NOT_WRITABLE) use the shared error envelope
+# and are not covered here.
+#
+# The row is INTENTIONALLY EXTENSIBLE: new fields are tolerated as
+# additions; this contract enforces the floor.
+#
+# Fixtures: profile-create-{default,placeholder}.json are recorded by
+# TestEvaProfileWriteFixtures from the handler through the router, over
+# an instance config file. Re-record with EVA_RECORD=1 go test -tags
+# fts5 ./internal/server/http/ -run TestEvaProfileWriteFixtures; without
+# the flag that test fails when a committed fixture differs.
+name: ctxt-profile-create-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: object
+      required: [slug, description, tags, default, etag, mention_namespaces, rerank_boosts, search_strategy, schema]
+      properties:
+        slug:
+          type: string
+          minLength: 1
+        description:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        default:
+          type: boolean
+        etag:
+          type: string
+          pattern: "^[0-9a-f]{32}$"
+        mention_namespaces:
+          type: array
+          items:
+            type: string
+        rerank_boosts:
+          type: object
+          additionalProperties:
+            type: number
+        search_strategy:
+          type: object
+        schema:
+          type: object

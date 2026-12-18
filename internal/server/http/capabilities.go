@@ -205,7 +205,10 @@ var routeAccessTable = map[string]routeAccess{
 	// A list's items: the viewer's visible ones; a hidden list is 404.
 	"GET /lists/{id}/items": routeObjects,
 
-	"GET /profiles": routeOwnerOnly,
+	"GET /profiles":           routeOwnerOnly,
+	"POST /profiles":          routeOwnerOnly,
+	"PATCH /profiles/{slug}":  routeOwnerOnly,
+	"DELETE /profiles/{slug}": routeOwnerOnly,
 
 	"POST /saved-searches":          routeNone,
 	"GET /saved-searches":           routeNone,

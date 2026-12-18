@@ -255,8 +255,13 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		// Items of a list object (item captures)
 		{Method: get, Pattern: "/lists/{id}/items", Scope: authn.ScopeReadObjects, CLI: "items", Handler: ListItems(svc)},
 
-		// Focus profiles: the instance holds the definitions (owner-only)
+		// Focus profiles: the instance holds the definitions (owner-only).
+		// Writes edit the instance's config file under their own scope,
+		// which no capture key or browser session holds by default.
 		{Method: get, Pattern: "/profiles", Scope: authn.ScopeReadObjects, CLI: "profile list", Handler: ListProfiles(svc)},
+		{Method: post, Pattern: "/profiles", Scope: authn.ScopeAdminProfiles, CLI: "profile create", Handler: CreateProfile(svc)},
+		{Method: patch, Pattern: "/profiles/{slug}", Scope: authn.ScopeAdminProfiles, CLI: "profile edit", Handler: PatchProfile(svc)},
+		{Method: del, Pattern: "/profiles/{slug}", Scope: authn.ScopeAdminProfiles, CLI: "profile rm", Handler: DeleteProfile(svc)},
 
 		// Saved searches
 		{Method: post, Pattern: "/saved-searches", Scope: authn.ScopeWriteObjects, Exempt: waiverSavedSearches, Handler: CreateSavedSearch(svc)},

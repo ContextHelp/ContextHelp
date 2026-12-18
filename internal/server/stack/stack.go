@@ -808,6 +808,7 @@ func (s *Stack) sourceOptions(in Inputs) []service.Option {
 	opts := []service.Option{
 		service.WithContentProvider(contentProvider),
 		service.WithConfigSnapshot(s.Config.Snapshot),
+		service.WithProfileWriter(s.ProfileWriter),
 	}
 	if in.StartDefaultProfile != nil {
 		opts = append(opts, service.WithStartDefaultProfile(*in.StartDefaultProfile))

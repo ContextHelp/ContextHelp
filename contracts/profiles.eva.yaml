@@ -12,9 +12,13 @@
 #   - default      true for the configured default profile (at most one;
 #                  this contract pins the wire shape, not the cross-row
 #                  cardinality)
+#   - etag         the row's version: 32 hex characters, a hash of the
+#                  row; what PATCH /profiles/{slug} sends back as
+#                  If-Match and DELETE as its confirm token (see
+#                  profile-patch.eva.yaml, profile-delete.eva.yaml)
 #
 # Rows are INTENTIONALLY EXTENSIBLE: new fields are tolerated as
-# additions; this contract enforces the floor (the four keys + value
+# additions; this contract enforces the floor (the five keys + value
 # types).
 #
 # Pass condition: a JSON array of zero or more conformant rows.
@@ -25,7 +29,7 @@
 # -tags fts5 ./internal/server/http/ -run TestEvaCaptureFixtures; without
 # the flag that test fails when a committed fixture differs from what the
 # handler answers now.
-name: ctxt-profiles-0.1
+name: ctxt-profiles-0.2
 provider: dpkms
 evaluators:
   - name: json_schema_valid
@@ -34,7 +38,7 @@ evaluators:
       type: array
       items:
         type: object
-        required: [slug, description, tags, default]
+        required: [slug, description, tags, default, etag]
         properties:
           slug:
             type: string
@@ -47,3 +51,6 @@ evaluators:
               type: string
           default:
             type: boolean
+          etag:
+            type: string
+            pattern: "^[0-9a-f]{32}$"

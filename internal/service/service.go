@@ -126,6 +126,9 @@ type Service struct {
 	// startDefault is the default profile the operator chose at start
 	// (WithStartDefaultProfile); nil leaves it to the config.
 	startDefault *string
+	// profileWriter writes the instance's profile definitions
+	// (WithProfileWriter); nil refuses every served profile write.
+	profileWriter *config.ProfileWriter
 
 	// admission is the submission admission state (admission.go), made
 	// on first use.

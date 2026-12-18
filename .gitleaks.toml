@@ -248,6 +248,21 @@ regexes = [
   '''^[0-9a-f]{64}$''',
 ]
 
+# The profile delete confirm token in the recorded eva responses: the
+# server's etag of the profile row (32 hex digits), sent back as If-Match,
+# not a credential. Scoped like the dedup vectors: the profile fixtures
+# only, and only a value of exactly 32 hex digits.
+[[allowlists]]
+description = "Profile confirm-token eva fixtures"
+targetRules = ["generic-api-key"]
+condition = "AND"
+paths = [
+  '''(?:^|/)test/integration/testdata/eva-fixtures/profile-[a-z0-9-]+\.json$''',
+]
+regexes = [
+  '''^[0-9a-f]{32}$''',
+]
+
 #############################################################################
 # Global Settings
 #############################################################################

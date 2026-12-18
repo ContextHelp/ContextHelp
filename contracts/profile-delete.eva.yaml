@@ -1,0 +1,47 @@
+# `DELETE /api/v1/profiles/{slug}` refusal contract — Tier-1 deterministic.
+#
+# A profile delete is two calls; the confirm step is the server's
+# (ADR-093, "Served profile writes"). The applied delete answers 204
+# with no body. This contract locks the two refusals a client acts on:
+#
+#   - 428 CONFIRM_REQUIRED: the delete named no version (no If-Match, or
+#     "*"); nothing deleted. details.confirm_token is the profile's
+#     current version (also in ETag): sending the delete again with it
+#     as If-Match deletes the profile.
+#   - 412 PRECONDITION_FAILED: If-Match named another version (the
+#     profile changed since it was read); nothing deleted. details.etag
+#     is the current version. PATCH answers the same refusal.
+#
+# Both use the shared error envelope. Owner-only, scope admin:profiles.
+#
+# Fixtures: profile-delete-{confirm,stale}.json are recorded by
+# TestEvaProfileWriteFixtures (see profile-create.eva.yaml).
+name: ctxt-profile-delete-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              enum: [CONFIRM_REQUIRED, PRECONDITION_FAILED]
+            message:
+              type: string
+              minLength: 1
+            details:
+              type: object
+              minProperties: 1
+              properties:
+                confirm_token:
+                  type: string
+                  pattern: "^[0-9a-f]{32}$"
+                etag:
+                  type: string
+                  pattern: "^[0-9a-f]{32}$"

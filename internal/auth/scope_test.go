@@ -334,3 +334,28 @@ func TestScopeIsRead(t *testing.T) {
 		}
 	}
 }
+
+// admin:profiles writes the instance's profile definitions. Only the
+// admin bundle holds it (so the owner does): no writer or reader key,
+// no browser session, and no approval role carries it, and it is a
+// scope a key can be minted with.
+func TestAdminProfilesScope(t *testing.T) {
+	if ScopeAdminProfiles != "admin:profiles" {
+		t.Errorf("ScopeAdminProfiles = %q, want admin:profiles", ScopeAdminProfiles)
+	}
+	if !slices.Contains(AllScopes, ScopeAdminProfiles) {
+		t.Errorf("AllScopes lacks %s: no key could be minted with it", ScopeAdminProfiles)
+	}
+	for _, role := range KnownRoles() {
+		b, _ := Bundle(role)
+		if got, want := slices.Contains(b, ScopeAdminProfiles), role == RoleAdmin; got != want {
+			t.Errorf("bundle %s holds %s = %v, want %v", role, ScopeAdminProfiles, got, want)
+		}
+	}
+	if !slices.Contains(ScopesForRoles(OwnerRoles), ScopeAdminProfiles) {
+		t.Errorf("the owner's roles lack %s", ScopeAdminProfiles)
+	}
+	if slices.Contains(UISessionScopes, ScopeAdminProfiles) {
+		t.Errorf("a browser session holds %s", ScopeAdminProfiles)
+	}
+}

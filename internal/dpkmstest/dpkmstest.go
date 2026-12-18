@@ -39,6 +39,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	kitconfig "hop.top/kit/go/core/config"
 	kitbus "hop.top/kit/go/runtime/bus"
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
@@ -86,6 +87,8 @@ type Server struct {
 	Config *config.Config
 	// Stack is the assembled stack; nil for an Unreachable instance.
 	Stack *stack.Stack
+	// ConfigPath is the instance's own config file.
+	ConfigPath string
 
 	tokens map[string]string
 }
@@ -141,6 +144,7 @@ type options struct {
 	privateFetch             bool
 	transcript               *Transcript
 	profiles                 *config.ProfileConfig
+	writable                 bool
 }
 
 // Option configures Start.
@@ -230,6 +234,14 @@ func WithProfiles(pc config.ProfileConfig) Option {
 	return func(o *options) { o.profiles = &pc }
 }
 
+// WithWritableProfiles gives the instance pc as the profile section of
+// its config file and holds that file the way dpkms serve does: a
+// reloadable config whose profile writer (the served profile writes,
+// the aps profile subscriber) edits the file and reloads it.
+func WithWritableProfiles(pc config.ProfileConfig) Option {
+	return func(o *options) { o.profiles, o.writable = &pc, true }
+}
+
 // Start builds the dpkms stack over driver and serves it until the test
 // ends.
 func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
@@ -265,7 +277,12 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
 			srv.tokens = tokens
 		}
 	}
-	cfgPath := writeConfig(t, dir, protected, srv.URL)
+	var fileProfiles *config.ProfileConfig
+	if o.writable {
+		fileProfiles = o.profiles
+	}
+	cfgPath := writeConfig(t, dir, protected, srv.URL, fileProfiles)
+	srv.ConfigPath = cfgPath
 	cfg, err := config.Load("dpkms", cfgPath)
 	if err != nil {
 		t.Fatalf("dpkmstest: load config: %v", err)
@@ -301,16 +318,17 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
 	bus := kitbus.New()
 	t.Cleanup(func() { _ = bus.Close(context.Background()) })
 	st, err := stack.Build(stack.Inputs{
-		Config:     cfg,
-		Driver:     driver,
-		Access:     access,
-		Auth:       chain,
-		PolicyBus:  bus,
-		Embeddings: hermeticEmbeddings(cfg, o.embedClient),
-		StepsPath:  filepath.Join(dir, "steps"),
-		ConfigPath: cfgPath,
-		Probes:     probes,
-		Warnings:   io.Discard,
+		Config:        cfg,
+		Driver:        driver,
+		Access:        access,
+		Auth:          chain,
+		PolicyBus:     bus,
+		Embeddings:    hermeticEmbeddings(cfg, o.embedClient),
+		StepsPath:     filepath.Join(dir, "steps"),
+		ConfigPath:    cfgPath,
+		ConfigOptions: configOptions(t, o.writable, cfgPath),
+		Probes:        probes,
+		Warnings:      io.Discard,
 		// A test instance refuses a response the backstop would strip:
 		// a leak is a failure, never a quietly cleaned body.
 		StrictSharing:   true,
@@ -377,9 +395,23 @@ func mintKeys(t testing.TB, driver storage.StorageDriver) map[string]string {
 // the environment while the pipeline registry is built.
 var providerKeys = []string{"video", "document", "ocr", "transcription", "vision", "diarization", "frames", "summarization", "llm"}
 
+// configOptions are the loader options of the instance's config file
+// when its profiles are writable; nil holds the config fixed.
+func configOptions(t testing.TB, writable bool, cfgPath string) *kitconfig.Options {
+	if !writable {
+		return nil
+	}
+	opts, err := config.LoadOptions("dpkms", "", []string{cfgPath}, nil)
+	if err != nil {
+		t.Fatalf("dpkmstest: config loader options: %v", err)
+	}
+	return &opts
+}
+
 // writeConfig writes the instance's dpkms config and returns its path.
-// A protected instance names publicURL as its server.public_url.
-func writeConfig(t testing.TB, dir string, protected bool, publicURL string) string {
+// A protected instance names publicURL as its server.public_url;
+// profiles, when set, is the file's profile section.
+func writeConfig(t testing.TB, dir string, protected bool, publicURL string, profiles *config.ProfileConfig) string {
 	t.Helper()
 	providers := map[string]any{}
 	for _, k := range providerKeys {
@@ -392,10 +424,18 @@ func writeConfig(t testing.TB, dir string, protected bool, publicURL string) str
 	if protected {
 		server = map[string]any{"access": config.AccessProtected, "public_url": publicURL}
 	}
-	body, err := yaml.Marshal(map[string]any{
+	doc := map[string]any{
 		"server":    server,
 		"providers": providers,
-	})
+	}
+	if profiles != nil {
+		section := map[string]any{"profiles": profiles.Profiles}
+		if profiles.Default != "" {
+			section["default"] = profiles.Default
+		}
+		doc["profile"] = section
+	}
+	body, err := yaml.Marshal(doc)
 	if err != nil {
 		t.Fatalf("dpkmstest: marshal config: %v", err)
 	}

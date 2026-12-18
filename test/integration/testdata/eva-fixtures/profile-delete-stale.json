@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "PRECONDITION_FAILED",
+    "details": {
+      "etag": "57ec6beda6ca47c1636c3c08cc520221"
+    },
+    "message": "the profile changed since it was read; read it again (current version 57ec6beda6ca47c1636c3c08cc520221)"
+  }
+}

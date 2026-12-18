@@ -2,6 +2,7 @@
   {
     "default": false,
     "description": "",
+    "etag": "b70fbe8ffeae32a2d1cf7d9aca16656e",
     "mention_namespaces": [],
     "rerank_boosts": {},
     "schema": {
@@ -29,6 +30,7 @@
   {
     "default": true,
     "description": "Day job",
+    "etag": "ada3ebd3c922760a7fece79c802f6fd3",
     "mention_namespaces": [
       "person",
       "org"

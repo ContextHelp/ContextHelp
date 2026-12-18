@@ -2,6 +2,7 @@
   {
     "default": false,
     "description": "Home and family",
+    "etag": "0cdee77f74356369ce755b0912205d01",
     "mention_namespaces": [],
     "rerank_boosts": {},
     "schema": {
@@ -29,6 +30,7 @@
   {
     "default": true,
     "description": "Day job",
+    "etag": "54098782b75f2443bf9032a2254fad99",
     "mention_namespaces": [
       "person",
       "org"

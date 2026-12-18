@@ -87,7 +87,7 @@ func TestProfileListReadsInstance(t *testing.T) {
 	if err != nil {
 		t.Fatalf("profile list: %v\n%s", err, out)
 	}
-	for _, want := range []string{"Instance default: work", "This client's default: (none)", "* work - Day job", "  home", "dpkms profile create|rm"} {
+	for _, want := range []string{"Instance default: work", "This client's default: (none)", "* work - Day job", "  home", "ctxt profile create|edit|rm (admin:profiles)"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("profile list lacks %q:\n%s", want, out)
 		}
@@ -264,17 +264,15 @@ func TestProfileUnsetComparesOwnPointer(t *testing.T) {
 	}
 }
 
-// The verbs that used to write a definition write nothing, exit 2, and
-// answer one line naming the dpkms command.
-func TestProfileWriteVerbsPointAtDpkms(t *testing.T) {
+// The schema verbs that used to write a definition write nothing, exit
+// 2, and answer one line naming the dpkms command.
+func TestProfileSchemaVerbsPointAtDpkms(t *testing.T) {
 	db := setupTestDB(t, dpkmstest.Unreachable())
 	before := readFile(t, db.ConfigPath)
 	for _, tc := range []struct {
 		args []string
 		line string
 	}{
-		{[]string{"profile", "create", "neo"}, "profile definitions live on the instance: run dpkms profile create neo"},
-		{[]string{"profile", "rm", "neo"}, "profile definitions live on the instance: run dpkms profile rm neo"},
 		{[]string{"profile", "schema", "add-type", "work", "task"}, "profile definitions live on the instance: run dpkms profile schema add-type work task"},
 		{[]string{"profile", "schema", "add-topic", "work", "ops"}, "profile definitions live on the instance: run dpkms profile schema add-topic work ops"},
 		{[]string{"profile", "schema", "add-rule", "work", "x", "task"}, "profile definitions live on the instance: run dpkms profile schema add-rule work x task"},

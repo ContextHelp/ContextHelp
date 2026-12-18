@@ -1,0 +1,9 @@
+{
+  "error": {
+    "code": "CONFIRM_REQUIRED",
+    "details": {
+      "confirm_token": "57ec6beda6ca47c1636c3c08cc520221"
+    },
+    "message": "deleting a profile needs a confirm step: send the delete again with the confirm token as If-Match"
+  }
+}

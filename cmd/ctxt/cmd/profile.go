@@ -23,7 +23,9 @@ Focus profiles tailor ContextHelp's behavior to specific roles or
 projects (e.g., Founder, Engineer, Research). The instance holds the
 definitions: ctxt reads them over the API and keeps no copy. Reading
 them takes the instance owner's credentials. The operator edits them on
-the instance with dpkms profile create|rm and dpkms profile schema.
+the instance with dpkms profile and dpkms profile schema; the owner also
+creates, edits and removes them over the API with ctxt profile
+create|edit|rm (scope admin:profiles).
 
 Examples:
   # List the instance's profiles
@@ -31,6 +33,11 @@ Examples:
 
   # View profile details
   ctxt profile view founder
+
+  # Create, edit and remove a profile on the instance
+  ctxt profile create research --description "Research notes" --tag papers
+  ctxt profile edit research --tag reading --default
+  ctxt profile rm research --confirm-token=<sha>
 
   # Make a profile this client's default
   ctxt profile set founder
@@ -61,26 +68,89 @@ owner. Read-only.`,
 	RunE: runProfileView,
 }
 
+// profileWriteHelp is the paragraph every profile write verb's Long
+// carries.
+const profileWriteHelp = `Writes the instance's own config file over the API (the instance
+reloads it at once): needs a key holding admin:profiles, which only the
+admin role holds and no capture key or browser session does, and the
+instance owner (exit 5 otherwise). Only a profile's name (at create),
+description, tags and default are written; its other settings are
+edited on the instance (dpkms profile, or the file).
+
+A tag is one typed tag: a leading "#" is dropped, a hyphen or
+underscore joining words is stored as a space, repeats are dropped,
+and a blank tag, one holding a space, a comma or a control character,
+or more than 100 tags exit 2. A description is one line without
+control characters (exit 2).
+
+The instance refuses, writing nothing: a profile another of its config
+files defines (exit 4, edit that file on the instance), a default
+another config source overrules (exit 4), a change its reload refuses
+(exit 4; the file stays as it was), and a config file it cannot write
+(exit 6).`
+
 var profileCreateCmd = &cobra.Command{
 	Use:   "create <profile>",
-	Short: "Moved: dpkms profile create",
-	Long: `Profile definitions live on the instance. This command writes
-nothing and exits 2, naming the dpkms command to run there.`,
+	Short: "Create a profile on the instance",
+	Long: `Create a focus profile on the dpkms instance (POST /profiles).
+--description labels it (default: a placeholder), --tag adds a default
+tag (repeatable), --default makes it the instance default. The name
+follows the instance's profile name rule (exit 2 otherwise) and is
+fixed once created. A name the instance already defines exits 4.
+--format json prints the created row as served.
+
+` + profileWriteHelp,
 	Args: cobra.ExactArgs(1),
-	RunE: func(_ *cobra.Command, args []string) error {
-		return movedToInstance("create " + args[0])
-	},
+	RunE: runProfileCreate,
+}
+
+var profileEditCmd = &cobra.Command{
+	Use:   "edit <profile>",
+	Short: "Change a profile's description, tags or default on the instance",
+	Long: `Change the description, default tags or default status of a focus
+profile on the dpkms instance (PATCH /profiles/{slug}). Only the fields
+a flag names change.
+
+  --description <text>  replace the description ("" removes it)
+  --tag <tag>           add a tag (repeatable; one already there is kept)
+  --untag <tag>         remove a tag (repeatable; one not there exits 3)
+  --tags <a,b>          replace the whole tag set ("" removes every tag);
+                        not with --tag or --untag
+  --default             make it the instance default
+  --default=false       stop it being the default
+
+The command reads the profile, then writes against the version it
+read: when the profile changed in between (another client edited it),
+nothing is written and it exits 4; run it again. --if-match <version>
+writes only when the profile is at that version (the etag of
+ctxt profile view --format json). At least one field flag is needed
+(exit 2); a profile the instance does not define exits 3.
+--format json prints the edited row as served.
+
+` + profileWriteHelp,
+	Args: cobra.ExactArgs(1),
+	RunE: runProfileEdit,
 }
 
 var profileRmCmd = &cobra.Command{
 	Use:   "rm <profile>",
-	Short: "Moved: dpkms profile rm",
-	Long: `Profile definitions live on the instance. This command writes
-nothing and exits 2, naming the dpkms command to run there.`,
+	Short: "Remove a profile from the instance",
+	Long: `Remove a focus profile from the dpkms instance
+(DELETE /profiles/{slug}). When it was the instance default, the
+instance has no default left (unless it held a single other profile).
+
+The instance holds a confirm step of its own: a delete that names no
+version deletes nothing and answers a confirm token (the profile's
+current version); the command sends the delete again with it. With
+--if-match <version> the command sends that version at once, so the
+profile is removed only when it has not changed since that version was
+read (exit 4 otherwise). A profile the instance does not define exits
+3. Needs a key holding admin:profiles and the instance owner (exit 5
+otherwise); a config file the instance cannot write exits 6.
+
+` + cliconv.DestructiveTokenHelp,
 	Args: cobra.ExactArgs(1),
-	RunE: func(_ *cobra.Command, args []string) error {
-		return movedToInstance("rm " + args[0])
-	},
+	RunE: runProfileRm,
 }
 
 var profileSetCmd = &cobra.Command{
@@ -124,7 +194,21 @@ func init() {
 	profileCmd.AddCommand(profileListCmd)
 	profileCmd.AddCommand(profileViewCmd)
 	profileCmd.AddCommand(profileCreateCmd)
+	profileCmd.AddCommand(profileEditCmd)
 	profileCmd.AddCommand(profileRmCmd)
+
+	profileCreateCmd.Flags().String("description", "", "Description of the profile (default: a placeholder)")
+	profileCreateCmd.Flags().StringArray("tag", nil, "Default tag of the profile (repeatable)")
+	profileCreateCmd.Flags().Bool("default", false, "Make the profile the instance default")
+
+	profileEditCmd.Flags().String("description", "", `New description ("" removes it)`)
+	profileEditCmd.Flags().StringArray("tag", nil, "Add a tag (repeatable)")
+	profileEditCmd.Flags().StringArray("untag", nil, "Remove a tag (repeatable)")
+	profileEditCmd.Flags().StringSlice("tags", nil, `Replace the whole tag set, comma-separated ("" removes every tag)`)
+	profileEditCmd.Flags().Bool("default", false, "Make the profile the instance default (--default=false: stop it being the default)")
+	profileEditCmd.Flags().String("if-match", "", "Write only when the profile is at this version (its etag)")
+
+	profileRmCmd.Flags().String("if-match", "", "Remove only when the profile is at this version (its etag)")
 	profileCmd.AddCommand(profileSetCmd)
 	profileCmd.AddCommand(profileUnsetCmd)
 
@@ -143,16 +227,36 @@ func init() {
 		{Title: "View a profile as JSON", Command: "ctxt profile view founder --format json"},
 	})
 
-	// create and rm write nothing any more: they point at dpkms.
-	cliconv.WithSideEffect(profileCreateCmd, cliconv.SideEffectRead)
-	cliconv.WithIdempotency(profileCreateCmd, cliconv.IdempotencyYes)
+	cliconv.WithSideEffect(profileCreateCmd, cliconv.SideEffectWrite)
 	cliconv.WithExamples(profileCreateCmd, []cliconv.Example{
-		{Title: "Create a profile on the instance instead", Command: "dpkms profile create myproject"},
+		{Title: "Create a profile", Command: "ctxt profile create research"},
+		{Title: "With a description, tags, as the default", Command: `ctxt profile create research --description "Research notes" --tag papers --default`},
 	})
-	cliconv.WithSideEffect(profileRmCmd, cliconv.SideEffectRead)
+	cliconv.WithNextSteps(profileCreateCmd, []cliconv.NextStep{
+		{Suggest: "ctxt profile view <profile>", Reason: "read the definition back from the instance"},
+		{Suggest: "ctxt profile set <profile>", Reason: "make it this client's default"},
+	})
+
+	cliconv.WithSideEffect(profileEditCmd, cliconv.SideEffectWrite)
+	cliconv.WithIdempotency(profileEditCmd, cliconv.IdempotencyYes)
+	cliconv.WithExamples(profileEditCmd, []cliconv.Example{
+		{Title: "Change the description", Command: `ctxt profile edit research --description "Research notes"`},
+		{Title: "Add and remove tags", Command: "ctxt profile edit research --tag papers --untag drafts"},
+		{Title: "Make it the instance default", Command: "ctxt profile edit research --default"},
+	})
+	cliconv.WithNextSteps(profileEditCmd, []cliconv.NextStep{
+		{Suggest: "ctxt profile view <profile>", Reason: "read the edited definition back"},
+	})
+
+	cliconv.WithSideEffect(profileRmCmd, cliconv.SideEffectDestructive)
+	cliconv.WithDestructiveToken(profileRmCmd)
 	cliconv.WithIdempotency(profileRmCmd, cliconv.IdempotencyYes)
 	cliconv.WithExamples(profileRmCmd, []cliconv.Example{
-		{Title: "Remove a profile on the instance instead", Command: "dpkms profile rm myproject --confirm-token=<sha>"},
+		{Title: "Remove a profile", Command: "ctxt profile rm research --confirm-token=<sha>"},
+		{Title: "Only if unchanged since read", Command: "ctxt profile rm research --if-match <etag> --confirm-token=<sha>"},
+	})
+	cliconv.WithNextSteps(profileRmCmd, []cliconv.NextStep{
+		{Suggest: "ctxt profile list", Reason: "list the profiles the instance serves"},
 	})
 
 	cliconv.WithSideEffect(profileSetCmd, cliconv.SideEffectWrite)
@@ -248,7 +352,8 @@ func runProfileList(cmd *cobra.Command, _ []string) error {
 	}
 
 	fmt.Println()
-	fmt.Println("  The instance holds the definitions: dpkms profile create|rm edits them there.")
+	fmt.Println("  The instance holds the definitions: ctxt profile create|edit|rm (admin:profiles)")
+	fmt.Println("  or dpkms profile on the instance edits them.")
 	return nil
 }
 

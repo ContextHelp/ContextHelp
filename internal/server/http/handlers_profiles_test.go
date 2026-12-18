@@ -145,7 +145,8 @@ func additiveProfiles() config.ProfileConfig {
 
 // Each row carries the four existing keys plus the four additive ones,
 // with every nested key present, [] and {} for unset collections, and
-// the inherit sentinels (rrf.k 0, min_score -1 and 0) verbatim.
+// the inherit sentinels (rrf.k 0, min_score -1 and 0) verbatim, and its
+// version (etag).
 func TestListProfiles_AdditiveKeys(t *testing.T) {
 	code, body := getProfiles(t, RouterConfig{}, additiveProfiles(), "")
 	require.Equal(t, http.StatusOK, code, string(body))
@@ -160,7 +161,8 @@ func TestListProfiles_AdditiveKeys(t *testing.T) {
 				"candidate_pool": {"fts": 0, "vector": 0},
 				"min_score": 0
 			},
-			"schema": {"version": 0, "entity_types": [], "topic_vocabulary": [], "classification_rules": []}
+			"schema": {"version": 0, "entity_types": [], "topic_vocabulary": [], "classification_rules": []},
+			"etag": "dd421dd888d52ae377ad5837dc852a5a"
 		},
 		{
 			"slug": "full", "description": "Every field", "tags": ["job"], "default": true,
@@ -177,7 +179,8 @@ func TestListProfiles_AdditiveKeys(t *testing.T) {
 				"entity_types": ["decision"],
 				"topic_vocabulary": ["security"],
 				"classification_rules": [{"pattern": "(?i)deploy", "type": "task"}]
-			}
+			},
+			"etag": "8e9a1eff47b3ed58c2415e16540e735b"
 		}
 	]`, string(body))
 }

@@ -111,6 +111,14 @@ const (
 	// server-side watches, which read the server's filesystem.
 	ScopeAdminWatches Scope = "admin:watches"
 
+	// ScopeAdminProfiles creates, edits and deletes the instance's
+	// focus profile definitions (ADR-093, "Served profile writes"): a
+	// write to the instance's config file. Its own scope, so no capture
+	// key (write:objects) rewrites instance config; only the admin
+	// bundle holds it, no browser session does, and a client asks for
+	// it only when the user manages profiles.
+	ScopeAdminProfiles Scope = "admin:profiles"
+
 	// ScopeAdminAudit reads the audit log.
 	ScopeAdminAudit Scope = "admin:audit"
 	// ScopeAdminPrincipals manages principals, their identities, keys
@@ -169,6 +177,7 @@ var AllScopes = []Scope{
 	ScopeWriteSelf,
 	ScopeReadPipelines, ScopeAdminPipelines, ScopeAdminSteps,
 	ScopeReadWatches, ScopeAdminWatches,
+	ScopeAdminProfiles,
 	ScopeAdminAudit, ScopeAdminPrincipals, ScopeAdminShares,
 	ScopeReadUI, ScopeSignoutUI,
 	ScopeRequestSteward, ScopeApproveSteward, ScopeApproveShares,
