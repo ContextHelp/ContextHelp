@@ -191,7 +191,7 @@ func TestEditProfile(t *testing.T) {
 	const body = "# instance\nprofile:\n  profiles:\n    ops:\n      description: Ops\n    ada:\n      description: Old\n      tags: [old]\n      mention_namespaces: [team]\n      schema:\n        version: 2\n"
 	path := writeLayer(t, body)
 
-	require.NoError(t, EditProfile(path, "ada", func(p *FocusProfile) ([]string, error) {
+	require.NoError(t, editProfile(path, "ada", func(p *FocusProfile) ([]string, error) {
 		assert.Equal(t, "Old", p.Description)
 		assert.Equal(t, []string{"old"}, p.Tags)
 		p.Description = "Ada — eng"
@@ -208,7 +208,7 @@ func TestEditProfile(t *testing.T) {
 	assert.Equal(t, []string{"team"}, ada.MentionNamespaces)
 	assert.Equal(t, 2, ada.Schema.Version)
 
-	require.NoError(t, EditProfile(path, "ada", func(p *FocusProfile) ([]string, error) {
+	require.NoError(t, editProfile(path, "ada", func(p *FocusProfile) ([]string, error) {
 		p.Description, p.Tags = "", nil
 		return []string{"description", "tags"}, nil
 	}))
@@ -226,7 +226,7 @@ func TestEditProfileDefault(t *testing.T) {
 	path := writeLayer(t, "profile:\n  default: ops\n  profiles:\n    ops:\n      description: Ops\n    ada:\n      description: Ada\n    bob:\n      description: Bob\n")
 	setDefault := func(name string, on bool) {
 		t.Helper()
-		require.NoError(t, EditProfile(path, name, func(p *FocusProfile) ([]string, error) {
+		require.NoError(t, editProfile(path, name, func(p *FocusProfile) ([]string, error) {
 			p.Default = on
 			return []string{"default"}, nil
 		}))
@@ -250,12 +250,12 @@ func TestEditProfileDefault(t *testing.T) {
 	assert.NotContains(t, readLayer(t, path), "default: ada")
 
 	// The mutate func sees whether the profile is the file's default.
-	require.NoError(t, EditProfile(path, "ops", func(p *FocusProfile) ([]string, error) {
+	require.NoError(t, editProfile(path, "ops", func(p *FocusProfile) ([]string, error) {
 		assert.False(t, p.Default)
 		return nil, nil
 	}))
 	setDefault("ops", true)
-	require.NoError(t, EditProfile(path, "ops", func(p *FocusProfile) ([]string, error) {
+	require.NoError(t, editProfile(path, "ops", func(p *FocusProfile) ([]string, error) {
 		assert.True(t, p.Default)
 		return nil, nil
 	}))
@@ -266,22 +266,29 @@ func TestEditProfileDefault(t *testing.T) {
 func TestEditProfileRefused(t *testing.T) {
 	path := writeLayer(t, "profile:\n  profiles:\n    ops:\n      description: Ops\n")
 	before := readLayer(t, path)
-	err := EditProfile(path, "ada", func(p *FocusProfile) ([]string, error) {
+	_, err := EditProfile(path, "ada", func(p *FocusProfile) ([]string, error) {
 		p.Description = "x"
 		return []string{"description"}, nil
 	})
 	require.ErrorIs(t, err, ErrProfileNotInLayer)
 
 	boom := assert.AnError
-	err = EditProfile(path, "ops", func(p *FocusProfile) ([]string, error) {
+	_, err = EditProfile(path, "ops", func(p *FocusProfile) ([]string, error) {
 		p.Description = "x"
 		return nil, boom
 	})
 	require.ErrorIs(t, err, boom)
 
-	err = EditProfile(path, "ops", func(p *FocusProfile) ([]string, error) {
+	_, err = EditProfile(path, "ops", func(p *FocusProfile) ([]string, error) {
 		return []string{"schema"}, nil
 	})
 	require.Error(t, err, "only description, tags and default are editable")
 	assert.Equal(t, before, readLayer(t, path))
+}
+
+// editProfile is EditProfile for a test that does not read the changed
+// fields.
+func editProfile(path, name string, mutate func(p *FocusProfile) ([]string, error)) error {
+	_, err := EditProfile(path, name, mutate)
+	return err
 }

@@ -208,18 +208,9 @@ func (l *Layer) Save() error {
 	if !l.dirty {
 		return nil
 	}
-	var buf bytes.Buffer
-	enc := yaml.NewEncoder(&buf)
-	enc.SetIndent(l.indent)
-	if err := enc.Encode(l.doc); err != nil {
-		return fmt.Errorf("config: encode %s: %w", l.path, err)
-	}
-	if err := enc.Close(); err != nil {
-		return fmt.Errorf("config: encode %s: %w", l.path, err)
-	}
-	out := buf.Bytes()
-	if l.orig != nil {
-		out = restoreBlankLines(l.orig, out)
+	out, err := l.encode()
+	if err != nil {
+		return err
 	}
 
 	path := l.path
@@ -251,6 +242,24 @@ func (l *Layer) Save() error {
 	l.orig = out
 	l.dirty = false
 	return nil
+}
+
+// encode is the file's contents as Save would write them.
+func (l *Layer) encode() ([]byte, error) {
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(l.indent)
+	if err := enc.Encode(l.doc); err != nil {
+		return nil, fmt.Errorf("config: encode %s: %w", l.path, err)
+	}
+	if err := enc.Close(); err != nil {
+		return nil, fmt.Errorf("config: encode %s: %w", l.path, err)
+	}
+	out := buf.Bytes()
+	if l.orig != nil {
+		out = restoreBlankLines(l.orig, out)
+	}
+	return out, nil
 }
 
 // lookup returns the node at keys, or nil. No keys means the root.

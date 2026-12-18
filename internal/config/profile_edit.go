@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"gopkg.in/yaml.v3"
 )
@@ -32,7 +33,16 @@ func PlaceholderProfile(name string) FocusProfile {
 // A p marked Default becomes the file's profile.default (setDefault).
 // Refused, nothing written, when the file already defines name or the
 // file's profile section would break a profile rule (ValidateProfiles).
+// The file alone is checked: see Cascade.CreateProfile.
 func CreateProfile(path, name string, p FocusProfile) error {
+	return (*Cascade)(nil).CreateProfile(path, name, p)
+}
+
+// CreateProfile is CreateProfile checked against the whole cascade: also
+// refused (ErrCascadeOverrules) when, with the new file, the merged
+// config would break a profile rule or, for a p marked Default, would
+// not make name the instance default.
+func (c *Cascade) CreateProfile(path, name string, p FocusProfile) error {
 	return EditLayer(path, func(l *Layer) error {
 		if l.Has("profile", "profiles", name) {
 			return fmt.Errorf("%w: %s in %s", ErrProfileExists, name, l.Path())
@@ -42,10 +52,14 @@ func CreateProfile(path, name string, p FocusProfile) error {
 		if err := setProfile(l, name, p); err != nil {
 			return err
 		}
-		if !isDefault {
-			return nil
+		var want *bool
+		if isDefault {
+			if err := setDefault(l, name, true); err != nil {
+				return err
+			}
+			want = &isDefault
 		}
-		return setDefault(l, name, true)
+		return c.checkDefault(l, name, want)
 	})
 }
 
@@ -60,15 +74,27 @@ const (
 )
 
 // EditProfile applies mutate to profile name as the config file at path
-// defines it, then writes only the fields mutate names (the
-// ProfileField constants). mutate sees Default true when the file makes
-// name its default, by profile.default or default: true. An empty
-// description or tag set removes the key; the default is written by
-// setDefault. On any error nothing is written: a profile the file does
-// not define (ErrProfileNotInLayer), a field outside the three, a
-// mutate error, or a section that would break a profile rule.
-func EditProfile(path, name string, mutate func(p *FocusProfile) (fields []string, err error)) error {
-	return EditLayer(path, func(l *Layer) error {
+// defines it, then writes the fields mutate names (the ProfileField
+// constants) whose value it changed, and returns those. mutate sees
+// Default true when the file makes name its default, by profile.default
+// or default: true. An empty description or tag set removes the key;
+// the default is written by setDefault. On any error nothing is
+// written: a profile the file does not define (ErrProfileNotInLayer), a
+// field outside the three, a mutate error, or a section that would
+// break a profile rule. The file alone is checked: see
+// Cascade.EditProfile.
+func EditProfile(path, name string, mutate func(p *FocusProfile) (fields []string, err error)) ([]string, error) {
+	return (*Cascade)(nil).EditProfile(path, name, mutate)
+}
+
+// EditProfile is EditProfile checked against the whole cascade: also
+// refused (ErrCascadeOverrules) when, with the edited file, the merged
+// config would break a profile rule or, when mutate names the default,
+// its default would not be what mutate asked (name the default, or name
+// no longer the default it sets), even when this file already says so.
+func (c *Cascade) EditProfile(path, name string, mutate func(p *FocusProfile) (fields []string, err error)) ([]string, error) {
+	var changed []string
+	err := EditLayer(path, func(l *Layer) error {
 		if !l.Has("profile", "profiles", name) {
 			return fmt.Errorf("%w: %s in %s", ErrProfileNotInLayer, name, l.Path())
 		}
@@ -81,27 +107,52 @@ func EditProfile(path, name string, mutate func(p *FocusProfile) (fields []strin
 			return err
 		}
 		p.Default = p.Default || def == name
+		before := p
+		before.Tags = slices.Clone(p.Tags)
 		fields, err := mutate(&p)
 		if err != nil {
 			return err
 		}
+		var want *bool
 		for _, f := range fields {
+			var same bool
 			switch f {
 			case ProfileFieldDescription:
-				err = setOrDelete(l, p.Description, p.Description == "", "profile", "profiles", name, f)
+				same = p.Description == before.Description
+				if !same {
+					err = setOrDelete(l, p.Description, p.Description == "", "profile", "profiles", name, f)
+				}
 			case ProfileFieldTags:
-				err = setOrDelete(l, p.Tags, len(p.Tags) == 0, "profile", "profiles", name, f)
+				same = slices.Equal(p.Tags, before.Tags)
+				if !same {
+					err = setOrDelete(l, p.Tags, len(p.Tags) == 0, "profile", "profiles", name, f)
+				}
 			case ProfileFieldDefault:
-				err = setDefault(l, name, p.Default)
+				isDefault := p.Default
+				want = &isDefault
+				same = p.Default == before.Default
+				if !same {
+					err = setDefault(l, name, p.Default)
+				}
 			default:
 				err = fmt.Errorf("config: profile field %q is not editable here", f)
 			}
 			if err != nil {
 				return err
 			}
+			if !same && !slices.Contains(changed, f) {
+				changed = append(changed, f)
+			}
 		}
-		return validateLayerProfiles(l)
+		if err := validateLayerProfiles(l); err != nil {
+			return err
+		}
+		return c.checkDefault(l, name, want)
 	})
+	if err != nil {
+		return nil, err
+	}
+	return changed, nil
 }
 
 // setOrDelete writes value at keys, or removes the key when empty.
