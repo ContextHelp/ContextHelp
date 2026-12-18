@@ -168,6 +168,13 @@ describe('IconButton faces', () => {
     expect(face('Close')).toEqual(expect.arrayContaining(['bg-transparent', 'border-transparent', 'group-hover:bg-accent']));
     expect(face('Remove')).toEqual(expect.arrayContaining(['bg-secondary', 'border-border']));
   });
+
+  it('hollow: the 1px line at rest and no face fill, the hover fill stays', () => {
+    render(<IconButton icon={X} label="Settings" hollow />);
+    expect(face('Settings')).toEqual(expect.arrayContaining(['size-7', 'rounded-md', 'border', 'border-border', 'bg-transparent', 'group-hover:bg-accent']));
+    expect(face('Settings')).not.toContain('border-transparent');
+    expect(screen.getByRole('button', { name: 'Settings' }).getAttribute('data-variant')).toBe('hollow');
+  });
 });
 
 describe('StagedRow', () => {

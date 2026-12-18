@@ -83,6 +83,15 @@ describe('sidebar header: on every screen', () => {
     expect(within(header).queryByRole('button', { name: /^Saving to/ })).toBeNull();
   });
 
+  it('the gear: a 28px face with the 1px line and no fill at rest', async () => {
+    setup();
+    await ready();
+    const gear = within(screen.getByRole('banner')).getByRole('button', { name: 'Settings' });
+    expect(gear.getAttribute('data-variant')).toBe('hollow');
+    const face = gear.querySelector('[data-slot="icon-button-face"]')!.className.split(/\s+/);
+    expect(face).toEqual(expect.arrayContaining(['size-7', 'border', 'border-border', 'bg-transparent']));
+  });
+
   it('the gear opens settings in place of the view', async () => {
     setup();
     await ready();

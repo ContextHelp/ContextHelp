@@ -16,6 +16,8 @@ export type IconButtonProps = Omit<ComponentProps<'button'>, 'children' | 'aria-
   destructive?: boolean;
   /** No face fill or line at rest (header actions); hover and press fill it as usual. */
   quiet?: boolean;
+  /** The 1px line at rest and no face fill (the panel header's gear); hover and press fill it as usual. */
+  hollow?: boolean;
   /**
    * Not operable now. Set as aria-disabled, not the native attribute: the
    * button stays in the tab order and keeps its tooltip, so an icon that
@@ -46,6 +48,7 @@ function withoutHandlers<P extends object>(props: P): P {
 
 export const ICON_BUTTON_TONE = {
   neutral: 'border-border bg-secondary text-secondary-foreground group-hover:border-border-strong group-hover:bg-accent group-active:bg-accent-pressed',
+  hollow: 'border-border bg-transparent text-secondary-foreground group-hover:border-border-strong group-hover:bg-accent group-active:bg-accent-pressed',
   quiet: 'border-transparent bg-transparent text-secondary-foreground group-hover:border-border-strong group-hover:bg-accent group-active:bg-accent-pressed',
   destructive: 'border-destructive-border bg-secondary text-destructive group-hover:bg-destructive-bg group-active:bg-destructive-bg',
   disabled: 'border-transparent bg-disabled text-disabled-foreground',
@@ -62,6 +65,7 @@ export function IconButton({
   label,
   destructive = false,
   quiet = false,
+  hollow = false,
   disabled = false,
   className,
   type = 'button',
@@ -69,7 +73,7 @@ export function IconButton({
   ...props
 }: IconButtonProps) {
   if (!label?.trim()) throw new Error('IconButton needs a label: it is the only name the button has.');
-  const tone = destructive ? 'destructive' : quiet ? 'quiet' : 'neutral';
+  const tone = destructive ? 'destructive' : quiet ? 'quiet' : hollow ? 'hollow' : 'neutral';
   return (
     <TooltipProvider>
       <Tooltip>

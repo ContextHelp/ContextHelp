@@ -1370,6 +1370,8 @@ describe('design values', () => {
     const d = dialog(w.root());
     expect(c(d.querySelector('[data-slot="card"]'))).toContain('shadow-elevation-card');
     expect(c(d.querySelector('[data-slot="card"]'))).not.toContain('shadow-sm');
+    // Close stays bare: no line, no fill at rest.
+    expect(within(d).getByRole('button', { name: 'Close' }).getAttribute('data-variant')).toBe('quiet');
     expect(c(d.querySelector('[data-card-title]'))).toContain('leading-4');
     expect(c(d.querySelector('[data-captured-before]'))).toContain('leading-[17px]');
     expect(c(within(d).getByRole('button', { name: 'Capture' }))).toContain('px-3.5');
