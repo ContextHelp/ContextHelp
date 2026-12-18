@@ -77,6 +77,15 @@ describe('pending captures in the sidebar', () => {
     expect(within(footer()).getByRole('button', { name: 'Capture 2' })).toBeTruthy();
   });
 
+  it('× is a neutral icon button whose tooltip says what it removes', async () => {
+    mount({ pending: view() });
+    const remove = within(await list()).getByRole('button', { name: 'Remove "second quote"' });
+    // Removing a staged capture is not a destroy: no red.
+    expect(remove.getAttribute('data-variant')).toBe('neutral');
+    act(() => remove.focus());
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Remove "second quote"');
+  });
+
   it('the footer names the profile the session switched to', async () => {
     const source = fakeSource({ pending: view(), activeProfile: 'work' });
     function Switch() {
