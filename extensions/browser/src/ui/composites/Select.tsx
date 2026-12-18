@@ -1,4 +1,4 @@
-import { Check, ChevronDown } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
 import { Select as SelectPrimitive } from 'radix-ui';
 import { usePortalContainer } from '../portal';
 import { cn } from '../lib/cn';
@@ -73,10 +73,8 @@ export function Select({ id, value, options, onValueChange, disabled, className,
                   'data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-ring',
                 )}
               >
+                {/* The picked item is told by its fill and weight (and aria-selected), no mark. */}
                 <SelectPrimitive.ItemText>{o.label}</SelectPrimitive.ItemText>
-                <SelectPrimitive.ItemIndicator className="ml-auto">
-                  <Check aria-hidden className="size-3.5" />
-                </SelectPrimitive.ItemIndicator>
               </SelectPrimitive.Item>
             ))}
           </SelectPrimitive.Viewport>

@@ -791,6 +791,18 @@ describe('Defaults page', () => {
     expect(mockValues.get('defaultPipeline')).toBe('');
   });
 
+  it('the picked pipeline is told by its fill and weight, with no check mark', async () => {
+    mockValues.set('defaultPipeline', 'digest');
+    await onPage('Defaults');
+    await waitFor(() => expect(trigger('Pipeline').textContent).toBe('digest'));
+    await openSelect('Pipeline');
+    const picked = screen.getByRole('option', { name: 'digest' });
+    expect(picked.getAttribute('aria-selected')).toBe('true');
+    expect(picked.className).toContain('data-[state=checked]:bg-info-bg');
+    expect(picked.className).toContain('data-[state=checked]:font-semibold');
+    for (const o of screen.getAllByRole('option')) expect(o.querySelector('svg')).toBeNull();
+  });
+
   it('a pipeline list that cannot be loaded leaves a text field, with why', async () => {
     mockPipelines = fail({ kind: 'forbidden', status: 403 });
     await onPage('Defaults');
