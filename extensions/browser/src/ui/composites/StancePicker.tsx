@@ -65,8 +65,17 @@ const ITEM_CLASS: Partial<Record<StanceStyle, string>> = {
   face: FACE_ITEM,
 };
 
-/** The faces' icons in the side panel: 18px on the 36px tiles. */
-const COMPACT_FACE_ITEM = '[&_svg]:size-[18px]';
+/**
+ * Extra item utilities for the face style in the side panel: tiles filled
+ * with the surface (--card), 18px icons on the 36px tiles. The picked tint
+ * mixes over --secondary (white; the surface in dark), as the design's
+ * picked tile: over the light surface agree and lean agree would fall
+ * under 3:1 on their own tint.
+ */
+const COMPACT_FACE_ITEM = cn(
+  'bg-card [&_svg]:size-[18px]',
+  'data-[state=on]:bg-[color-mix(in_oklch,var(--exo-rating-stroke)_var(--stance-tint),var(--secondary))]',
+);
 
 /**
  * Extra item utilities for the face style at the full size (in-page card,

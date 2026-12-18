@@ -464,6 +464,23 @@ describe('StancePicker', () => {
     }
   });
 
+  it('in the panel the tiles fill with the surface; the picked tint mixes over white as the design draws it, for thumbs and for faces', () => {
+    for (const style of ['thumbs', 'face'] as const) {
+      const { unmount } = render(
+        <StanceStyleProvider value={style}>
+          <StancePicker value="agree" onChange={() => {}} size="compact" />
+        </StanceStyleProvider>,
+      );
+      for (const i of screen.getAllByRole('radio')) {
+        const cls = i.className.split(/\s+/);
+        expect(cls).toContain('bg-card');
+        expect(cls).toContain('data-[state=on]:bg-[color-mix(in_oklch,var(--exo-rating-stroke)_var(--stance-tint),var(--secondary))]');
+        expect(cls.filter((c) => c.startsWith('data-[state=on]:bg-'))).toHaveLength(1);
+      }
+      unmount();
+    }
+  });
+
   it('Faces draws the five faces', () => {
     render(
       <StanceStyleProvider value="face">
