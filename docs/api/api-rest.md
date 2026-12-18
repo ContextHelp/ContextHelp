@@ -36,7 +36,7 @@ Private instances (loopback, no `server.auth`) accept requests without a token. 
 - Every `/api/v1` route but `GET /whoami` requires one scope (`read:objects`, `write:objects`, `delete:objects`, `process:inbox`, `admin:audit`, ...); a route that declares no scope is refused to every token. A token's roles (`admin`, `writer`, `reader`) expand to its scopes. Route-to-scope table: [config-and-permissions](../manual/reference/config-and-permissions.md#inbound-auth-roles-and-scopes).
 - A missing or invalid token gets 401 `UNAUTHORIZED`.
 - A valid token without the route's scope gets 403 `INSUFFICIENT_SCOPE`, with `details.required_scope` and a `WWW-Authenticate: Bearer error="insufficient_scope", scope="..."` header (RFC 6750).
-- `GET /api/v1/whoami` returns the caller, with `via` (`token`, `session`, or `none` on a private instance). Any valid key may call it, whatever its scopes: a key narrowed to `read:objects` still learns who it is. The answer names only the caller (and, for a shared viewer whose key holds a `read:*` scope, its banner):
+- `GET /api/v1/whoami` returns the caller, with `via` (`token`, `session`, or `none` on a private instance). Any valid key may call it, whatever its scopes: a key narrowed to `read:objects` still learns who it is. The answer names only the caller (and, for a shared viewer whose key holds `read:system`, its banner):
 
 ```json
 {"principal": "phone", "provider": "static", "roles": ["writer"], "scopes": ["read:objects", "write:objects", "..."], "via": "token"}
@@ -55,7 +55,7 @@ Invite and sign-in links (`ctxt share invite`, `ctxt principal link`) open the w
 
 The sign-in ceremonies (`POST /ui/auth/session`, `/ui/invite/session` and `/ui/signin/session`) share one budget per client address: ten attempts a minute, then 429 `RATE_LIMITED` with a `Retry-After`. A ceremony on a request that already carries a live session is refused with 409 `SESSION_ACTIVE`: the browser signs out first. Every ticket is single use; a second redemption is 401 `INVALID_TICKET`.
 
-Sharing routes (see [Share your network](../manual/workflows/sharing.md)): audiences, share policies, grants and the ceiling under `admin:shares`; a key's own policy binding under `write:self`. Audiences and policies may be named by id or by name in a path or a body. A policy document goes in the `document` field of a JSON body, as YAML or JSON text. The instance validates it and refuses one that does not parse with 400 naming the field. Every response is the plain record with its id. `POST /share/invites` takes an optional `audience` the person joins on accepting, and `GET /whoami` reports `shared: {owner, policies}` for a non-owner principal with a grant in force, when its key holds a `read:*` scope.
+Sharing routes (see [Share your network](../manual/workflows/sharing.md)): audiences, share policies, grants and the ceiling under `admin:shares`; a key's own policy binding under `write:self`. Audiences and policies may be named by id or by name in a path or a body. A policy document goes in the `document` field of a JSON body, as YAML or JSON text. The instance validates it and refuses one that does not parse with 400 naming the field. Every response is the plain record with its id. `POST /share/invites` takes an optional `audience` the person joins on accepting, and `GET /whoami` reports `shared: {owner, policies}` for a non-owner principal with a grant in force, when its key holds `read:system`.
 
 ## Content Types
 

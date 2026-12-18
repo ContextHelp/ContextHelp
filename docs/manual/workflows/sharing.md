@@ -120,7 +120,7 @@ Only the owner can mint an invite: whoever opens it becomes a new principal, in 
 
 An admin's browser session holds `admin:shares`, so the owner sees a **Sharing** page with the same operations: audiences with their members, policies with their version, grants with their expiry, and a template to install. The page is hidden from everyone else.
 
-A shared viewer sees a banner above every page, `shared by <owner> · <policy>`, naming who shares with them and the policies in force. It comes from `GET /api/v1/whoami`, which reports `shared` for a non-owner principal that at least one grant applies to.
+A shared viewer sees a banner above every page, `shared by <owner> · <policy>`, naming who shares with them and the policies in force. It comes from `GET /api/v1/whoami`, which reports `shared` for a non-owner principal that at least one grant applies to, when its key holds `read:system`. A key narrowed to other scopes, such as `read:objects`, learns who it is and gets no banner.
 
 ## Preview what a viewer sees
 
