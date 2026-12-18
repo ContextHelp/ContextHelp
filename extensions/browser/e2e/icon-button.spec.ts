@@ -7,7 +7,8 @@ test.describe.configure({ timeout: GRANTED_TIMEOUT_MS });
 // The shared icon button as the built extension draws it, on the side
 // panel's pending row (× removes a staged capture): a 28px face in a 32px
 // hit area, its name shown as a tooltip on pointer hover and on keyboard
-// focus, the focus ring 2px clear of the face, light and dark. A screenshot
+// focus, nothing animated under reduced motion, the focus ring 2px clear of
+// the face, light and dark. A screenshot
 // of each state goes to the test's output directory.
 
 interface AxNode {
@@ -55,6 +56,17 @@ const tokenColor = (page: Page, token: string) =>
 
 const box = async (l: Locator) => (await l.boundingBox())!;
 
+/** What moves when `l` changes, as the browser computes it: 'none' for each when nothing does. */
+const motion = (l: Locator) =>
+  l.evaluate((el) => {
+    const cs = getComputedStyle(el);
+    const still = (durations: string) => durations.split(',').every((d) => parseFloat(d) === 0);
+    return {
+      animation: cs.animationName === 'none' || still(cs.animationDuration) ? 'none' : cs.animationName,
+      transition: cs.transitionProperty === 'none' || still(cs.transitionDuration) ? 'none' : cs.transitionProperty,
+    };
+  });
+
 for (const scheme of ['light', 'dark'] as const) {
   test(`${scheme}: pending row ×, a 28px face in a 32px hit area, its tooltip by pointer and by keyboard`, async ({
     extension,
@@ -96,6 +108,10 @@ for (const scheme of ['light', 'dark'] as const) {
     await expect(tooltip).toHaveText(name);
     const tip = await box(tooltip);
     expect(tip.y + tip.height).toBeLessThanOrEqual(drawn.y - 7);
+    // Reduced motion (emulated above): the tooltip appears without fading, zooming or sliding in, and the
+    // face takes its hover colours at once.
+    expect(await motion(panel.locator('[data-slot="tooltip-content"]'))).toEqual({ animation: 'none', transition: 'none' });
+    expect(await motion(face)).toEqual({ animation: 'none', transition: 'none' });
     await panel.screenshot({ path: testInfo.outputPath(`pending-remove-hover-${scheme}.png`), animations: 'disabled' });
     // Away from the tooltip, in steps as a hand moves (the tooltip stays hoverable on the way to it).
     await panel.mouse.move(hit.x + hit.width / 2, hit.y + 160, { steps: 8 });

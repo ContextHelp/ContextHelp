@@ -34,7 +34,7 @@ export type IconButtonProps = Omit<ComponentProps<'button'>, 'children' | 'aria-
  */
 const HIT = 'group size-8 items-center justify-center rounded-lg focus-visible:outline-offset-0 hover:bg-transparent active:bg-transparent';
 
-const FACE = 'pointer-events-none flex size-7 items-center justify-center rounded-md border transition-colors';
+const FACE = 'pointer-events-none flex size-7 items-center justify-center rounded-md border transition-colors motion-reduce:transition-none';
 
 const TONE = {
   neutral: 'border-border bg-secondary text-secondary-foreground group-hover:border-border-strong group-hover:bg-accent group-active:bg-accent-pressed',
