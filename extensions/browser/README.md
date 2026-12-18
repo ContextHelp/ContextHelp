@@ -813,9 +813,14 @@ The green count is the known-page count: how many objects the server holds
 for the tab's URL (the `total` of the URL lookup, the same read This page
 makes), under the URL lookup's rules. When a capture's server job settles
 (done or failed) the worker drops that page's kept lookup and looks up the
-tabs showing it again, so the count moves without a reload. Any capture
-change repaints the badge on every tab; a worker start repaints the error,
-queued and dash states without looking pages up again. The colours are
+tabs showing it again, so the count moves without a reload; a lookup
+already in flight for that page is neither joined nor kept. A tab loading
+another page loses its count at once. Counts above 999 show `999+` (the
+tooltip keeps the number). Any capture change repaints the badge on every
+tab, a burst of changes at most twice, and a badge already showing its
+state is not painted again. A worker start repaints the error, queued and
+dash states without looking pages up again; until a tab is covered by one
+of those or looked up, it keeps the count the browser still shows. The colours are
 constants beside the tokens (`src/ui/badge-colors.ts`): the worker paints
 the badge and reads no CSS.
 
