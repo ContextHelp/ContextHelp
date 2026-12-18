@@ -453,6 +453,19 @@ Editable fields:
 
 `--title` and `--summary` both set the first summary, so they can't be combined (exit 2); nor can a flag and its `--clear-` form. No field is exit 2, an unknown ID exit 3, a reader token exit 5. An empty `--note` or a colour outside the set is exit 2 before any request. Only a highlight (a selection captured with its anchor) takes a colour; dpkms refuses one on any other object (exit 2), and refuses a note on an encrypted object (exit 2). The stance, note and colour are the instance owner's: any other principal is refused (exit 5) and nothing is written. So is the version: another principal's `--if-version` is refused (exit 5), naming no version. `ctxt show` prints the colour, and `ctxt capture highlights` lists it, for the owner.
 
+### A page's set note
+
+```bash
+ctxt edit --page <url> --note <text>
+ctxt edit --page <url> --clear-note
+```
+
+`--page` edits the set note of a page instead of an object: the one note on all the highlights captured from that page (`PATCH /api/v1/captures/note`; needs `write:objects`). Give the page's canonical URL, as `ctxt capture highlights` takes it, and no id; `--page-file F` reads the URL from a file (`-` for stdin) to keep it out of shell history. Only `--note` or `--clear-note`, and `--if-version`, go with `--page`: an id, any other field, neither or both is exit 2 before any request. `--if-version N` applies the edit only while the set note is still at version N (`ctxt capture highlights` prints it); otherwise nothing is written and the command exits 4 naming the current version. A page with no highlight takes no set note (exit 3). The set note is the instance owner's: any other principal is refused (exit 5) and nothing is written. On a page with any encrypted capture (an encrypted highlight or selection included) the instance seals the set note, and it stays sealed after those captures are gone. Without the instance's key an edit of a sealed set note, a `--clear-note` included, fails and nothing is written: exit 70, saying to restore the key and run the command again. The edit prints the new version; `--format json` prints `{"source", "note", "version"}` as the instance answers it.
+
+`ctxt capture highlights <url>` prints the owner's set note above the highlights (`Set note (version N): …`, or `Set note: unavailable: …` when it cannot be read), and its `--format json` carries `set_note`, `set_note_version` and, when it cannot be read, `set_note_unavailable`; any other principal gets none of them.
+
+The set note stays on the instance it was written on (no federation, no sync), outlives the page's highlights when they are deleted, and is erased with them by `ctxt delete --source-key`. When a sealed set note is left for want of the key the erase is not done: it warns and exits 70; run it again once the key is back. See [`PATCH /captures/note`](../api/api-rest.md#patch-capturesnote) for how it is sealed and erased.
+
 ---
 
 ## `ctxt reprocess`
