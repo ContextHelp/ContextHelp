@@ -849,6 +849,26 @@ describe('Stance defaults', () => {
     expect(saveStatus()).toBe('Saved.');
   });
 
+  it('draws both pickers as the panel does: 36px tiles 8px apart on the surface, 18px icons, picked over white; no keys line', async () => {
+    await onPage('Defaults');
+    for (const name of [HIGHLIGHT, OTHER]) {
+      const g = group(name);
+      expect(g.getAttribute('data-spacing')).toBe('2');
+      expect(g.closest('[data-slot=rating-host]')!.className.split(/\s+/)).toContain('[--exo-rating-size:36px]');
+      for (const r of within(g).getAllByRole('radio')) {
+        expect(r.className.split(/\s+/)).toEqual(
+          expect.arrayContaining([
+            'bg-card',
+            '[&_svg]:size-[18px]',
+            'data-[state=on]:bg-[color-mix(in_oklch,var(--exo-rating-stroke)_var(--stance-tint),var(--secondary))]',
+          ]),
+        );
+      }
+      expect(g.getAttribute('aria-describedby')).toBeNull();
+    }
+    expect(screen.queryByText('keys 1 to 5')).toBeNull();
+  });
+
   it('picks with keys 1–5 inside a picker', async () => {
     await onPage('Defaults');
     fireEvent.keyDown(within(group(HIGHLIGHT)).getByRole('radio', { name: stanceName('Agree') }), { key: '1' });

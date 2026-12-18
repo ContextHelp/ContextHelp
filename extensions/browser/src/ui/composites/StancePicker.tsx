@@ -78,8 +78,8 @@ const COMPACT_FACE_ITEM = cn(
 );
 
 /**
- * Extra item utilities for the face style at the full size (in-page card,
- * options): white tiles, 17px icons, a heavier stroke on the picked one,
+ * Extra item utilities for the face style at the full size (in-page
+ * card): white tiles, 17px icons, a heavier stroke on the picked one,
  * the picked tint mixed over the tile's white.
  */
 const FULL_FACE_ITEM = cn(
@@ -120,11 +120,17 @@ export interface StancePickerProps {
   onChange: (next: Stance | null) => void;
   /**
    * The scale; what each stance draws is the stance style's. `full`
-   * (in-page card, options) and `compact` (side panel) at the control's
-   * default size, `compact` at 36px with the keys hint beside it;
-   * `toolbar` (capture-mode toolbar): large. Every size names each stance for assistive tech.
+   * (in-page card) at 34px; `compact` (side panel, options' stance
+   * defaults) at 36px, with the keys hint beside it unless `keysHint` is
+   * false; `toolbar` (capture-mode toolbar): large. Every size names each
+   * stance for assistive tech.
    */
   size?: StancePickerSize;
+  /**
+   * The keys line ("keys 1 to 5") beside a `compact` picker; true unless
+   * a page shows the tiles alone (options' stance defaults).
+   */
+  keysHint?: boolean;
   /** Accessible name, when no visible label names the picker. */
   label?: string;
   /** id of a visible element naming the picker; wins over `label`. */
@@ -143,6 +149,7 @@ export function StancePicker({
   value,
   onChange,
   size = 'full',
+  keysHint = true,
   label = 'Stance',
   labelledBy,
   disabled,
@@ -156,7 +163,7 @@ export function StancePicker({
     const item = faces ? cn(ITEM_CLASS[style], size === 'full' && FULL_FACE_ITEM, size === 'compact' && COMPACT_FACE_ITEM) : ITEM_CLASS[style];
     return item ? { root: ROOT_CLASS[size], item } : { root: ROOT_CLASS[size] };
   }, [size, style]);
-  const showHint = size === 'compact';
+  const showHint = size === 'compact' && keysHint;
 
   useEffect(() => {
     const root = ref.current?.root;
@@ -178,19 +185,21 @@ export function StancePicker({
       disabled={disabled}
       classes={classes}
       data-size={size}
-      className={cn('max-w-full', size === 'compact' ? '[--exo-rating-size:36px]' : cn(size === 'full' && '[--exo-rating-size:34px]', className))}
+      className={cn(
+        'max-w-full',
+        size === 'compact' ? '[--exo-rating-size:36px]' : size === 'full' && '[--exo-rating-size:34px]',
+        !showHint && className,
+      )}
     />
   );
 
-  if (size !== 'compact') return group;
+  if (!showHint) return group;
   return (
     <div className={cn('flex flex-wrap items-center gap-2', className)}>
       {group}
-      {showHint && (
-        <span id={hintId} className="pl-1 text-caption text-muted-foreground">
-          {STANCE_KEYS_HINT}
-        </span>
-      )}
+      <span id={hintId} className="pl-1 text-caption text-muted-foreground">
+        {STANCE_KEYS_HINT}
+      </span>
     </div>
   );
 }

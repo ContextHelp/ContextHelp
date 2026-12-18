@@ -238,6 +238,8 @@ export function DefaultsPage({ view, onSaved, onBack }: { view: SettingsView; on
         <Field>
           <FieldLabel id="defaultHighlightStance">{LABELS.defaultHighlightStance}</FieldLabel>
           <StancePicker
+            size="compact"
+            keysHint={false}
             value={draft.highlight}
             onChange={(highlight) => set({ highlight })}
             labelledBy="defaultHighlightStance"
@@ -249,6 +251,8 @@ export function DefaultsPage({ view, onSaved, onBack }: { view: SettingsView; on
         <Field>
           <FieldLabel id="defaultStance">{LABELS.defaultStance}</FieldLabel>
           <StancePicker
+            size="compact"
+            keysHint={false}
             value={draft.other}
             onChange={(other) => set({ other })}
             labelledBy="defaultStance"
