@@ -56,6 +56,11 @@ describe('tokens', () => {
     expect(darkVars(TOKENS).get('--border-dashed')).toBe('#5a6574');
   });
 
+  it("the picker bar's Clear edge: #8b8f93 light (the design's token), the same mix written out in dark", () => {
+    expect(schemeVars(TOKENS, 'light').get('--picker-clear-edge')).toBe('#8b8f93');
+    expect(darkVars(TOKENS).get('--picker-clear-edge')).toBe('#7e8288');
+  });
+
   it('dark overrides only tokens the light theme declares', () => {
     const light = new Set(schemeVars(TOKENS, 'light').keys());
     const dark = [...darkVars(TOKENS).keys()];

@@ -112,6 +112,10 @@
   /* Tiles at the theme radius. */
   --exo-rating-radius: var(--radius);
 
+  /* The element picker's bar is drawn in --foreground: Clear's edge, its
+     only boundary (--background at 50% over the bar, written out; 4.81:1). */
+  --picker-clear-edge: #8b8f93;
+
   /* Ingest preview outline, drawn over web pages: amber, apart from every
      stance hue, at 3:1 on a white and on a black page in either scheme. */
   --ingest: #b07a00;
@@ -161,6 +165,7 @@
     --border-strong: #3b4552;
     --border-stronger: #5a6574;
     --border-dashed: #5a6574;
+    --picker-clear-edge: #7e8288;
     --disabled: #232932;
     --disabled-foreground: #6b7684;
     --stance-agree: #5bd38a;

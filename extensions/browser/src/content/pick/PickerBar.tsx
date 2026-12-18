@@ -75,7 +75,7 @@ export function PickerLayer({ staged, count, onClear, onDone }: PickerLayerProps
           type="button"
           size="sm"
           variant="outline"
-          className={`h-7 text-small border-background/50 bg-transparent text-background hover:bg-background/10 hover:text-background active:bg-background/15 ${BAR_FOCUS}`}
+          className={`h-7 text-small border-picker-clear-edge bg-transparent text-background hover:bg-background/10 hover:text-background active:bg-background/15 ${BAR_FOCUS}`}
           onClick={userOnly(onClear)}
         >
           Clear
