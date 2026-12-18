@@ -528,6 +528,23 @@ describe('more objects found than the first answer holds', () => {
     await expect(w.worker.page(PAGE)).resolves.toMatchObject({ capturedAt: '2025-01-01T10:00:00Z' });
   });
 
+  it('lookups turned off between later pages: no further page is asked for, and nothing is kept', async () => {
+    const w = world();
+    const row = (n: number) => ({ id: `m${n}`, source: PAGE, source_key: `${PAGE}#sel:${n}`, profile_id: 'work', created_at: '2026-06-01T10:00:00Z' });
+    w.api.lookup.mockImplementation(async (q: string, o?: { limit?: number; offset?: number }) => {
+      if (isProbe(q)) return { data: [], total: 0, historyOff: true };
+      const from = o?.offset ?? 0;
+      const data = Array.from({ length: Math.min(o?.limit ?? 5, 300 - from) }, (_, i) => row(from + i)) as LookupResponse['data'];
+      // The first later page arrives as lookups are turned off.
+      if (from === 5) void w.worker.forget();
+      return { data, total: 300, historyOff: true };
+    });
+    const found = await w.worker.page(PAGE);
+    expect(found.blocked).toBeTruthy();
+    const offsets = w.pageCalls().map(([, o]) => (o as { offset?: number } | undefined)?.offset);
+    expect(offsets).toEqual([undefined, 5]);
+  });
+
   it('the first answer holds every object: one lookup, no more', async () => {
     const w = world({ profile: 'work' }, (q) => (isProbe(q) ? {} : { data: ALL.slice(5, 7), total: 2 }));
     await expect(w.worker.page(PAGE)).resolves.toMatchObject({ keyedId: 'p1', capturedAt: '2026-02-01T10:00:00Z' });
