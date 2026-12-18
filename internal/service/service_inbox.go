@@ -17,6 +17,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 	"github.com/ideacrafterslabs/ctxt/pkg/taxonomy"
 )
 
@@ -76,24 +77,20 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 	now := time.Now().Truncate(time.Second)
 	id := uuid.New().String()
 
-	h := sha256.Sum256([]byte(req.Content))
-	hash := hex.EncodeToString(h[:])
-
 	objType := req.Type
 	if objType == "" {
 		objType = taxonomy.TypeText
 	}
 
 	obj := &storage.KnowledgeObject{
-		ID:          id,
-		Type:        objType,
-		RawContent:  req.Content,
-		Source:      req.Source,
-		ContentHash: hash,
-		Status:      inboxStatus,
-		InboxNote:   req.InboxNote,
-		Stance:      stance,
-		Mentions:    req.Mentions,
+		ID:         id,
+		Type:       objType,
+		RawContent: req.Content,
+		Source:     req.Source,
+		Status:     inboxStatus,
+		InboxNote:  req.InboxNote,
+		Stance:     stance,
+		Mentions:   req.Mentions,
 		// caller-asserted hints land directly on Tags (Source:"user")
 		// since no pipeline runs at inbox-capture time. Triage will re-enqueue
 		// the object via a pipeline job that picks these up via UserHints.
@@ -107,11 +104,8 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 		UpdatedAt:   now,
 	}
 
-	encryptScope := strings.TrimSpace(req.EncryptScope)
-	if req.Encrypt || encryptScope != "" {
-		if err := EncryptObject(ctx, s.keyProvider, obj, encryptScope, s.encryptLocator); err != nil {
-			return nil, fmt.Errorf("capture to inbox: %w", err)
-		}
+	if err := s.sealInboxItem(ctx, obj, req); err != nil {
+		return nil, fmt.Errorf("capture to inbox: %w", err)
 	}
 
 	if err := s.Store(ctx).Objects().Create(ctx, obj); err != nil {
@@ -398,6 +392,30 @@ func objectToQueueItem(o *storage.KnowledgeObject) *InboxQueueItem {
 		Pipeline:  o.Pipeline,
 		CreatedAt: o.CreatedAt,
 	}
+}
+
+// sealInboxItem gives obj, an inbox item of req's content, its content
+// hash and seals it when req asks to encrypt. A plaintext item takes the
+// plain SHA-256 of its content. An item to be sealed takes the keyed
+// hash of its plaintext (KeyedContentHash under the instance's content
+// hash key), as a raw capture does: without the key the capture fails,
+// never falling back to a plain hash, and a keyed hash another object of
+// the profile holds is not taken (assignContentHash).
+func (s *Service) sealInboxItem(ctx context.Context, obj *storage.KnowledgeObject, req InboxCaptureRequest) error {
+	encryptScope := strings.TrimSpace(req.EncryptScope)
+	if !req.Encrypt && encryptScope == "" {
+		h := sha256.Sum256([]byte(req.Content))
+		obj.ContentHash = hex.EncodeToString(h[:])
+		return nil
+	}
+	key, err := s.sealHashKey(ctx)
+	if err != nil {
+		return fmt.Errorf("encrypt capture: %w", err)
+	}
+	if err := s.assignContentHash(ctx, obj, storageutil.KeyedContentHash(key, req.Content, req.Source)); err != nil {
+		return err
+	}
+	return EncryptObject(ctx, s.keyProvider, obj, encryptScope, s.encryptLocator)
 }
 
 // clearInboxPage is how many inbox items ClearInbox reads per page.
