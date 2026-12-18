@@ -83,8 +83,8 @@ const (
 	// served (the approval queue).
 	ScopeSyncRegistries Scope = "sync:registries"
 
-	// ScopeReadSystem reads system reminders. The caller's own identity
-	// (whoami) needs no scope.
+	// ScopeReadSystem reads system reminders and, in whoami, the shared
+	// viewer's banner. The caller's own identity (whoami) needs no scope.
 	ScopeReadSystem Scope = "read:system"
 	// ScopeWriteSystem dismisses system reminders.
 	ScopeWriteSystem Scope = "write:system"
@@ -241,9 +241,6 @@ func (s Scope) Verb() string {
 	verb, _, _ := strings.Cut(string(s), ":")
 	return verb
 }
-
-// IsRead reports whether the scope's verb is read.
-func (s Scope) IsRead() bool { return s.Verb() == verbRead }
 
 // Roles the static provider issues. Each is a fixed scope bundle.
 const (

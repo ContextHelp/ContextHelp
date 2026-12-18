@@ -103,7 +103,7 @@ type whoamiResponse struct {
 	// Session describes the browser session of a session caller.
 	Session *sessionInfo `json:"session,omitempty"`
 	// Shared is set for a principal other than the owner that at least
-	// one grant applies to, when its key holds a read scope: who shares
+	// one grant applies to, when its key holds read:system: who shares
 	// with it and under which policies (ADR-080 §11, the shared-viewer
 	// banner).
 	Shared *sharedInfo `json:"shared,omitempty"`
@@ -120,7 +120,8 @@ type sharedInfo struct {
 // Whoami handles GET /api/v1/whoami: the caller's principal, roles and
 // effective scopes, how it authenticated, for a web UI browser session
 // the session itself (sessions, nil-safe, supplies its times) and, for
-// a shared viewer, its grants (reg and shares, nil-safe). A private
+// a shared viewer whose key holds read:system, its grants (reg and
+// shares, nil-safe). A private
 // instance (authEnabled false) reports authn.LocalPrincipal, which
 // holds every scope.
 func Whoami(authEnabled bool, sessions *authn.Sessions, reg storage.AuthStore, shares storage.SharingStore) http.HandlerFunc {
@@ -136,7 +137,7 @@ func Whoami(authEnabled bool, sessions *authn.Sessions, reg storage.AuthStore, s
 			p, via = authn.LocalPrincipal(), viaNone
 		}
 		resp := whoamiFor(r, p, via, sessions)
-		if mayRead(p) {
+		if p.HasScope(authn.ScopeReadSystem) {
 			resp.Shared = sharedWith(r, p, reg, shares)
 		}
 		WriteJSON(w, http.StatusOK, resp)
@@ -162,13 +163,6 @@ func whoamiFor(r *http.Request, p *authn.Principal, via string, sessions *authn.
 		}
 	}
 	return resp
-}
-
-// mayRead reports whether p holds a read scope. The shared banner names
-// the owner and the policies in force: a key that may read nothing is
-// not told them.
-func mayRead(p *authn.Principal) bool {
-	return slices.ContainsFunc(p.Scopes, authn.Scope.IsRead)
 }
 
 // sharedWith describes the grants in force for p: nil for the owner,

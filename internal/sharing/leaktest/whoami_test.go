@@ -29,9 +29,10 @@ func whoamiBody(t *testing.T, r Result) map[string]json.RawMessage {
 
 // A key narrowed to read:objects, the owner's or a restricted shared
 // viewer's, learns who it is from whoami: the same answer its
-// principal's full key gets, scopes aside. The viewer's banner is
-// today's (owner and policies) and nothing more; the narrow key still
-// reaches nothing its scopes do not open.
+// principal's full key gets, scopes and banner aside. The banner names
+// the owner and the policies in force, which only a key holding
+// read:system is told; the narrow key still reaches nothing its scopes
+// do not open.
 func TestWhoamiForANarrowKey(t *testing.T) {
 	f := Start(t, storageutil.NewTestDriver(t))
 	whoami := WhoamiCase()
@@ -43,21 +44,15 @@ func TestWhoamiForANarrowKey(t *testing.T) {
 			got := whoamiBody(t, Run(t, f, narrow, whoami))
 
 			assert.JSONEq(t, `["read:objects"]`, string(got["scopes"]))
-			delete(want, "scopes")
-			delete(got, "scopes")
-			assert.Equal(t, want, got, "a narrow key's whoami differs from its principal's beyond the scopes")
-
+			assert.NotContains(t, got, "shared", "a key without read:system learns who shares with it")
 			if full.Restricted() {
-				var shared struct {
-					Owner    string   `json:"owner"`
-					Policies []string `json:"policies"`
-				}
-				require.NoError(t, json.Unmarshal(got["shared"], &shared))
-				assert.NotEmpty(t, shared.Owner)
-				assert.Equal(t, []string{sharing.TemplateColleagues}, shared.Policies)
-			} else {
-				assert.NotContains(t, got, "shared")
+				assert.Contains(t, want, "shared", "the viewer's full key lost its banner")
 			}
+			for _, k := range []string{"scopes", "shared"} {
+				delete(want, k)
+				delete(got, k)
+			}
+			assert.Equal(t, want, got, "a narrow key's whoami differs from its principal's beyond scopes and banner")
 
 			r := fetch(t, f, narrow, "/system/reminders")
 			assert.Equal(t, http.StatusForbidden, r.Status, "%s", r.Body)
@@ -66,11 +61,10 @@ func TestWhoamiForANarrowKey(t *testing.T) {
 	}
 }
 
-// A shared viewer's key that may only write learns who it is, not who
-// shares with it: the banner names the owner and the policies, which
-// only a key that may read is told. The same viewer's read key keeps
-// the banner.
-func TestWhoamiWriteOnlySharedKeyCarriesNoBanner(t *testing.T) {
+// A shared viewer's key learns who shares with it (the owner and the
+// policies in force) only when it holds read:system; any other scope,
+// read or write, gets its identity and no banner.
+func TestWhoamiBannerNeedsReadSystem(t *testing.T) {
 	f := Start(t, storageutil.NewTestDriver(t))
 	driver := f.Server.Driver
 	const id = "prn_leaktest_writer"
@@ -83,18 +77,32 @@ func TestWhoamiWriteOnlySharedKeyCarriesNoBanner(t *testing.T) {
 	writer := Principal{Name: "writer", ID: id, viewer: viewer}
 	whoami := WhoamiCase()
 
-	writeOnly := f.NarrowKey(t, writer, "writer-write-only", authn.ScopeWriteObjects)
-	got := whoamiBody(t, Run(t, f, writeOnly, whoami))
-	assert.JSONEq(t, `["write:objects"]`, string(got["scopes"]))
-	assert.NotContains(t, got, "shared", "a write-only key learns who shares with it")
-	assert.Equal(t, `"`+id+`"`, string(got["principal"]))
-
-	reader := f.NarrowKey(t, writer, "writer-read", authn.ScopeReadObjects, authn.ScopeWriteObjects)
-	got = whoamiBody(t, Run(t, f, reader, whoami))
-	require.Contains(t, got, "shared")
-	var shared struct {
-		Policies []string `json:"policies"`
+	for _, tc := range []struct {
+		name   string
+		scopes []authn.Scope
+		banner bool
+	}{
+		{"write-only", []authn.Scope{authn.ScopeWriteObjects}, false},
+		{"read-objects", []authn.Scope{authn.ScopeReadObjects, authn.ScopeWriteObjects}, false},
+		{"read-jobs", []authn.Scope{authn.ScopeReadJobs}, false},
+		{"read-system", []authn.Scope{authn.ScopeReadSystem}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			key := f.NarrowKey(t, writer, "writer-"+tc.name, tc.scopes...)
+			got := whoamiBody(t, Run(t, f, key, whoami))
+			assert.Equal(t, `"`+id+`"`, string(got["principal"]))
+			if !tc.banner {
+				assert.NotContains(t, got, "shared", "a key without read:system learns who shares with it")
+				return
+			}
+			require.Contains(t, got, "shared")
+			var shared struct {
+				Owner    string   `json:"owner"`
+				Policies []string `json:"policies"`
+			}
+			require.NoError(t, json.Unmarshal(got["shared"], &shared))
+			assert.NotEmpty(t, shared.Owner)
+			assert.Equal(t, []string{sharing.TemplateColleagues}, shared.Policies)
+		})
 	}
-	require.NoError(t, json.Unmarshal(got["shared"], &shared))
-	assert.Equal(t, []string{sharing.TemplateColleagues}, shared.Policies)
 }
