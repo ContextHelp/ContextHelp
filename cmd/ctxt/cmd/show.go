@@ -104,6 +104,10 @@ func runShow(cmd *cobra.Command, args []string) error {
 		// Served to the owner only.
 		fmt.Printf("Stance:    %s\n", *obj.Stance)
 	}
+	if obj.HighlightColor != nil {
+		// Served to the owner only.
+		fmt.Printf("Color:     %s\n", *obj.HighlightColor)
+	}
 	if obj.Source != "" {
 		fmt.Printf("Source:    %s\n", obj.Source)
 	}

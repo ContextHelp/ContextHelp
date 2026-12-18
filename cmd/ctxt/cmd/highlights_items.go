@@ -22,8 +22,9 @@ var captureHighlightsCmd = &cobra.Command{
 	Short: "List the highlights captured on a web page",
 	Long: `List the selections captured from a page with a text-quote anchor
 (GET /api/v1/captures), oldest first, as the browser extension repaints
-them. The owner also gets each highlight's note, stance and stance
-history; anyone else gets the highlights its shares show, without them.
+them. The owner also gets each highlight's note, stance, stance history
+and colour; anyone else gets the highlights its shares show, without
+them.
 
 One page holds at most 500 highlights; "Next cursor" names the next
 page for --cursor, and --all reads every page. --format json prints the
@@ -181,7 +182,8 @@ func runCaptureHighlights(cmd *cobra.Command, args []string) error {
 }
 
 // printHighlights renders highlights as a table: the quote and when it
-// was captured, and the stance and note only on rows the owner got.
+// was captured, and the stance, colour and note only on rows the owner
+// got.
 func printHighlights(w io.Writer, res service.PageHighlightsResult) {
 	if len(res.Data) == 0 {
 		fmt.Fprintln(w, "No highlights on this page.")
@@ -193,7 +195,7 @@ func printHighlights(w io.Writer, res service.PageHighlightsResult) {
 	}
 	headers := []string{"ID", "Quote", "Created"}
 	if owner {
-		headers = []string{"ID", "Quote", "Stance", "Note", "Created"}
+		headers = []string{"ID", "Quote", "Stance", "Color", "Note", "Created"}
 	}
 	rows := make([][]string, 0, len(res.Data))
 	for _, h := range res.Data {
@@ -207,7 +209,11 @@ func printHighlights(w io.Writer, res service.PageHighlightsResult) {
 		if h.Stance != nil {
 			stance = string(*h.Stance)
 		}
-		rows = append(rows, []string{h.ObjectID, quote, stance, truncate(oneLine(h.Note), 40), created})
+		color := ""
+		if h.HighlightColor != nil {
+			color = string(*h.HighlightColor)
+		}
+		rows = append(rows, []string{h.ObjectID, quote, stance, color, truncate(oneLine(h.Note), 40), created})
 	}
 	printTable(w, headers, rows)
 	printNextCursor(w, res.NextCursor)

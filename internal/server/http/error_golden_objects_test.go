@@ -56,10 +56,10 @@ func goldenObjectRows() []gRow {
 		// A concurrent write without If-Match is stubbed: the store
 		// reports the object changed under the patch.
 		{"PA10", 500, "INTERNAL_ERROR", gPatch(title, "", func(t *testing.T, e *gEnv) {
-			e.drv.fail(storage.ErrObjectChanged, "Objects.Update", "Objects.UpdateUnchanged")
+			e.drv.fail(storage.ErrObjectChanged, "Objects.Patch")
 		})},
 		{"PA11", 500, "INTERNAL_ERROR", gPatch(title, "", func(t *testing.T, e *gEnv) {
-			e.drv.fail(errGoldenInternal, "Objects.Update", "Objects.UpdateUnchanged")
+			e.drv.fail(errGoldenInternal, "Objects.Patch")
 		})},
 
 		// GET /objects

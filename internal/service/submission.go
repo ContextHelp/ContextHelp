@@ -214,6 +214,22 @@ func validateElements(req AnalyzeRequest) error {
 // a restricted principal. It is refused before anything is stored.
 var ErrOwnerOnlyField = errors.New("owner-only field")
 
+// OwnerOnlyFieldError is ErrOwnerOnlyField naming the owner-private
+// field a restricted principal tried to write, or, for "version", to
+// condition its write on.
+type OwnerOnlyFieldError struct {
+	Field string
+}
+
+func (e *OwnerOnlyFieldError) Error() string {
+	if e.Field == "version" {
+		return fmt.Sprintf("%s: version is owner-private; only the owner conditions a write on it", ErrOwnerOnlyField)
+	}
+	return fmt.Sprintf("%s: %s is owner-private; only the owner sets it", ErrOwnerOnlyField, e.Field)
+}
+
+func (e *OwnerOnlyFieldError) Unwrap() error { return ErrOwnerOnlyField }
+
 // refuseRestrictedStance fails with ErrOwnerOnlyField when the caller of
 // ctx is a restricted principal and sets a stance: the stance is
 // owner-private, written by the owner alone.

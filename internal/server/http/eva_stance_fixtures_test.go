@@ -90,8 +90,8 @@ func evaPeer(t *testing.T, viewer sharing.Viewer, handler http.Handler, method, 
 // related and page-capture surfaces from the handlers through the
 // router: capture bodies carrying stance, anchor, attach_to, sitting_id
 // and suggestions_feedback (capture-page-*, capture-selection-anchor,
-// capture-recent-stance), PATCH /objects/{id} stance writes
-// (objects-patch-*), suggest (suggest-tags-*, suggest-mentions-*,
+// capture-recent-stance), PATCH /objects/{id} stance writes and a
+// highlight's note and colour (objects-patch-*), suggest (suggest-tags-*, suggest-mentions-*,
 // no_hosted_model against an allowed hosted model in *-no-hosted),
 // POST /related (related-*), GET /captures (page-captures-*) and the
 // entity stance spread (entity-stance-*). Owner answers go through the
@@ -189,6 +189,9 @@ func TestEvaStanceFixtures(t *testing.T) {
 		Next: storage.StancePtr(storage.StanceAgree), By: storage.OwnerPrincipal, At: evaStanceClock.Add(12 * time.Hour),
 	})
 	require.NoError(t, err)
+	pink := storage.HighlightPink
+	_, err = objs.SetHighlightColor(ctx, "hl-first", storage.HighlightColorUpdate{Next: &pink, At: evaStanceClock.Add(12 * time.Hour)})
+	require.NoError(t, err)
 
 	// Related: the owner's rows carry the stance (null when none) under
 	// each reason; seen-before and the local embedder are named.
@@ -220,8 +223,8 @@ func TestEvaStanceFixtures(t *testing.T) {
 	service.WithSuggestEmbedder(func(context.Context) (bool, bool) { return true, false })(f.Svc)
 	f.Svc.Cfg.Providers.Suggest.AllowHosted = false
 
-	// Page captures: the owner's rows carry note, stance and history;
-	// anyone else's carry none of the three keys.
+	// Page captures: the owner's rows carry note, stance, history and
+	// colour; anyone else's carry none of the four keys.
 	lookup := "/api/v1/captures?source=" + highlight + "&kind=selection"
 	code, raw = rec.do(http.MethodGet, lookup, nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
@@ -231,7 +234,7 @@ func TestEvaStanceFixtures(t *testing.T) {
 	rec.keep("page-captures-empty.json", raw)
 	code, raw = evaPeer(t, peer, PageCaptures(f.Svc), http.MethodGet, lookup, nil, nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
-	for _, key := range []string{`"stance"`, `"stance_history"`, `"note"`} {
+	for _, key := range []string{`"stance"`, `"stance_history"`, `"note"`, `"highlight_color"`} {
 		assert.NotContains(t, string(raw), key)
 	}
 	rec.keep("page-captures-restricted.json", raw)
@@ -350,6 +353,30 @@ func TestEvaStanceFixtures(t *testing.T) {
 	code, raw = evaPeer(t, peer, UpdateObject(f.Svc), http.MethodPatch, "/api/v1/objects/patch-target", map[string]any{"stance": "agree"}, map[string]string{"id": "patch-target"})
 	require.Equal(t, http.StatusForbidden, code, "%s", raw)
 	assert.Equal(t, CodeOwnerOnlyField, errorCode(t, raw))
+
+	// PATCH /objects/{id} on a highlight: set the note and change the
+	// colour, then clear both. A restricted principal's note or colour
+	// write is refused, naming the field.
+	for _, step := range []struct {
+		fixture string
+		body    map[string]any
+	}{
+		{"objects-patch-highlight.json", map[string]any{"note": "the burn is the point", "highlight_color": "cyan"}},
+		{"objects-patch-highlight-cleared.json", map[string]any{"note": "", "highlight_color": nil}},
+	} {
+		code, raw = rec.do(http.MethodPatch, "/api/v1/objects/hl-second", step.body)
+		require.Equal(t, http.StatusOK, code, "%s: %s", step.fixture, raw)
+		rec.keep(step.fixture, raw)
+	}
+	for field, body := range map[string]map[string]any{
+		"note":            {"note": "peer note"},
+		"highlight_color": {"highlight_color": "yellow"},
+	} {
+		code, raw = evaPeer(t, peer, UpdateObject(f.Svc), http.MethodPatch, "/api/v1/objects/hl-first", body, map[string]string{"id": "hl-first"})
+		require.Equal(t, http.StatusForbidden, code, "%s: %s", field, raw)
+		assert.Equal(t, CodeOwnerOnlyField, errorCode(t, raw), field)
+		assert.Contains(t, string(raw), `"field":"`+field+`"`)
+	}
 
 	for i, id := range rec.jobOrder {
 		rec.ids[id] = fmt.Sprintf("00000000-0000-4000-8000-%012d", i+1)

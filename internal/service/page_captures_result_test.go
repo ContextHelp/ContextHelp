@@ -23,8 +23,8 @@ func jsonKeys(t *testing.T, b []byte) map[string]json.RawMessage {
 	return m
 }
 
-// A highlight built without the owner flag marshals with no note, stance
-// or stance history key, whatever its fields hold: every consumer of the
+// A highlight built without the owner flag marshals with no note, stance,
+// stance history or highlight colour key, whatever its fields hold: every consumer of the
 // type gets the caller-other-than-owner shape unless the service set the
 // flag from the viewer.
 func TestPageHighlight_ZeroOwnerMarshalsNoOwnerKeys(t *testing.T) {
@@ -32,13 +32,15 @@ func TestPageHighlight_ZeroOwnerMarshalsNoOwnerKeys(t *testing.T) {
 	h := PageHighlight{
 		ObjectID: "hl", Anchor: storage.QuoteAnchor{Exact: "quoted"}, CreatedAt: at,
 		Note: "OWNER-NOTE-CANARY", Stance: storage.StancePtr(storage.StanceAgree),
-		StanceHistory: []storage.StanceChange{{Next: storage.StancePtr(storage.StanceAgree), Principal: "OWNER-BY-CANARY"}},
+		StanceHistory:  []storage.StanceChange{{Next: storage.StancePtr(storage.StanceAgree), Principal: "OWNER-BY-CANARY"}},
+		HighlightColor: hlColorPtr(storage.HighlightPink),
 	}
 	b, err := json.Marshal(h)
 	require.NoError(t, err)
 	m := jsonKeys(t, b)
 	assert.ElementsMatch(t, []string{"object_id", "anchor", "created_at"}, keysOf(m))
 	assert.NotContains(t, string(b), "CANARY")
+	assert.NotContains(t, string(b), "pink")
 	assert.JSONEq(t, `"2026-11-03T08:00:00Z"`, string(m["created_at"]), "created_at in UTC")
 
 	b, err = json.Marshal(PageHighlight{})
@@ -46,8 +48,8 @@ func TestPageHighlight_ZeroOwnerMarshalsNoOwnerKeys(t *testing.T) {
 	assert.ElementsMatch(t, []string{"object_id", "anchor", "created_at"}, keysOf(jsonKeys(t, b)))
 }
 
-// The owner's highlight always carries the three keys: "" for no note,
-// null for no stance, [] for no history.
+// The owner's highlight always carries the four keys: "" for no note,
+// null for no stance, [] for no history, null for no colour.
 func TestPageHighlight_OwnerMarshalsOwnerKeys(t *testing.T) {
 	b, err := json.Marshal(PageHighlight{ObjectID: "hl", owner: true})
 	require.NoError(t, err)
@@ -55,7 +57,14 @@ func TestPageHighlight_OwnerMarshalsOwnerKeys(t *testing.T) {
 	assert.JSONEq(t, `""`, string(m["note"]))
 	assert.JSONEq(t, `null`, string(m["stance"]))
 	assert.JSONEq(t, `[]`, string(m["stance_history"]))
+	assert.JSONEq(t, `null`, string(m["highlight_color"]))
+
+	b, err = json.Marshal(PageHighlight{ObjectID: "hl", owner: true, HighlightColor: hlColorPtr(storage.HighlightCyan)})
+	require.NoError(t, err)
+	assert.JSONEq(t, `"cyan"`, string(jsonKeys(t, b)["highlight_color"]))
 }
+
+func hlColorPtr(c storage.HighlightColor) *storage.HighlightColor { return &c }
 
 // Decoding a served highlight keeps what was served: the owner shape
 // reads back as an owner highlight, the other shape as not.
@@ -66,6 +75,7 @@ func TestPageHighlight_RoundTrip(t *testing.T) {
 			in.Note = "n"
 			in.Stance = storage.StancePtr(storage.StanceNeutral)
 			in.StanceHistory = []storage.StanceChange{}
+			in.HighlightColor = hlColorPtr(storage.HighlightYellow)
 		}
 		b, err := json.Marshal(in)
 		require.NoError(t, err)
@@ -133,7 +143,7 @@ func TestPageHighlights_RestrictedResultBody(t *testing.T) {
 	require.NoError(t, err)
 	b, err := json.Marshal(res)
 	require.NoError(t, err)
-	for _, key := range []string{`"note"`, `"stance"`, `"stance_history"`, "note on "} {
+	for _, key := range []string{`"note"`, `"stance"`, `"stance_history"`, `"highlight_color"`, "note on "} {
 		assert.NotContains(t, string(b), key)
 	}
 	assert.Equal(t, 2, res.Total)

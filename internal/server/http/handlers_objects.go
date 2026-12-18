@@ -78,7 +78,8 @@ var patchObjectErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
 }}.with(objectErrors.rules...)
 
 // writeVersionMismatch answers a stale If-Match: 412 naming the current
-// version in details and the ETag.
+// version in details and the ETag. Only the owner gets one: a
+// restricted principal's If-Match is refused before (OWNER_ONLY_FIELD).
 func writeVersionMismatch(w http.ResponseWriter, err error) {
 	var mismatch *service.VersionMismatchError
 	errors.As(err, &mismatch)
@@ -113,7 +114,9 @@ func decodeStrict(w http.ResponseWriter, r *http.Request, v any) bool {
 // (service.ObjectPatch). An unknown field, no field, a stance outside
 // the set, or title together with summary is a 400. With If-Match (the
 // version the GET's ETag carries), a patch of an object at another
-// version is a 412 naming the current one, and nothing is written.
+// version is a 412 naming the current one, and nothing is written; a
+// restricted principal's If-Match is a 403 OWNER_ONLY_FIELD (the version
+// is the owner's) naming no version.
 func UpdateObject(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")

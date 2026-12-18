@@ -33,7 +33,8 @@ const (
 var hlClock = time.Date(2026, 1, 2, 15, 0, 0, 0, time.UTC)
 
 // seedHighlights stores two highlights of hlPage: the first with the
-// owner's note and a stance changed once, the second with neither.
+// owner's note, a stance changed once and the colour pink, the second
+// with none of them.
 func seedHighlights(t *testing.T, db *testDB) {
 	t.Helper()
 	ctx := context.Background()
@@ -55,6 +56,9 @@ func seedHighlights(t *testing.T, db *testDB) {
 	_, err := objs.SetStance(ctx, "hl-first", storage.StanceUpdate{
 		Next: storage.StancePtr(storage.StanceAgree), By: hlByCanary, At: hlClock.Add(6 * time.Hour),
 	})
+	require.NoError(t, err)
+	pink := storage.HighlightPink
+	_, err = objs.SetHighlightColor(ctx, "hl-first", storage.HighlightColorUpdate{Next: &pink, At: hlClock.Add(7 * time.Hour)})
 	require.NoError(t, err)
 }
 
@@ -101,7 +105,7 @@ func TestCaptureHighlightsCmd_OwnerFieldsNeverLeak(t *testing.T) {
 	require.NoError(t, json.Unmarshal([]byte(js), &got), js)
 	require.Len(t, got.Data, 2)
 	for _, row := range got.Data {
-		for _, key := range []string{"note", "stance", "stance_history"} {
+		for _, key := range []string{"note", "stance", "stance_history", "highlight_color"} {
 			assert.NotContains(t, row, key)
 		}
 	}
@@ -112,9 +116,11 @@ func TestCaptureHighlightsCmd_OwnerFieldsNeverLeak(t *testing.T) {
 		assert.NotContains(t, out, hlNoteCanary)
 		assert.NotContains(t, out, hlByCanary)
 		assert.NotContains(t, out, "agree")
+		assert.NotContains(t, out, "pink")
 	}
 	assert.NotContains(t, text, "Stance")
 	assert.NotContains(t, text, "Note")
+	assert.NotContains(t, text, "Color")
 
 	db.useRole(t, dpkmstest.RoleAdmin)
 	js, err = db.exec("capture", "highlights", hlPage, "--format", "json")
@@ -126,6 +132,8 @@ func TestCaptureHighlightsCmd_OwnerFieldsNeverLeak(t *testing.T) {
 	assert.Contains(t, text, "Stance")
 	assert.Contains(t, text, "agree")
 	assert.Contains(t, text, hlNoteCanary)
+	assert.Contains(t, text, "Color")
+	assert.Contains(t, text, "pink")
 }
 
 // The URL comes from the argument or --url-file, never both; none is a

@@ -170,6 +170,11 @@ type ObjectPatch struct {
 	Mentions *[]string `json:"mentions,omitempty"`
 	// Stance sets the stance; Set with a nil Value clears it.
 	Stance storage.OptionalStance `json:"stance,omitzero"`
+	// Note replaces the note; "" clears it.
+	Note *string `json:"note,omitempty"`
+	// HighlightColor sets a highlight's colour; Set with a nil Value
+	// clears it.
+	HighlightColor storage.OptionalHighlightColor `json:"highlight_color,omitzero"`
 	// IfVersion, when positive, applies the patch only while the object
 	// is still at that version (sent as If-Match); otherwise dpkms
 	// answers 412 (CONFLICT, exit 4) and writes nothing.

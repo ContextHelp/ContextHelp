@@ -38,6 +38,13 @@ type ObjectPatch struct {
 	// Stance sets the stance (one of storage.Stances); null clears it.
 	// A change is kept in the stance history.
 	Stance storage.OptionalStance `json:"stance,omitzero"`
+	// Note replaces the object's note (the capture note); "" clears it.
+	// Owner-private, and refused on an encrypted object.
+	Note *string `json:"note,omitempty"`
+	// HighlightColor sets the colour a highlight (an object carrying an
+	// anchor) is painted in, one of storage.HighlightColors; null clears
+	// it. Owner-private.
+	HighlightColor storage.OptionalHighlightColor `json:"highlight_color,omitzero"`
 	// IfVersion, when positive, applies the patch only while the object's
 	// version is still IfVersion (the If-Match header); otherwise
 	// *VersionMismatchError and nothing is written.
@@ -46,7 +53,8 @@ type ObjectPatch struct {
 
 // VersionMismatchError is a conditional patch (ObjectPatch.IfVersion)
 // refused because the object is at another version. It wraps
-// storage.ErrObjectChanged.
+// storage.ErrObjectChanged. Only the owner conditions a patch on the
+// version, so Current is always the owner's to read.
 type VersionMismatchError struct {
 	ID      string
 	Want    int64
@@ -67,18 +75,25 @@ var (
 )
 
 // PatchObject applies p to the object id and stores it, bumping
-// updated_at. storage.ErrNotFound when the object is missing;
-// ErrInvalidPatch or ErrInvalidMention when p cannot be applied, and
-// ErrOwnerOnlyField when a restricted principal sets the stance; in
-// either case nothing is written.
+// updated_at: every field it sets in one store write
+// (storage.ObjectStore.Patch), so a hold or a version check refuses all
+// of it or none. storage.ErrNotFound when the object is missing;
+// ErrInvalidPatch or ErrInvalidMention when p cannot be applied (a note
+// on an encrypted object, a colour on an object without an anchor), and
+// ErrOwnerOnlyField when a restricted principal sets the stance, the
+// note or the highlight colour, or conditions the patch on the version
+// (IfVersion), all owner-private; in every case nothing is written.
 func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*storage.KnowledgeObject, error) {
 	fields := p
-	fields.IfVersion, fields.Stance = 0, storage.OptionalStance{}
+	fields.IfVersion, fields.Stance, fields.HighlightColor = 0, storage.OptionalStance{}, storage.OptionalHighlightColor{}
 	metadata := fields != (ObjectPatch{})
-	if !metadata && !p.Stance.Set {
-		return nil, fmt.Errorf("%w: no field to update; send type, subtype, title, summary, tags, mentions or stance", ErrInvalidPatch)
+	if !metadata && !p.Stance.Set && !p.HighlightColor.Set {
+		return nil, fmt.Errorf("%w: no field to update; send type, subtype, title, summary, tags, mentions, stance, note or highlight_color", ErrInvalidPatch)
 	}
 	if err := refuseRestrictedStance(ctx, p.Stance.Set); err != nil {
+		return nil, err
+	}
+	if err := refuseRestrictedOwnerFields(ctx, p.Note != nil, p.HighlightColor.Set, p.IfVersion > 0); err != nil {
 		return nil, err
 	}
 	if p.Title != nil && p.Summary != nil {
@@ -93,60 +108,104 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 		return nil, err
 	}
 
-	// The stored row, refs and all: the patch touches no content.
+	// The stored row, refs and all: the patch touches no content, so no
+	// blob is put or left unreferenced by it.
 	obj, err := s.Store(ctx).Objects().Get(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if p.IfVersion > 0 && obj.Version != p.IfVersion {
-		return nil, &VersionMismatchError{ID: id, Want: p.IfVersion, Current: obj.Version}
+	if p.Note != nil && obj.Encrypted {
+		return nil, fmt.Errorf("%w: object %s is encrypted; its note is sealed with it and is not edited", ErrInvalidPatch, id)
 	}
+	if p.HighlightColor.Value != nil {
+		if _, ok := storage.AnchorOf(obj.Metadata); !ok {
+			return nil, fmt.Errorf("%w: highlight_color: object %s is not a highlight (it carries no anchor)", ErrInvalidPatch, id)
+		}
+	}
+	at := time.Now().UTC().Truncate(time.Second)
+	w := storage.ObjectPatchWrite{IfVersion: p.IfVersion}
+	var changed []string
 	if metadata {
-		if err := s.keepOwnerNote(ctx, obj); err != nil {
+		// A restricted caller's copy is rendered and never carries the
+		// owner's note: writing it back as read would erase the note.
+		row, err := s.storedRow(ctx, obj)
+		if err != nil {
 			return nil, err
 		}
-		if err := s.patchMetadata(ctx, obj, p, labels, ms); err != nil {
-			return nil, s.versionMismatch(ctx, id, p.IfVersion, err)
+		obj.InboxNote = row.InboxNote
+		applyPatchMetadata(obj, p, labels, ms, at)
+		if w.Object, err = s.storable(ctx, obj); err != nil {
+			return nil, err
 		}
 	}
 	if p.Stance.Set {
-		// After a metadata write the version has moved on: that write
-		// was the conditional one.
-		ifVersion := p.IfVersion
-		if metadata {
-			ifVersion = 0
-		}
-		uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.objects", id, events.ObjectUpdatedPayload{
-			ObjectID: id, Type: obj.Type, Fields: []string{"stance"},
-		})
-		changed, err := s.Store(ctx).Objects().SetStance(uctx, id, storage.StanceUpdate{
-			Next: p.Stance.Value, By: actingPrincipal(ctx), At: time.Now().UTC().Truncate(time.Second), IfVersion: ifVersion,
-		})
-		if err != nil {
-			return nil, s.versionMismatch(ctx, id, ifVersion, err)
-		}
-		if changed {
-			s.publish(ctx, ev)
+		w.Stance = &storage.StanceUpdate{Next: p.Stance.Value, By: actingPrincipal(ctx), At: at}
+		changed = append(changed, "stance")
+	}
+	if p.HighlightColor.Set {
+		w.HighlightColor = &storage.HighlightColorUpdate{Next: p.HighlightColor.Value, At: at}
+		changed = append(changed, "highlight_color")
+	}
+	if metadata {
+		// The whole row is written: the event names no field, as
+		// UpdateObject's does.
+		changed = nil
+	}
+	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.objects", id, events.ObjectUpdatedPayload{
+		ObjectID: id, Type: obj.Type, Fields: changed,
+	})
+	res, err := s.Store(ctx).Objects().Patch(uctx, id, w)
+	if err != nil {
+		return nil, s.versionMismatch(ctx, id, p.IfVersion, err)
+	}
+	if res.Written {
+		s.publish(ctx, ev)
+	}
+	if p.Mentions != nil {
+		if err := s.patchMentions(ctx, obj); err != nil {
+			return nil, err
 		}
 	}
 	return s.GetObject(ctx, id)
 }
 
-// keepOwnerNote sets on obj, as a restricted caller's store released
-// it, the note the stored row holds. A restricted caller's copy is
-// rendered and never carries the owner's note, so writing it back as
-// read would erase the note; the owner's copy is the row itself and is
-// left alone.
-func (s *Service) keepOwnerNote(ctx context.Context, obj *storage.KnowledgeObject) error {
+// storedRow is the stored row of obj, as the caller of ctx's store
+// released it: obj itself for the owner, whose copy is the row; read
+// unscoped for a restricted caller, whose copy is rendered without the
+// owner-private fields (the note). It is for the write-back only;
+// nothing of it reaches the caller.
+func (s *Service) storedRow(ctx context.Context, obj *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
 	if v, ok := sharing.FromContext(ctx); !ok || v.IsUnrestricted() {
-		return nil
+		return obj, nil
 	}
 	row, err := s.store.Objects().Get(ctx, obj.ID)
 	if err != nil {
-		return fmt.Errorf("patch object: %w", err)
+		return nil, fmt.Errorf("patch object: %w", err)
 	}
-	obj.InboxNote = row.InboxNote
-	return nil
+	return row, nil
+}
+
+// refuseRestrictedOwnerFields fails with an *OwnerOnlyFieldError
+// (ErrOwnerOnlyField) naming the field when the caller of ctx is a
+// restricted principal and sets the note or the highlight colour, or
+// conditions its write on the version: all three are the owner's. A
+// condition on the version reads it (a refusal or not tells it), so
+// the refusal names no version, whichever the caller sent.
+func refuseRestrictedOwnerFields(ctx context.Context, note, color, version bool) error {
+	if !note && !color && !version {
+		return nil
+	}
+	if v, ok := sharing.FromContext(ctx); !ok || v.IsUnrestricted() {
+		return nil
+	}
+	switch {
+	case note:
+		return &OwnerOnlyFieldError{Field: "note"}
+	case color:
+		return &OwnerOnlyFieldError{Field: "highlight_color"}
+	default:
+		return &OwnerOnlyFieldError{Field: "version"}
+	}
 }
 
 // versionMismatch turns err, a conditional write refused with
@@ -173,10 +232,10 @@ func actingPrincipal(ctx context.Context) string {
 	return principal
 }
 
-// patchMetadata applies the metadata fields of p (all but the stance) to
-// obj, as just loaded, and stores it; with p.IfVersion, only while the
-// row is unchanged since (storage.ErrObjectChanged otherwise).
-func (s *Service) patchMetadata(ctx context.Context, obj *storage.KnowledgeObject, p ObjectPatch, labels []string, ms []uri.URI) error {
+// applyPatchMetadata applies the metadata fields of p (all but the
+// stance and the colour) to obj, as just loaded, stamping updated_at
+// at.
+func applyPatchMetadata(obj *storage.KnowledgeObject, p ObjectPatch, labels []string, ms []uri.URI, at time.Time) {
 	if p.Type != nil {
 		obj.Type = *p.Type
 	}
@@ -199,22 +258,10 @@ func (s *Service) patchMetadata(ctx context.Context, obj *storage.KnowledgeObjec
 	if p.Mentions != nil {
 		obj.Mentions = ms
 	}
-	obj.UpdatedAt = time.Now().UTC().Truncate(time.Second)
-	var err error
-	if p.IfVersion > 0 {
-		err = s.UpdateObjectUnchanged(ctx, obj, obj.ChangeSeq)
-	} else {
-		err = s.UpdateObject(ctx, obj)
+	if p.Note != nil {
+		obj.InboxNote = *p.Note
 	}
-	if err != nil {
-		return err
-	}
-	if p.Mentions != nil {
-		if err := s.patchMentions(ctx, obj); err != nil {
-			return err
-		}
-	}
-	return nil
+	obj.UpdatedAt = at
 }
 
 // parsePatchTags resolves a patch's tags by the tag rule (taglabel.Parse).

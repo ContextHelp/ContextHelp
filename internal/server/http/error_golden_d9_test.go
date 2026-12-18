@@ -84,7 +84,7 @@ var d9Routes = func() []d9Route {
 			func(e *gEnv) http.Handler { return Enqueue(e.svc) }),
 		d9(get, "/objects/{id}", "/objects/o-g", ie, nil, objGet,
 			func(e *gEnv) http.Handler { return GetObject(e.svc) }).with(gSeedOG),
-		d9(patch, "/objects/{id}", "/objects/o-g", ie, map[string]any{"title": "golden title"}, []string{"Objects.Update", "Objects.UpdateUnchanged"},
+		d9(patch, "/objects/{id}", "/objects/o-g", ie, map[string]any{"title": "golden title"}, []string{"Objects.Patch"},
 			func(e *gEnv) http.Handler { return UpdateObject(e.svc) }).with(gSeedOG),
 		d9(del, "/objects/{id}", "/objects/o-g", ie, nil, []string{"Objects.Get", "Objects.Delete"},
 			func(e *gEnv) http.Handler { return DeleteObject(e.svc) }).with(gSeedOG),

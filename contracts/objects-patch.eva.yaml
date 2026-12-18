@@ -2,8 +2,8 @@
 #
 # The stored object after a partial update, as GET /api/v1/objects/{id}
 # answers it (internal/storage.KnowledgeObject), with its stance history.
-# This contract locks the stance write: the floor every object carries
-# and the stance fields.
+# This contract locks the stance, note and highlight colour writes: the
+# floor every object carries and those fields.
 #
 #   - id, type, raw_content, created_at, updated_at, fts_indexed
 #                     always present
@@ -19,10 +19,18 @@
 #                     changed it; absent when no principal is known: a
 #                     private instance with no authentication, or a
 #                     queued capture made the change for the owner)
+#   - inbox_note      the object's note (the request sets it as "note";
+#                     "" clears it); ABSENT when there is none
+#   - highlight_color the colour a highlight (an object carrying an
+#                     anchor) is painted in, one of yellow, cyan, pink;
+#                     ABSENT (never null) when there is none. The request
+#                     sets it as highlight_color, null clears it; a colour
+#                     on an object without an anchor is a 400
 #
-# Stance is owner-only (ADR-092 rule 17): a restricted principal sending
-# stance (null included) is answered 403 OWNER_ONLY_FIELD before
-# anything is written, and its reads carry neither stance key. Error
+# Stance, note and highlight colour are owner-only (ADR-092 rule 17): a
+# restricted principal sending any of them (null or "" included) is
+# answered 403 OWNER_ONLY_FIELD, details.field naming it, before
+# anything is written, and its reads carry none of those keys. Error
 # answers (400, 403, 404, 412) use the shared error envelope and are not
 # covered here.
 #
@@ -30,9 +38,11 @@
 # additions; this contract enforces the floor (required keys + value
 # types).
 #
-# Fixtures: objects-patch-{stance,changed,cleared}.json are recorded by
-# TestEvaStanceFixtures from the handler through the router dpkms serve
-# builds: one object's stance set, changed, then cleared. Re-record with
+# Fixtures: objects-patch-{stance,changed,cleared,highlight,
+# highlight-cleared}.json are recorded by TestEvaStanceFixtures from the
+# handler through the router dpkms serve builds: one object's stance
+# set, changed, then cleared; a highlight's note and colour set, then
+# cleared. Re-record with
 # EVA_RECORD=1 go test -tags fts5 ./internal/server/http/ -run
 # TestEvaStanceFixtures; without the flag that test fails when a
 # committed fixture differs from what the handler answers now
@@ -68,6 +78,12 @@ evaluators:
         stance:
           type: string
           enum: [agree, lean-agree, neutral, lean-disagree, disagree]
+        inbox_note:
+          type: string
+          minLength: 1
+        highlight_color:
+          type: string
+          enum: [yellow, cyan, pink]
         stance_history:
           type: array
           minItems: 1

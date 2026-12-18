@@ -44,6 +44,7 @@ func RunObjectWriteSuite(t *testing.T, newDriver func(*testing.T) storage.Storag
 	t.Run("Delete", func(t *testing.T) { testDelete(t, fresh) })
 	t.Run("Reprocess", func(t *testing.T) { testReprocess(t, fresh) })
 	t.Run("RoleScopes", func(t *testing.T) { testWriteRoleScopes(t, fresh) })
+	t.Run("HighlightNoteAndColor", func(t *testing.T) { testHighlightNoteAndColor(t, fresh) })
 	t.Run("DriverNotFound", func(t *testing.T) { testDriverNotFound(t, newDriver(t)) })
 }
 

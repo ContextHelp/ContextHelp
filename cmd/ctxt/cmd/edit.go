@@ -18,7 +18,8 @@ var editCmd = &cobra.Command{
 	Short: "Modify knowledge object metadata",
 	Long: `Edit metadata for a knowledge object on the dpkms instance.
 
-Editable fields are title, summary, tags, mentions, subtype and stance.
+Editable fields are title, summary, tags, mentions, subtype, stance, note
+and highlight colour.
 The title is the object's first summary: --title replaces the summaries
 with the new title, --summary replaces the first summary and keeps the
 others, so the two can't be combined.
@@ -28,9 +29,20 @@ lean-disagree, disagree); --clear-stance removes it. Each change is kept
 in the object's stance history. The stance is the instance owner's
 alone: any other principal is refused (exit 5) and nothing is written.
 
+--note replaces the object's note (the note given at capture);
+--clear-note removes it. --color sets the colour a highlight is painted
+in (` + storage.HighlightColorNames() + `); --clear-color removes it. Only a
+highlight (a selection captured with its anchor) takes a colour; the
+instance refuses it on any other object (exit 2). The note and the
+colour are the instance owner's alone, like the stance: any other
+principal is refused (exit 5) and nothing is written. The note of an
+encrypted object is sealed with it and is not edited (exit 2).
+
 --if-version N applies the edit only while the object is still at
 version N (ctxt show prints it); if someone changed it since, nothing is
-written and the command exits 4 naming the current version.
+written and the command exits 4 naming the current version. The version
+is the instance owner's: any other principal's --if-version is refused
+(exit 5) and nothing is written.
 
 The edit goes to the instance through PATCH /api/v1/objects/{id} and
 needs a token with write:objects (the writer or admin role). With
@@ -53,7 +65,10 @@ Examples:
   ctxt edit obj_12345678 --stance lean-agree --if-version 3
 
   # Clear your stance
-  ctxt edit obj_12345678 --clear-stance`,
+  ctxt edit obj_12345678 --clear-stance
+
+  # Edit a highlight's note and colour
+  ctxt edit obj_12345678 --note "the key claim" --color cyan`,
 	Args: cobra.ExactArgs(1),
 	RunE: runEdit,
 }
@@ -66,6 +81,7 @@ func init() {
 		{Title: "Replace tags", Command: "ctxt edit obj_12345678 --tags ux,onboarding,critical"},
 		{Title: "Update multiple fields", Command: "ctxt edit obj_12345678 --title \"X\" --subtype article"},
 		{Title: "Set your stance at a known version", Command: "ctxt edit obj_12345678 --stance agree --if-version 3"},
+		{Title: "Edit a highlight's note and colour", Command: "ctxt edit obj_12345678 --note \"the key claim\" --color cyan"},
 	})
 	cliconv.WithNextSteps(editCmd, []cliconv.NextStep{
 		{When: "on success", Suggest: "ctxt show <id>", Reason: "confirm the updated metadata"},
@@ -81,6 +97,10 @@ func init() {
 	editCmd.Flags().String("subtype", "", "update subtype")
 	editCmd.Flags().String("stance", "", "set your stance: "+storage.StanceNames()+" (the owner's only)")
 	editCmd.Flags().Bool("clear-stance", false, "remove your stance (the owner's only)")
+	editCmd.Flags().String("note", "", "replace the note (the owner's only)")
+	editCmd.Flags().Bool("clear-note", false, "remove the note (the owner's only)")
+	editCmd.Flags().String("color", "", "set a highlight's colour: "+storage.HighlightColorNames()+" (the owner's only)")
+	editCmd.Flags().Bool("clear-color", false, "remove a highlight's colour (the owner's only)")
 	editCmd.Flags().Int64("if-version", 0, "apply only while the object is at this version (ctxt show prints it); otherwise exit 4")
 }
 
@@ -145,6 +165,11 @@ func runEdit(cmd *cobra.Command, args []string) error {
 		patch.Stance = storage.OptionalStance{Set: true}
 		fields = append(fields, editField{"stance", "(cleared)"})
 	}
+	noteFields, err := editNoteFlags(cmd, &patch)
+	if err != nil {
+		return err
+	}
+	fields = append(fields, noteFields...)
 	if cmd.Flags().Changed("if-version") {
 		v, _ := cmd.Flags().GetInt64("if-version")
 		if v < 1 {
@@ -154,7 +179,7 @@ func runEdit(cmd *cobra.Command, args []string) error {
 	}
 	if len(fields) == 0 {
 		e := output.UsageError("no fields to update")
-		e.SuggestedFix = "pass at least one of --title, --summary, --tags, --mention, --subtype, --stance, --clear-stance"
+		e.SuggestedFix = "pass at least one of --title, --summary, --tags, --mention, --subtype, --stance, --clear-stance, --note, --clear-note, --color, --clear-color"
 		return e
 	}
 
@@ -179,4 +204,45 @@ func runEdit(cmd *cobra.Command, args []string) error {
 		fmt.Fprintf(w, "  version: %d\n", obj.Version)
 	}
 	return nil
+}
+
+// editNoteFlags sets the note and highlight colour of patch from
+// --note, --clear-note, --color and --clear-color, and returns the
+// fields they edit. A flag with its clear, an empty --note and a colour
+// outside the set are usage errors.
+func editNoteFlags(cmd *cobra.Command, patch *dpkmsclient.ObjectPatch) ([]editField, error) {
+	var fields []editField
+	clearNote, _ := cmd.Flags().GetBool("clear-note")
+	switch {
+	case cmd.Flags().Changed("note") && clearNote:
+		return nil, output.UsageError("--note and --clear-note cannot be combined")
+	case cmd.Flags().Changed("note"):
+		v, _ := cmd.Flags().GetString("note")
+		if v == "" {
+			return nil, output.UsageError("--note is empty; to remove the note, pass --clear-note")
+		}
+		patch.Note = &v
+		fields = append(fields, editField{"note", v})
+	case clearNote:
+		empty := ""
+		patch.Note = &empty
+		fields = append(fields, editField{"note", "(cleared)"})
+	}
+	clearColor, _ := cmd.Flags().GetBool("clear-color")
+	switch {
+	case cmd.Flags().Changed("color") && clearColor:
+		return nil, output.UsageError("--color and --clear-color cannot be combined")
+	case cmd.Flags().Changed("color"):
+		v, _ := cmd.Flags().GetString("color")
+		c, err := storage.ParseHighlightColor(v)
+		if err != nil {
+			return nil, output.UsageError("--color: " + err.Error())
+		}
+		patch.HighlightColor = storage.OptionalHighlightColor{Set: true, Value: &c}
+		fields = append(fields, editField{"color", string(c)})
+	case clearColor:
+		patch.HighlightColor = storage.OptionalHighlightColor{Set: true}
+		fields = append(fields, editField{"color", "(cleared)"})
+	}
+	return fields, nil
 }

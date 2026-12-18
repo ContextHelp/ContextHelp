@@ -13,15 +13,18 @@
 #                GET /lists/{id}/items. A position only: every page
 #                re-applies the lookup and the caller's view.
 #
-# Note and stance are the owner's (ADR-092 rule 17). The answer takes
-# one of two shapes, never a mix:
+# Note, stance and highlight colour are the owner's (ADR-092 rule 17).
+# The answer takes one of two shapes, never a mix:
 #
 #   - owner        every row carries note ("" when none), stance (one
 #                  of agree, lean-agree, neutral, lean-disagree,
-#                  disagree, or null when none) and stance_history
+#                  disagree, or null when none), stance_history
 #                  ([] when none, oldest first; each change previous,
-#                  next, changed_at and, when known, principal).
-#   - any other    no row carries a note, stance or stance_history key.
+#                  next, changed_at and, when known, principal) and
+#                  highlight_color (yellow, cyan, pink, or null when
+#                  none).
+#   - any other    no row carries a note, stance, stance_history or
+#                  highlight_color key.
 #     caller
 #
 # An empty answer fits both. Error answers (400 INVALID_PARAM, 500
@@ -33,8 +36,8 @@
 #
 # Fixtures: page-captures-{owner,empty,restricted}.json are recorded by
 # TestEvaStanceFixtures from the handler: the owner's lookup through the
-# router dpkms serve builds (a highlight with note, stance and history,
-# one with none), a page with no highlight, and the owner's page as a
+# router dpkms serve builds (a highlight with note, stance, history and
+# colour, one with none), a page with no highlight, and the owner's page as a
 # principal with a share grant (served as RequireAuth attaches it).
 # Re-record with EVA_RECORD=1 go test -tags fts5 ./internal/server/http/
 # -run TestEvaStanceFixtures; without the flag that test fails when a
@@ -80,14 +83,16 @@ evaluators:
           type: [string, "null"]
           minLength: 1
       anyOf:
-        # The owner: note, stance and stance history on every row.
+        # The owner: note, stance, stance history and colour on every row.
         - properties:
             data:
               items:
-                required: [note, stance, stance_history]
+                required: [note, stance, stance_history, highlight_color]
                 properties:
                   note:
                     type: string
+                  highlight_color:
+                    enum: [yellow, cyan, pink, null]
                   stance:
                     enum: [agree, lean-agree, neutral, lean-disagree, disagree, null]
                   stance_history:
@@ -106,7 +111,7 @@ evaluators:
                         principal:
                           type: string
                           minLength: 1
-        # Any other caller: none of the three keys.
+        # Any other caller: none of the four keys.
         - properties:
             data:
               items:
@@ -115,3 +120,4 @@ evaluators:
                     - required: [note]
                     - required: [stance]
                     - required: [stance_history]
+                    - required: [highlight_color]

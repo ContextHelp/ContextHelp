@@ -41,18 +41,19 @@ func checkPageSource(source string) error {
 
 // PageHighlight is one highlight capture of a page: the object, the
 // text-quote anchor a client repaints it by and when it was captured.
-// Note, Stance and StanceHistory are the owner's alone: they are read,
-// and marshalled, only when the service set the owner flag from the
-// caller's viewer. A highlight built any other way marshals as any
-// caller other than the owner gets it: no note, stance or stance
-// history key.
+// Note, Stance, StanceHistory and HighlightColor are the owner's alone:
+// they are read, and marshalled, only when the service set the owner
+// flag from the caller's viewer. A highlight built any other way
+// marshals as any caller other than the owner gets it: no note, stance,
+// stance history or highlight colour key.
 type PageHighlight struct {
-	ObjectID      string
-	Anchor        storage.QuoteAnchor
-	Note          string
-	CreatedAt     time.Time
-	Stance        *storage.Stance
-	StanceHistory []storage.StanceChange
+	ObjectID       string
+	Anchor         storage.QuoteAnchor
+	Note           string
+	CreatedAt      time.Time
+	Stance         *storage.Stance
+	StanceHistory  []storage.StanceChange
+	HighlightColor *storage.HighlightColor
 
 	owner bool
 }
@@ -68,12 +69,14 @@ type pageHighlightWire struct {
 }
 
 // ownerPageHighlightWire is a highlight as the owner gets it: note,
-// stance and history always present ("", null and [] when none).
+// stance, history and colour always present ("", null, [] and null when
+// none).
 type ownerPageHighlightWire struct {
 	pageHighlightWire
-	Note          string                 `json:"note"`
-	Stance        *storage.Stance        `json:"stance"`
-	StanceHistory []storage.StanceChange `json:"stance_history"`
+	Note           string                  `json:"note"`
+	Stance         *storage.Stance         `json:"stance"`
+	StanceHistory  []storage.StanceChange  `json:"stance_history"`
+	HighlightColor *storage.HighlightColor `json:"highlight_color"`
 }
 
 // MarshalJSON writes h in the owner's shape when the owner flag is set,
@@ -87,7 +90,7 @@ func (h PageHighlight) MarshalJSON() ([]byte, error) {
 	if hist == nil {
 		hist = []storage.StanceChange{}
 	}
-	return json.Marshal(ownerPageHighlightWire{pageHighlightWire: base, Note: h.Note, Stance: h.Stance, StanceHistory: hist})
+	return json.Marshal(ownerPageHighlightWire{pageHighlightWire: base, Note: h.Note, Stance: h.Stance, StanceHistory: hist, HighlightColor: h.HighlightColor})
 }
 
 // UnmarshalJSON reads a served highlight back as served: the owner's
@@ -104,7 +107,7 @@ func (h *PageHighlight) UnmarshalJSON(b []byte) error {
 	*h = PageHighlight{ObjectID: w.ObjectID, Anchor: w.Anchor, CreatedAt: w.CreatedAt}
 	if w.StanceHistory != nil {
 		h.owner = true
-		h.Note, h.Stance, h.StanceHistory = w.Note, w.Stance, *w.StanceHistory
+		h.Note, h.Stance, h.StanceHistory, h.HighlightColor = w.Note, w.Stance, *w.StanceHistory, w.HighlightColor
 	}
 	return nil
 }
@@ -131,8 +134,9 @@ type PageHighlightsResult struct {
 // shows no more than a fresh lookup would. A highlight is an object
 // carrying an anchor (storage.MetadataAnchor) the caller's view renders:
 // a restricted viewer whose grant hides the content gets no anchor, so
-// not the highlight. The note, the stance and its history are read for
-// the owner only, whatever the scoped row carries.
+// not the highlight. The note, the stance, its history and the
+// highlight colour are read for the owner only, whatever the scoped row
+// carries.
 func (s *Service) PageHighlights(ctx context.Context, source, cursor string) (PageHighlightsResult, error) {
 	if source == "" {
 		return PageHighlightsResult{}, &ParamError{Param: "source", Msg: "source is required"}
@@ -204,6 +208,7 @@ func (s *Service) pageHighlights(ctx context.Context, source, cursor string, lim
 		if owner {
 			h.Note = o.InboxNote
 			h.Stance = o.Stance
+			h.HighlightColor = o.HighlightColor
 			if h.StanceHistory, err = objs.StanceHistory(ctx, o.ID); err != nil {
 				return nil, "", fmt.Errorf("page highlights: stance history %s: %w", o.ID, err)
 			}
