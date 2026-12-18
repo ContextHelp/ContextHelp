@@ -75,3 +75,15 @@ describe('badge precedence: error > queued > captured count', () => {
     expect(badgeView({ status: NO_STATUS, count: 0, lookupsOff: false })).toEqual({ text: '', title: BADGE_TITLE });
   });
 });
+
+describe('large numbers', () => {
+  it('shows 999+ from a thousand on; the tooltip keeps the number', () => {
+    const off = { lookupsOff: false };
+    expect(badgeView({ status: NO_STATUS, count: 999, ...off }).text).toBe('999');
+    expect(badgeView({ status: NO_STATUS, count: 1000, ...off })).toMatchObject({ text: '999+', title: 'Captured 1000 times' });
+    expect(badgeView({ status: { queued: { a: 1200 }, error: false }, count: 0, ...off })).toMatchObject({
+      text: '999+',
+      title: '1200 captures queued',
+    });
+  });
+});

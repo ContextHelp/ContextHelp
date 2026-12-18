@@ -507,6 +507,56 @@ describe('lookup worker', () => {
       expect(w.urlCalls()).toHaveLength(2);
     });
 
+    /** A world whose URL lookups each wait for their own release, answering `total`. */
+    function heldLookups(w: ReturnType<typeof world>) {
+      const held: Array<(total: number) => void> = [];
+      w.api.lookup.mockImplementation(async (q) => {
+        const total = isProbe(q) ? 0 : await new Promise<number>((r) => held.push(r));
+        return { data: [{ id: 'o1' }] as LookupResponse['data'], total, historyOff: true };
+      });
+      return held;
+    }
+    const tick = () => new Promise((r) => setTimeout(r, 0));
+
+    it('a lookup started before the invalidation neither caches its answer nor is joined after it', async () => {
+      const w = world();
+      const held = heldLookups(w);
+      const before = w.worker.forUrl(PAGE);
+      await tick();
+      await w.worker.invalidate(PAGE);
+      const after = w.worker.forUrl(PAGE);
+      await tick();
+      // Not joined: a request of its own.
+      expect(w.urlCalls()).toHaveLength(2);
+      held[1](2);
+      await expect(after).resolves.toEqual({ url: PAGE, total: 2 });
+      held[0](1);
+      await before;
+      await expect(w.store.fresh(PAGE, { serverOrigin: LOCAL, profile: '' })).resolves.toMatchObject({ total: 2 });
+    });
+
+    it('an answer arriving after the invalidation is not kept', async () => {
+      const w = world();
+      const held = heldLookups(w);
+      const before = w.worker.forUrl(PAGE);
+      await tick();
+      await w.worker.invalidate(PAGE);
+      held[0](1);
+      await before;
+      await expect(w.store.fresh(PAGE, { serverOrigin: LOCAL, profile: '' })).resolves.toBeNull();
+    });
+
+    it('a server event dropping the page drops the lookup in flight too', async () => {
+      const w = world();
+      const held = heldLookups(w);
+      const before = w.worker.forUrl(PAGE);
+      await tick();
+      await w.worker.onServerEvent({ id: 'e1', type: 'object.ingested', data: { object_id: 'o9', source: PAGE } });
+      held[0](1);
+      await before;
+      await expect(w.store.fresh(PAGE, { serverOrigin: LOCAL, profile: '' })).resolves.toBeNull();
+    });
+
     it('drops the entry an object.ingested event names by source', async () => {
       const w = world();
       await w.worker.forUrl(PAGE);

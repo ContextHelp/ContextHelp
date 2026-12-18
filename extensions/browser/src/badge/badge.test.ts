@@ -299,3 +299,113 @@ describe('worker start', () => {
     expect(w.shown(8).text).toBe('');
   });
 });
+
+describe('repaints', () => {
+  /** Every action call made on `tabId`. */
+  const calls = (w: ReturnType<typeof world>, tabId: number) =>
+    Object.values(w.deps.action)
+      .flatMap((fn) => fn.mock.calls.map(([a]: [{ tabId?: number }]) => a))
+      .filter((a) => a.tabId === tabId);
+
+  it('a burst of capture writes reads the capture store at most twice', async () => {
+    const w = world();
+    w.deps.tabs.query.mockResolvedValue([{ id: 7 }, { id: 8 }]);
+    let queued = 0;
+    w.deps.status.mockImplementation(async () => ({ queued: { a: ++queued }, error: false }));
+    await Promise.all(Array.from({ length: 40 }, () => w.badge.statusChanged()));
+    expect(w.deps.status.mock.calls.length).toBeLessThanOrEqual(2);
+    // The last write is painted.
+    expect(w.shown(7).text).toBe(String(queued));
+  });
+
+  it('a write after the burst is painted', async () => {
+    const w = world();
+    w.deps.tabs.query.mockResolvedValue([{ id: 7 }]);
+    const first = w.badge.statusChanged();
+    w.deps.status.mockResolvedValue({ queued: { a: 1 }, error: false });
+    void w.badge.statusChanged();
+    await first;
+    await settle(0);
+    w.deps.status.mockResolvedValue({ queued: { a: 2 }, error: false });
+    await w.badge.statusChanged();
+    expect(w.shown(7).text).toBe('2');
+  });
+
+  it('a tab whose badge would not change gets no action call', async () => {
+    const w = world();
+    w.deps.tabs.query.mockResolvedValue([{ id: 7 }, { id: 8 }]);
+    w.deps.status.mockResolvedValue({ queued: { a: 2 }, error: false });
+    await w.badge.statusChanged();
+    const before = [calls(w, 7).length, calls(w, 8).length];
+    w.deps.status.mockResolvedValue({ queued: { a: 1, b: 1 }, error: false });
+    await w.badge.statusChanged();
+    expect([calls(w, 7).length, calls(w, 8).length]).toEqual(before);
+  });
+});
+
+describe('worker restart, then a capture write', () => {
+  it('keeps the counts the background tabs show, and looks nothing up', async () => {
+    const w = world();
+    w.deps.tabs.query.mockResolvedValue([{ id: 7, active: true }, { id: 8 }] as Array<{ id: number }>);
+    await w.badge.start();
+    await w.badge.statusChanged();
+    await settle();
+    expect(w.texts()).toEqual([]);
+    expect(w.forUrl).not.toHaveBeenCalled();
+  });
+
+  it('a kept tab looked up shows its count from then on', async () => {
+    const w = world();
+    w.deps.tabs.query.mockResolvedValue([{ id: 7, active: true }, { id: 8 }] as Array<{ id: number }>);
+    await w.badge.start();
+    w.badge.onActivated({ tabId: 8 });
+    await settle();
+    w.deps.status.mockResolvedValue({ queued: { a: 1 }, error: false });
+    await w.badge.statusChanged();
+    w.deps.status.mockResolvedValue(NO_STATUS);
+    await w.badge.statusChanged();
+    expect(w.shown(8).text).toBe('3');
+  });
+});
+
+describe('start and refresh racing', () => {
+  it('a slow start does not undo a newer refresh', async () => {
+    const w = world();
+    let answer!: (on: boolean) => void;
+    w.deps.lookups.active.mockImplementationOnce(() => new Promise<boolean>((r) => (answer = r)));
+    w.deps.lookups.active.mockResolvedValue(false);
+    w.deps.tabs.query.mockResolvedValue([{ id: 7 }]);
+    const started = w.badge.start();
+    await w.badge.refresh();
+    expect(w.shown(7).text).toBe(LOOKUPS_OFF_TEXT);
+    answer(true);
+    await started;
+    await settle();
+    expect(w.shown(7).text).toBe(LOOKUPS_OFF_TEXT);
+    expect(w.shown().text).toBe(LOOKUPS_OFF_TEXT);
+  });
+});
+
+describe('navigation', () => {
+  it('a tab loading another page loses the previous count at once', async () => {
+    const w = world();
+    w.badge.onUpdated(7, { status: 'complete' }, { id: 7, url: PAGE });
+    await settle();
+    w.holdLookups();
+    w.badge.onUpdated(7, { status: 'loading', url: 'https://example.com/b' } as { status: string }, {
+      id: 7,
+      url: 'https://example.com/b',
+    });
+    await settle(0);
+    expect(w.shown(7).text).toBe('');
+  });
+
+  it('a reload or an in-page jump of the same page keeps the count', async () => {
+    const w = world();
+    w.badge.onUpdated(7, { status: 'complete' }, { id: 7, url: PAGE });
+    await settle();
+    w.badge.onUpdated(7, { status: 'loading' }, { id: 7, url: `${PAGE}#part` });
+    await settle(0);
+    expect(w.shown(7).text).toBe('3');
+  });
+});
