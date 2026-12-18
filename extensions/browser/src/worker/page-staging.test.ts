@@ -78,7 +78,7 @@ describe('stageElement: Pick element in capture mode', () => {
     expect(w.calls).toEqual([
       {
         path: '/api/v1/capture/element',
-        body: expect.objectContaining({ url: TAB_URL, selector: SELECTOR, content: TABLE.content, stance: 'agree' }),
+        body: expect.objectContaining({ url: TAB_URL, elements: [{ selector: SELECTOR, content: TABLE.content }], stance: 'agree' }),
       },
     ]);
     expect(w.calls[0].body.idempotency_key).toBe(await keyOf(w, captureId));

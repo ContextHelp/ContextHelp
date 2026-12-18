@@ -155,7 +155,7 @@ export function captureRequest(
       return { method: 'captureSelection', body: { ...base, selection: body, ...anchor } };
     }
     case 'element':
-      return { method: 'captureElement', body: { ...base, selector: c.selector ?? '', content: body } };
+      return { method: 'captureElement', body: { ...base, elements: [{ selector: c.selector ?? '', content: body }] } };
   }
 }
 

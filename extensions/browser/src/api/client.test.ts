@@ -97,7 +97,7 @@ describe('cookies', () => {
     ['capturePage', (c) => c.capturePage(page)],
     ['capturePreview', (c) => c.capturePreview({ url: 'u' })],
     ['captureSelection', (c) => c.captureSelection({ url: 'u', title: 't', selection: 's' })],
-    ['captureElement', (c) => c.captureElement({ url: 'u', title: 't', selector: '#m', content: 'c' })],
+    ['captureElement', (c) => c.captureElement({ url: 'u', title: 't', elements: [{ selector: '#m', content: 'c' }] })],
     ['captureItem', (c) => c.captureItem({ content: 'c', list: { url: 'u' } })],
     ['inbox', (c) => c.inbox({ content: 'c' })],
     ['recentCaptures', (c) => c.recentCaptures()],
@@ -253,7 +253,7 @@ describe('endpoints', () => {
     const f = fakeFetch(() => Promise.resolve(respond(202, { job_id: 'j' })));
     const c = client(f);
     await c.captureSelection({ url: 'u', title: 't', selection: 's', hints: ['a'], idempotency_key: 'k' });
-    await c.captureElement({ url: 'u', title: 't', selector: '#m', content: 'c' });
+    await c.captureElement({ url: 'u', title: 't', elements: [{ selector: '#m', content: 'c' }] });
     expect(call(f, 0)[0]).toBe('http://h:1/api/v1/capture/selection');
     expect(JSON.parse(call(f, 0)[1].body as string)).toMatchObject({ selection: 's', idempotency_key: 'k' });
     expect(call(f, 1)[0]).toBe('http://h:1/api/v1/capture/element');
@@ -551,7 +551,7 @@ describe('wire types', () => {
   it('capture bodies carry exactly the handler fields', () => {
     expect(same<keyof CapturePageRequest, CaptureCommonKeys | 'content'>(true)).toBe(true);
     expect(same<keyof CaptureSelectionRequest, CaptureCommonKeys | 'selection' | 'anchor'>(true)).toBe(true);
-    expect(same<keyof CaptureElementRequest, CaptureCommonKeys | 'selector' | 'content'>(true)).toBe(true);
+    expect(same<keyof CaptureElementRequest, CaptureCommonKeys | 'elements'>(true)).toBe(true);
   });
 
   it('inbox body carries exactly the handler fields', () => {
@@ -635,8 +635,7 @@ describe('wire types', () => {
     const body: CaptureElementRequest = {
       url: 'https://example.com/e',
       title: 'E',
-      selector: '#main',
-      content: 'element text',
+      elements: [{ selector: '#main', content: 'element text' }],
       pipeline: 'text.short',
       ...submission('element'),
     };

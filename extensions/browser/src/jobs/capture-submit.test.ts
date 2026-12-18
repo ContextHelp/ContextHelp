@@ -26,7 +26,10 @@ import {
 } from './capture-submit';
 import { createCaptureJobs, type CaptureJobs } from './registry';
 
-type Mode = 'up' | 'down' | 500 | 503 | 429 | 401 | 400 | 'attach-gone' | 'attach-list' | 'item-stored';
+declare const require: (id: string) => unknown;
+declare const __dirname: string;
+
+type Mode = 'up' | 'down' | 500 | 503 | 429 | 401 | 400 | 'attach-gone' | 'attach-list' | 'item-stored' | 'element-refused';
 
 /** A fake ctxt server behind the real API client. */
 function fakeServer() {
@@ -62,6 +65,15 @@ function fakeServer() {
           error: {
             code: 'INVALID_REQUEST',
             message: 'invalid submission: attach_to names a list: a list gains members only through an item capture',
+          },
+        });
+      // An element body refused (handlers_capture.go): details name the element and its field.
+      case 'element-refused':
+        return respond(400, {
+          error: {
+            code: 'INVALID_REQUEST',
+            message: 'elements[0].content is 600000 bytes, the limit is 524288',
+            details: { index: 0, field: 'content' },
           },
         });
       // An item already stored under its source (POST /capture/item, 200).
@@ -885,7 +897,7 @@ describe('outbound rules on every attempt', () => {
   it.each([
     ['selection', { kind: 'selection' as const }, 'selection'],
     ['page', { kind: 'page' as const }, 'content'],
-    ['element', { kind: 'element' as const, selector: 'main' }, 'content'],
+    ['element', { kind: 'element' as const, selector: 'main' }, 'elements.0.content'],
     ['note', { kind: 'note' as const }, 'content'],
   ])('%s: text fields redacted with the bundled rules and the exact text', async (_, kind, field) => {
     const w = world();
@@ -898,7 +910,9 @@ describe('outbound rules on every attempt', () => {
     await w.jobs.submit([c.id]);
     await w.jobs.settled();
     const { body } = w.server.calls[0];
-    expect(body[field]).toBe('text with [REDACTED] and [SSN_REDACTED]');
+    expect(field.split('.').reduce<unknown>((v, k) => (v as Record<string, unknown>)?.[k], body)).toBe(
+      'text with [REDACTED] and [SSN_REDACTED]',
+    );
     expect(body.hints).toEqual(['[REDACTED]']);
     expect(body[kind.kind === 'note' ? 'inbox_note' : 'note']).toBe('token [GITHUB_PAT_REDACTED]');
     if (kind.kind !== 'note') expect(body.title).toBe('[REDACTED] memo');
@@ -1049,11 +1063,12 @@ describe('captureRequest', () => {
     expect(body).not.toHaveProperty('pipeline');
   });
 
-  it('element carries the selector', () => {
-    expect(captureRequest({ ...base, kind: 'element', selector: 'main > table' }, '| a |')).toMatchObject({
-      method: 'captureElement',
-      body: { selector: 'main > table', content: '| a |' },
-    });
+  it('element: one element of the selector and its content, no top-level selector or content', () => {
+    const { method, body } = captureRequest({ ...base, kind: 'element', selector: 'main > table' }, '| a |');
+    expect(method).toBe('captureElement');
+    expect(body).toMatchObject({ elements: [{ selector: 'main > table', content: '| a |' }] });
+    expect(body).not.toHaveProperty('selector');
+    expect(body).not.toHaveProperty('content');
   });
 
   it('anchors are held back: a selection with an anchor sends no anchor field', () => {
@@ -1272,5 +1287,77 @@ describe('item captures', () => {
     const body = w.server.calls[0].body as { list: { query: string } };
     expect(body.list.query).toBe('[GITHUB_PAT_REDACTED] [REDACTED]');
     expect((await w.captures.get(c.id))!.listRef!.query).toBe(`${GH} Project Nightjar`);
+  });
+});
+
+describe('element capture: the body the server decodes', () => {
+  const { readFileSync } = require('node:fs') as { readFileSync(p: string, enc: 'utf8'): string };
+  const { join } = require('node:path') as { join(...parts: string[]): string };
+  // Checked by the server's strict decoder too (internal/service TestCaptureElement_ExtensionBody).
+  const CONTRACT = JSON.parse(readFileSync(join(__dirname, '..', 'api', 'contract', 'capture-element.json'), 'utf8')) as Record<
+    string,
+    unknown
+  >;
+  const ELEMENT_CAPTURE = {
+    kind: 'element' as const,
+    url: 'https://example.com/report',
+    title: 'Q3 report',
+    selector: 'main > table:nth-of-type(1)',
+    sourceKey: 'ext:example.com/report#el-0123456789abcdef',
+    fingerprint: 'f'.repeat(64),
+    hints: ['finance'],
+    mentions: ['@client.acme'],
+    note: 'why it matters',
+    profile: 'work',
+    stance: 'lean-agree' as const,
+    pipeline: 'url.repo',
+    suggestionsFeedback: [{ value: 'finance', kind: 'tag' as const, accepted: true }],
+    attachTo: 'obj-1',
+    sittingId: 'sit-1',
+    serverOrigin: 'http://h:1',
+    id: 'c',
+    idempotencyKey: 'k-1',
+    state: 'queued' as const,
+    createdAt: 1,
+    updatedAt: 1,
+  };
+  const TABLE = '| a | b |\n|---|---|\n| 1 | 2 |';
+
+  it('every field an element capture can send, as the shared contract body', () => {
+    expect(captureRequest(ELEMENT_CAPTURE, TABLE, { suggestionsFeedback: true })).toEqual({ method: 'captureElement', body: CONTRACT });
+  });
+
+  it('the redacted body keeps that shape, the element content redacted', () => {
+    const rules = { ...w0rules(), redactCustom: ['Nightjar'] };
+    const { body } = outboundCapture(ELEMENT_CAPTURE, `${TABLE} Nightjar`, rules);
+    expect(body).toMatchObject({ elements: [{ selector: ELEMENT_CAPTURE.selector, content: `${TABLE} [REDACTED]` }] });
+    expect(Object.keys(body).sort()).toEqual(Object.keys(CONTRACT).filter((k) => k !== 'suggestions_feedback').sort());
+  });
+
+  it('an element capture queued before this shape (record: kind, selector; body stored apart) is posted as elements[]', async () => {
+    const w = world();
+    const c = await staged(w, { ...SELECTION, kind: 'element', selector: 'main > p' }, 'para text');
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect(posts(w)).toHaveLength(1);
+    expect(posts(w)[0].path).toBe('/api/v1/capture/element');
+    expect(posts(w)[0].body).toMatchObject({ elements: [{ selector: 'main > p', content: 'para text' }] });
+    expect(posts(w)[0].body).not.toHaveProperty('selector');
+    expect(posts(w)[0].body).not.toHaveProperty('content');
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'sent' });
+  });
+
+  it('a refusal naming the element (details.index, details.field) is rejected with the server message', async () => {
+    const w = world();
+    w.server.mode = 'element-refused';
+    const c = await staged(w, { ...SELECTION, kind: 'element', selector: 'main' }, 'x');
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    await advance(w, HOUR);
+    expect(posts(w)).toHaveLength(1);
+    expect(await w.captures.get(c.id)).toMatchObject({
+      state: 'rejected',
+      error: 'elements[0].content is 600000 bytes, the limit is 524288',
+    });
   });
 });

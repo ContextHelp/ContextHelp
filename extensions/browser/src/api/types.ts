@@ -122,8 +122,15 @@ export interface PageCapturesResponse {
 /** POST /api/v1/capture/selection */
 export type CaptureSelectionRequest = CaptureBase & { selection: string; anchor?: QuoteAnchorBody };
 
-/** POST /api/v1/capture/element */
-export type CaptureElementRequest = CaptureBase & { selector: string; content: string };
+/** One element of an element capture: its CSS selector, its text, optionally the nearest heading. */
+export interface CaptureElementBody {
+  selector: string;
+  content: string;
+  heading?: string;
+}
+
+/** POST /api/v1/capture/element: one or more elements, in order; the server refuses any other key. */
+export type CaptureElementRequest = CaptureBase & { elements: CaptureElementBody[] };
 
 /** The list an item was taken from (`POST /capture/item`). */
 export interface ItemListBody {

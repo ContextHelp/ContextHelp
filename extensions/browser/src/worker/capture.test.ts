@@ -199,8 +199,7 @@ describe('capture request: one body per kind, as posted', () => {
         body: {
           url: 'https://example.com/post',
           title: 'A post',
-          selector: 'main > table:nth-of-type(1)',
-          content: ELEMENT.content,
+          elements: [{ selector: 'main > table:nth-of-type(1)', content: ELEMENT.content }],
           auth_state: 'unknown',
           source_key: await sourceKey('element', ELEMENT.url, ELEMENT.selector),
           idempotency_key: await keyOf(w, id),
@@ -1503,7 +1502,11 @@ describe('capture request: an element already picked', () => {
     await w.send(captureId);
     expect(w.calls).toHaveLength(1);
     expect(w.calls[0].path).toBe('/api/v1/capture/element');
-    expect(w.calls[0].body).toMatchObject({ selector: ELEMENT.selector, content: ELEMENT.content, note: 'why it matters', hints: ['tables'] });
+    expect(w.calls[0].body).toMatchObject({
+      elements: [{ selector: ELEMENT.selector, content: ELEMENT.content }],
+      note: 'why it matters',
+      hints: ['tables'],
+    });
   });
 
   it('an answer for another element: CaptureRefused, nothing stored', async () => {

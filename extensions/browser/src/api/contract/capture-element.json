@@ -1,0 +1,17 @@
+{
+  "url": "https://example.com/report",
+  "title": "Q3 report",
+  "hints": ["finance"],
+  "mentions": ["@client.acme"],
+  "note": "why it matters",
+  "profile": "work",
+  "stance": "lean-agree",
+  "pipeline": "url.repo",
+  "suggestions_feedback": [{ "value": "finance", "kind": "tag", "accepted": true }],
+  "auth_state": "unknown",
+  "attach_to": "obj-1",
+  "source_key": "ext:example.com/report#el-0123456789abcdef",
+  "idempotency_key": "k-1",
+  "sitting_id": "sit-1",
+  "elements": [{ "selector": "main > table:nth-of-type(1)", "content": "| a | b |\n|---|---|\n| 1 | 2 |" }]
+}

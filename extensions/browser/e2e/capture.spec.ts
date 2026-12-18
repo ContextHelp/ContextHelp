@@ -111,10 +111,11 @@ test('pick element: staged without a send; Clip element sends it once with the n
 
   await expect.poll(() => server.proxy.count('POST', '/api/v1/capture/element')).toBe(1);
   const [post] = server.proxy.requests('POST', '/api/v1/capture/element');
+  // Taken by the server: its strict decoder refuses any other element body.
+  expect(post.status).toBe(202);
   const body = JSON.parse(post.body) as Record<string, unknown>;
   expect(body).toMatchObject({ url: site.article, note: 'why it matters', hints: ['apples'] });
-  expect(body.selector).toEqual(expect.any(String));
-  expect(String(body.content)).toContain('Apples grow on trees');
+  expect(body.elements).toEqual([{ selector: expect.any(String), content: expect.stringContaining('Apples grow on trees') }]);
   await expect(picked).toHaveCount(0);
   await expect(clip).toBeDisabled();
   await panel.waitForTimeout(500);

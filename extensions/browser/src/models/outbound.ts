@@ -87,7 +87,8 @@ export function redactor(rules: OutboundRules): (text: string) => string {
 /**
  * Redacts the named text and list fields of `body`; other fields pass as
  * they are. A text field `a.b` names text field `b` of object field `a`,
- * which is copied, never changed in place.
+ * or of each object in array field `a`; either is copied, never changed
+ * in place.
  */
 export function redactFields<T extends object>(
   body: T,
@@ -103,10 +104,14 @@ export function redactFields<T extends object>(
       continue;
     }
     const inner = out[k];
-    if (typeof inner !== 'object' || inner === null) continue;
-    const copy = { ...(inner as Record<string, unknown>) };
-    if (typeof copy[sub] === 'string') copy[sub] = r(copy[sub] as string);
-    out[k] = copy;
+    const one = (v: unknown): unknown => {
+      if (typeof v !== 'object' || v === null) return v;
+      const copy = { ...(v as Record<string, unknown>) };
+      if (typeof copy[sub] === 'string') copy[sub] = r(copy[sub] as string);
+      return copy;
+    };
+    if (Array.isArray(inner)) out[k] = inner.map(one);
+    else if (typeof inner === 'object' && inner !== null) out[k] = one(inner);
   }
   for (const k of lists) if (Array.isArray(out[k])) out[k] = (out[k] as unknown[]).map((v) => (typeof v === 'string' ? r(v) : v));
   return out as T;
@@ -124,6 +129,9 @@ export const REDACTED_TEXT = [
   'inbox_note',
   'content',
   'selection',
+  // Each element's text and heading; its selector names a place on the page, not page text.
+  'elements.content',
+  'elements.heading',
   'anchor.exact',
   'anchor.prefix',
   'anchor.suffix',
