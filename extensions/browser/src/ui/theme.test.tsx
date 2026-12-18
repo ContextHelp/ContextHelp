@@ -78,7 +78,7 @@ describe('theme', () => {
     ['bg-stance-neutral', 'background-color', '#3c6fd8'],
     ['bg-stance-lean-disagree', 'background-color', '#7b4fc4'],
     ['bg-stance-disagree', 'background-color', '#d6403a'],
-    ['outline-ingest', 'outline-color', '#ffc247'],
+    ['outline-ingest', 'outline-color', '#b07a00'],
     ['rounded-sm', 'border-radius', 'calc(0.5rem - 2px)'],
     ['rounded-md', 'border-radius', '0.5rem'],
     ['rounded-lg', 'border-radius', 'calc(0.5rem + 2px)'],

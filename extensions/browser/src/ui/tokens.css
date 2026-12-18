@@ -98,16 +98,19 @@
   /* No fade on the unpicked stances beside a pick: every one keeps 3:1. */
   --exo-rating-dim: 1;
 
-  /* Ingest preview outline: amber, apart from every stance hue. */
-  --ingest: #ffc247;
+  /* Outlines drawn over web pages, at 3:1 on a white and on a black page
+     in either scheme. Ingest preview: amber, apart from every stance hue.
+     Element picker: the light focus ring's teal. */
+  --ingest: #b07a00;
+  --picker-outline: #00839a;
 }
 
 /*
  * Dark: every token whose value changes with the scheme. A status fill is
  * its status colour blended over --background and written out (14%; the
  * info fill is the action colour at 12%, the destroy border red at 45%).
- * The action colour and its states, the radius and the ingest outline
- * serve both schemes and are not repeated here.
+ * The action colour and its states, the radius and the outlines drawn
+ * over web pages serve both schemes and are not repeated here.
  */
 @media (prefers-color-scheme: dark) {
   :root,

@@ -53,7 +53,7 @@ module.exports = {
   // A linked @exo package would otherwise resolve its own checkout's React
   // and its hooks would run against a second copy.
   moduleNameMapper: {
-    '^\\.{1,2}/.*\\.css$': '<rootDir>/src/ui/testing/style-stub.ts',
+    '^\\.{1,2}/.*\\.css(\\?inline)?$': '<rootDir>/src/ui/testing/style-stub.ts',
     '^(react|react-dom)(/.*)?$': '<rootDir>/node_modules/$1$2',
   },
 };

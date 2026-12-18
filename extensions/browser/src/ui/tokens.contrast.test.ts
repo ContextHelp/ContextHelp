@@ -53,6 +53,8 @@ interface Pair {
 }
 
 const TEXT_GROUNDS = ['--background', '--card', '--popover'];
+/** A web page's own ground at either end: a literal colour, not a token. */
+const PAGES = ['#ffffff', '#000000'];
 
 const PAIRS: Pair[] = [
   // Body and secondary text on every surface, and on the hover/pressed fills.
@@ -111,9 +113,15 @@ const PAIRS: Pair[] = [
     { what: 'swatch icon', fg: '--stance-foreground', bg: s, min: MARK },
   ]),
   { what: 'unset stance', fg: '--stance-none', bg: '--background', min: MARK },
+  // Outlines drawn over any web page, light or dark, whatever the scheme.
+  ...PAGES.flatMap((bg) => [
+    { what: 'ingest outline', fg: '--ingest', bg, min: MARK },
+    { what: 'element picker outline', fg: '--picker-outline', bg, min: MARK },
+  ]),
 ];
 
 function hex(vars: Map<string, string>, token: string): string {
+  if (token.startsWith('#')) return token;
   const v = vars.get(token);
   if (!v) throw new Error(`token not set: ${token}`);
   return v;

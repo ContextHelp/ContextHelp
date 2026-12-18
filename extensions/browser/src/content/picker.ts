@@ -6,6 +6,7 @@
  * element, and the element as markdown.
  */
 import { capMarkdown, htmlToMarkdown } from '../models/markdown';
+import tokensCss from '../ui/tokens.css?inline';
 
 /** Ancestors a selector path may climb above the picked element. */
 export const MAX_ANCESTORS = 5;
@@ -92,11 +93,13 @@ export function buildSelector(el: Element): string {
   throw new SelectorNotUnique();
 }
 
-const OUTLINE_CSS = `
+/** The outline's sheet: the theme tokens, then the outline in --picker-outline. */
+export const OUTLINE_CSS = `${tokensCss}
 :host { all: initial; }
 div {
   position: fixed; pointer-events: none; z-index: 2147483647; display: none;
-  box-sizing: border-box; border: 2px solid #2563eb; background: rgb(37 99 235 / 0.12);
+  box-sizing: border-box; border: 2px solid var(--picker-outline);
+  background: color-mix(in srgb, var(--picker-outline) 12%, transparent);
   border-radius: 2px;
 }`;
 

@@ -1,5 +1,10 @@
 import { userClick, userDispatch, userKey } from '../../tests/user-event';
-import { PickerCancelled, buildSelector, startPicker } from './picker';
+import { OUTLINE_CSS, PickerCancelled, buildSelector, startPicker } from './picker';
+
+declare const require: (id: string) => unknown;
+declare const __dirname: string;
+const { readFileSync } = require('node:fs') as { readFileSync(p: string, e: 'utf8'): string };
+const { join } = require('node:path') as { join(...p: string[]): string };
 
 afterEach(() => {
   document.body.innerHTML = '';
@@ -176,5 +181,17 @@ describe('startPicker', () => {
     await expect(first).rejects.toBeInstanceOf(PickerCancelled);
     userClick(document.querySelector('h1')!);
     await expect(second).resolves.toMatchObject({ selector: 'h1' });
+  });
+});
+
+describe('the picker outline', () => {
+  it('is drawn from the theme tokens, no colour of its own', () => {
+    // The outline's shadow root carries the token sheet ahead of its own rules.
+    const src = readFileSync(join(__dirname, 'picker.ts'), 'utf8');
+    expect(src).toMatch(/^import tokensCss from '\.\.\/ui\/tokens\.css\?inline';$/m);
+    const own = OUTLINE_CSS.replace(/^[\s\S]*?:host \{ all: initial; \}/, '');
+    expect(own).toMatch(/border: 2px solid var\(--picker-outline\)/);
+    expect(own).toMatch(/background: color-mix\(in srgb, var\(--picker-outline\) 12%, transparent\)/);
+    expect(own).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgb|hsl|oklch)a?\(/i);
   });
 });
