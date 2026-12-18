@@ -27,6 +27,10 @@ const inboxStatus = "inbox"
 
 // CaptureToInbox stores content as an inbox item without enqueuing a job.
 func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (*storage.KnowledgeObject, error) {
+	t, err := s.admitLookup(ctx, pathInbox)
+	if err != nil {
+		return nil, fmt.Errorf("capture to inbox: %w", err)
+	}
 	// The inbox row holds the content inline and the endpoint takes no
 	// content encoding: binary (invalid UTF-8, NUL) is refused, not
 	// stored as U+FFFD or rejected by the database.
@@ -55,6 +59,9 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 		return nil, fmt.Errorf("capture to inbox: %w", err)
 	} else if hit {
 		return prev, nil
+	}
+	if err := s.admitStore(ctx, t); err != nil {
+		return nil, fmt.Errorf("capture to inbox: %w", err)
 	}
 	now := time.Now().Truncate(time.Second)
 	id := uuid.New().String()
@@ -220,6 +227,10 @@ func (s *Service) ListInbox(ctx context.Context, filter InboxFilter) ([]*storage
 // for pipeline processing. An object that is not an inbox item, or no
 // object at all, wraps storage.ErrNotFound and nothing changes.
 func (s *Service) TriageInbox(ctx context.Context, id string, req TriageRequest) (string, error) {
+	t, err := s.admitLookup(ctx, pathTriage)
+	if err != nil {
+		return "", fmt.Errorf("triage inbox item %s: %w", id, err)
+	}
 	obj, err := s.Store(ctx).Objects().Get(ctx, id)
 	if err != nil {
 		return "", fmt.Errorf("triage inbox item %s: %w", id, err)
@@ -258,7 +269,7 @@ func (s *Service) TriageInbox(ctx context.Context, id string, req TriageRequest)
 		UserEncrypt:      obj.Encrypted,
 		UserEncryptScope: obj.EncryptScope,
 	}
-	if err := s.Queue.Enqueue(ctx, job); err != nil {
+	if err := s.enqueueAdmitted(ctx, t, job); err != nil {
 		// Compensate: return the item to the inbox.
 		_ = s.Store(ctx).Objects().TransitionStatus(ctx, id, "active", inboxStatus, time.Now().Truncate(time.Second))
 		return "", fmt.Errorf("triage inbox enqueue: %w", err)

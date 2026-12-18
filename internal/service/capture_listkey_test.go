@@ -62,7 +62,7 @@ func TestCapture_ListKeyFormRefused(t *testing.T) {
 				require.ErrorIs(t, err, ErrInvalidSubmission, "%s %s %q", who, field, key)
 				assert.ErrorIs(t, err, ErrReservedListKey, "%s %s %q", who, field, key)
 			}
-			_, err := svc.captureItem(ctx, AnalyzeRequest{Content: "an item", Type: "text", Pipeline: "regr", SuppliedContent: true, Source: key},
+			_, err := svc.captureItemAdmitted(ctx, AnalyzeRequest{Content: "an item", Type: "text", Pipeline: "regr", SuppliedContent: true, Source: key},
 				ItemCapture{Source: key, List: ItemList{URL: "https://example.com/other"}})
 			require.ErrorIs(t, err, ErrInvalidSubmission, "%s item source %q", who, key)
 			assert.ErrorIs(t, err, ErrReservedListKey, "%s item source %q", who, key)
@@ -97,7 +97,7 @@ func TestCaptureItem_NonListUnderListKeyIsNoList(t *testing.T) {
 	squat := seedSquat(t, driver)
 	list := ItemList{URL: squatURL, Pages: []string{squatURL + "?page=2"}}
 
-	res, err := svc.captureItem(ownerCtx(), AnalyzeRequest{Content: "a new item", Type: "text", Pipeline: "regr", SuppliedContent: true},
+	res, err := svc.captureItemAdmitted(ownerCtx(), AnalyzeRequest{Content: "a new item", Type: "text", Pipeline: "regr", SuppliedContent: true},
 		ItemCapture{Source: "https://example.com/new-item", List: list})
 	require.NoError(t, err)
 	assert.Empty(t, res.ListID)
@@ -105,7 +105,7 @@ func TestCaptureItem_NonListUnderListKeyIsNoList(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, job.UserListOf)
 
-	res, err = svc.captureItem(ownerCtx(), AnalyzeRequest{Content: "an item", Type: "text", Pipeline: "regr", SuppliedContent: true},
+	res, err = svc.captureItemAdmitted(ownerCtx(), AnalyzeRequest{Content: "an item", Type: "text", Pipeline: "regr", SuppliedContent: true},
 		ItemCapture{Source: "doc:vis", List: list})
 	require.NoError(t, err)
 	require.True(t, res.Existing)

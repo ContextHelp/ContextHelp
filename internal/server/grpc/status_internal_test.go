@@ -6,10 +6,12 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
+	"github.com/ideacrafterslabs/ctxt/internal/admission"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
@@ -38,6 +40,8 @@ func TestToStatusMapsServiceErrors(t *testing.T) {
 		{"owner refused", owner, restrictedRefusal(), codes.Internal},
 		{"no viewer refused", none, restrictedRefusal(), codes.Internal},
 		{"invalid query", none, fmt.Errorf("x: %w", search.ErrInvalidQuery), codes.InvalidArgument},
+		{"rate limited", none, fmt.Errorf("analyze: %w", &admission.RateLimitedError{Scope: admission.ScopePrincipal, RetryAfter: time.Second}), codes.ResourceExhausted},
+		{"overloaded", none, fmt.Errorf("analyze: %w", &admission.OverloadedError{RetryAfter: time.Minute}), codes.Unavailable},
 		{"archived pipeline", none, fmt.Errorf("analyze: %w", service.ErrPipelineArchived), codes.FailedPrecondition},
 		{"unknown pipeline", none, fmt.Errorf("analyze: %w", service.ErrPipelineNotFound), codes.InvalidArgument},
 		{"canceled", none, fmt.Errorf("get: %w", context.Canceled), codes.Canceled},

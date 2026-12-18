@@ -123,7 +123,7 @@ func TestCaptureItem_RestrictedWriterGetsItsOwnList(t *testing.T) {
 				sharingtest.Grant(t, driver, sharing.Policy{Name: "jp-lists", Data: "type==list"}, jpWriter)
 			}
 			ctx := writerCtx(t, driver)
-			res, err := svc.captureItem(ctx, AnalyzeRequest{Content: "an item", Type: "text", Pipeline: "regr", Source: url, SuppliedContent: true},
+			res, err := svc.captureItemAdmitted(ctx, AnalyzeRequest{Content: "an item", Type: "text", Pipeline: "regr", Source: url, SuppliedContent: true},
 				ItemCapture{List: ItemList{URL: url, Pages: []string{url + "?page=2"}}})
 			require.NoError(t, err)
 			require.NotEmpty(t, res.ListID)
@@ -152,7 +152,7 @@ func TestCaptureItem_HiddenSourceIsNotExisting(t *testing.T) {
 	svc, driver := jpEnv(t)
 	sharingtest.Grant(t, driver, sharing.Policy{Name: "jp-lists", Data: "type==list"}, jpWriter)
 	ctx := writerCtx(t, driver)
-	res, err := svc.captureItem(ctx, AnalyzeRequest{Content: "an item", Type: "text", Pipeline: "regr", Source: "doc:hid", SuppliedContent: true},
+	res, err := svc.captureItemAdmitted(ctx, AnalyzeRequest{Content: "an item", Type: "text", Pipeline: "regr", Source: "doc:hid", SuppliedContent: true},
 		ItemCapture{Source: "doc:hid", List: ItemList{URL: "https://example.com/other"}})
 	require.NoError(t, err)
 	assert.False(t, res.Existing)
@@ -177,7 +177,7 @@ func TestItemKeys(t *testing.T) {
 func TestCaptureItem_UnresolvedPrincipalRefused(t *testing.T) {
 	svc, driver := jpEnv(t)
 	ctx := sharing.WithViewer(context.Background(), sharing.Viewer{})
-	_, err := svc.captureItem(ctx, AnalyzeRequest{Content: "an item", Type: "text", Pipeline: "regr", Source: "https://example.com/l", SuppliedContent: true},
+	_, err := svc.captureItemAdmitted(ctx, AnalyzeRequest{Content: "an item", Type: "text", Pipeline: "regr", Source: "https://example.com/l", SuppliedContent: true},
 		ItemCapture{List: ItemList{URL: "https://example.com/l"}})
 	require.ErrorIs(t, err, ErrItemNoPrincipal)
 	jobs, _, err := driver.Jobs().List(ownerCtx(), storage.JobFilter{Limit: 10})

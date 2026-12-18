@@ -3,10 +3,14 @@ package grpc
 import (
 	"context"
 	"errors"
+	"strconv"
 
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
+	"github.com/ideacrafterslabs/ctxt/internal/admission"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
@@ -51,6 +55,8 @@ func toStatus(ctx context.Context, what string, err error) error {
 		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, service.ErrPipelineArchived):
 		return status.Error(codes.FailedPrecondition, err.Error())
+	case admission.Refused(err):
+		return admissionStatus(ctx, err)
 	case errors.Is(err, context.Canceled):
 		return status.Errorf(codes.Canceled, "%s: %v", what, err)
 	case errors.Is(err, context.DeadlineExceeded):
@@ -69,4 +75,18 @@ func notFound(what string) error {
 func isStatus(err error) bool {
 	_, ok := status.FromError(err)
 	return ok
+}
+
+// admissionStatus answers an admission refusal: ResourceExhausted for a
+// rate limit, Unavailable for an overloaded instance, with the wait in
+// the retry-after header.
+func admissionStatus(ctx context.Context, err error) error {
+	wait, _ := admission.RetryAfter(err)
+	secs := admission.RetryAfterSeconds(wait)
+	_ = grpc.SetHeader(ctx, metadata.Pairs("retry-after", strconv.Itoa(secs)))
+	code := codes.ResourceExhausted
+	if errors.Is(err, admission.ErrOverloaded) {
+		code = codes.Unavailable
+	}
+	return status.Error(code, err.Error())
 }

@@ -3,10 +3,12 @@ package http
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/ideacrafterslabs/ctxt/internal/admission"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -64,6 +66,9 @@ func SyncFeed(svc *service.Service) http.HandlerFunc {
 		id := chi.URLParam(r, "id")
 		jobID, err := svc.SyncFeed(r.Context(), id)
 		if err != nil {
+			if writeAdmissionRefusal(w, err) {
+				return
+			}
 			statusCode := http.StatusInternalServerError
 			if strings.Contains(err.Error(), "not found") {
 				statusCode = http.StatusNotFound
@@ -78,12 +83,25 @@ func SyncFeed(svc *service.Service) http.HandlerFunc {
 // SyncAllFeeds triggers sync for all active feeds.
 func SyncAllFeeds(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		jobIDs, err := svc.SyncAllFeeds(r.Context())
+		res, err := svc.SyncAllFeeds(r.Context())
 		if err != nil {
+			if writeAdmissionRefusal(w, err) {
+				return
+			}
 			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 			return
 		}
-		WriteJSON(w, http.StatusAccepted, map[string]any{"job_ids": jobIDs, "count": len(jobIDs)})
+		body := map[string]any{"job_ids": res.JobIDs, "count": len(res.JobIDs)}
+		if res.Refusal != nil {
+			// Some feeds were admitted: 202 with what was left and when
+			// to send it again.
+			wait, _ := admission.RetryAfter(res.Refusal)
+			secs := admission.RetryAfterSeconds(wait)
+			body["not_admitted"] = res.NotAdmitted
+			body["retry_after_s"] = secs
+			w.Header().Set("Retry-After", strconv.Itoa(secs))
+		}
+		WriteJSON(w, http.StatusAccepted, body)
 	}
 }
 

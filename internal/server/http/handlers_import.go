@@ -45,6 +45,9 @@ func CreateImport(svc *service.Service) http.HandlerFunc {
 
 		batch, err := svc.CreateBatch(r.Context(), req.Content, req.Format)
 		if err != nil {
+			if writeAdmissionRefusal(w, err) {
+				return
+			}
 			code := http.StatusInternalServerError
 			if strings.Contains(err.Error(), "exceeds limit") {
 				code = http.StatusRequestEntityTooLarge
