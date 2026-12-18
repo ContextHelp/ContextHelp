@@ -148,6 +148,13 @@ const (
 	ScopeApproveShares Scope = "approve:shares"
 )
 
+// ScopeAnyPrincipal marks a route every authenticated principal
+// reaches whatever scopes it holds: the caller's own identity (GET
+// /whoami). It is not a scope: it stays out of AllScopes, so no key is
+// minted with it and no principal holds it. An empty route scope is
+// not this marker; it is undeclared and refused.
+const ScopeAnyPrincipal Scope = "any:principal"
+
 // AllScopes lists every scope in a stable order: grouped by resource,
 // read before write before the rest.
 var AllScopes = []Scope{

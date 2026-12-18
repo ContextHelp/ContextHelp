@@ -35,11 +35,9 @@ func CheckAuthn(method string) string { return "authn." + method }
 // Reason codes of a check. They are part of the audit's contract:
 // stable snake_case, never reworded.
 const (
-	ReasonAuthenticated = "authenticated"
-	ReasonScopeHeld     = "scope_held"
-	// ReasonScopeNotRequired: the route needs a principal, not a scope
-	// (the caller's own identity).
-	ReasonScopeNotRequired   = "scope_not_required"
+	ReasonAuthenticated      = "authenticated"
+	ReasonScopeHeld          = "scope_held"
+	ReasonScopeNotRequired   = "scope_not_required" // a principal, no scope: the caller's own identity
 	ReasonScopeMissing       = "scope_missing"
 	ReasonScopeUndeclared    = "scope_undeclared"
 	ReasonOwnerOnly          = "owner_only"

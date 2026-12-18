@@ -86,7 +86,7 @@ func TestRouteCoverageEveryRouteDeclaresAScope(t *testing.T) {
 		if !assert.True(t, ok, "%s is served but missing from the route-to-scope table", w) {
 			continue
 		}
-		if rt.Scope == ScopeAnyPrincipal {
+		if rt.Scope == authn.ScopeAnyPrincipal {
 			assert.Contains(t, anyPrincipalRouteSet, w, "%s needs no scope but is not pinned", w)
 			continue
 		}
@@ -330,6 +330,40 @@ func TestWhoamiAnswersAnyAuthenticatedPrincipal(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, string(body))
 }
 
+// RequireScope on its own: the any-principal marker still needs a
+// principal (401 without one, handler not run) and opens to one holding
+// no scope; an empty scope opens to nobody, a principal holding every
+// scope included.
+func TestRequireScopeAnyPrincipalAndEmptyScope(t *testing.T) {
+	serve := func(scope authn.Scope, p *authn.Principal) (*httptest.ResponseRecorder, bool) {
+		ran := false
+		h := RequireScope(scope, nil)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			ran = true
+			w.WriteHeader(http.StatusOK)
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
+		if p != nil {
+			req = req.WithContext(authn.Attach(req.Context(), p))
+		}
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		return rec, ran
+	}
+
+	rec, ran := serve(authn.ScopeAnyPrincipal, nil)
+	assert.Equal(t, http.StatusUnauthorized, rec.Code, rec.Body.String())
+	assert.False(t, ran)
+
+	rec, ran = serve(authn.ScopeAnyPrincipal, &authn.Principal{ID: "phone"})
+	assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	assert.True(t, ran)
+
+	rec, ran = serve("", &authn.Principal{ID: "admin", Scopes: slices.Clone(authn.AllScopes)})
+	assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), CodeInsufficientScope)
+	assert.False(t, ran)
+}
+
 // Federation push needs write:objects on top of its peer rule: a
 // reader principal is refused before the handler runs; a writer reaches
 // the handler (which then checks the principal is a peer).
@@ -465,7 +499,7 @@ func TestUISessionRouteSetPinned(t *testing.T) {
 	for _, w := range walkAPIRoutes(t, NewRouterWithConfig(svc, rc)) {
 		rt, ok := tableEntry(table, w)
 		require.True(t, ok, "%s missing from the table", w)
-		if rt.Scope == ScopeAnyPrincipal || slices.Contains(authn.UISessionScopes, rt.Scope) {
+		if rt.Scope == authn.ScopeAnyPrincipal || slices.Contains(authn.UISessionScopes, rt.Scope) {
 			got = append(got, w)
 		}
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -168,7 +169,7 @@ func TestReceiptHTTPUnscopedRouteIsNotApplicable(t *testing.T) {
 // A route any principal reaches records that it needed no scope, not
 // that one was held: the caller here holds none.
 func TestReceiptHTTPScopeNotRequired(t *testing.T) {
-	rig := newReceiptRig(t, true, apiRoute{Method: http.MethodGet, Pattern: "/whoami", Scope: ScopeAnyPrincipal,
+	rig := newReceiptRig(t, true, apiRoute{Method: http.MethodGet, Pattern: "/whoami", Scope: authn.ScopeAnyPrincipal,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			WriteJSON(w, http.StatusOK, map[string]any{"principal": "prn_vis"})
 		})})
@@ -194,6 +195,27 @@ func TestReceiptHTTPScopeDenied(t *testing.T) {
 	assert.Equal(t, storage.AccessDecisionDenied, es[0].Decision)
 	assert.Equal(t, []string{"authn.api_key=PASS:authenticated", "scope=FAIL:scope_missing"}, checkTrail(es[0]))
 	assert.Zero(t, es[0].ObjectCount)
+}
+
+// A route whose author left its scope empty is refused, not opened:
+// even a principal holding every scope gets 403, the handler never
+// runs, and the entry ends at the scope check.
+func TestReceiptHTTPUndeclaredScopeRefused(t *testing.T) {
+	ran := false
+	rig := newReceiptRig(t, true, apiRoute{Method: http.MethodGet, Pattern: "/whoami",
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			ran = true
+			WriteJSON(w, http.StatusOK, map[string]any{})
+		})})
+	full := &authn.Principal{ID: "prn_vis", Provider: authn.MethodAPIKey, Scopes: slices.Clone(authn.AllScopes)}
+	rec := rig.do(restrictedViewer(t), full, http.MethodGet, "/whoami")
+	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	assert.Contains(t, rec.Body.String(), CodeInsufficientScope)
+	assert.False(t, ran, "the handler of a route with no scope ran")
+	es := rig.entries()
+	require.Len(t, es, 1)
+	assert.Equal(t, storage.AccessDecisionDenied, es[0].Decision)
+	assert.Equal(t, []string{"authn.api_key=PASS:authenticated", "scope=FAIL:scope_undeclared"}, checkTrail(es[0]))
 }
 
 // A route the capability table closes (owner-only, unclassified) or a

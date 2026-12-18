@@ -81,6 +81,21 @@ func TestKeysVerify(t *testing.T) {
 	}
 }
 
+// The marker of a route any authenticated principal reaches is not a
+// scope a key can carry: not a known scope, refused even to the owner,
+// whose roles grant every scope.
+func TestKeysMintRefusesAnyPrincipalMarker(t *testing.T) {
+	if ScopeAnyPrincipal == "" || slices.Contains(AllScopes, ScopeAnyPrincipal) {
+		t.Fatalf("ScopeAnyPrincipal = %q: want a non-empty marker outside AllScopes", ScopeAnyPrincipal)
+	}
+	f := newKeysFixture(t)
+	_, _, err := f.keys.Mint(context.Background(), MintKey{PrincipalID: storage.OwnerPrincipal,
+		Scopes: []Scope{ScopeReadObjects, ScopeAnyPrincipal}})
+	if err == nil || !strings.Contains(err.Error(), string(ScopeAnyPrincipal)) {
+		t.Errorf("Mint with %s: %v, want a refusal naming it", ScopeAnyPrincipal, err)
+	}
+}
+
 func TestKeysMintScopesAndExpiry(t *testing.T) {
 	f := newKeysFixture(t)
 	ctx := context.Background()

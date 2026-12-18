@@ -17,19 +17,15 @@ import (
 // scope. It names RFC 6750's insufficient_scope error.
 const CodeInsufficientScope = "INSUFFICIENT_SCOPE"
 
-// ScopeAnyPrincipal is the scope of a route every authenticated
-// principal reaches, whatever scopes it holds: the caller's own
-// identity (GET /whoami), which tells a key nothing beyond itself. The
-// route still needs a credential.
-const ScopeAnyPrincipal authn.Scope = ""
-
 // RequireScope returns middleware that lets a request through only when
 // the principal RequireAuth attached holds scope, or, for
-// ScopeAnyPrincipal, when any principal is attached. A missing principal
-// fails closed with 401: the middleware must sit behind RequireAuth.
-// A principal without the scope gets 403 INSUFFICIENT_SCOPE naming the
-// missing scope, plus an RFC 6750 WWW-Authenticate challenge, and the
-// denial is recorded on the security emitter (nil-safe).
+// authn.ScopeAnyPrincipal, when any principal is attached. A missing
+// principal fails closed with 401: the middleware must sit behind
+// RequireAuth. An empty scope is a route that declares none and is
+// refused 403 to every principal. A principal without the scope gets
+// 403 INSUFFICIENT_SCOPE naming the missing scope, plus an RFC 6750
+// WWW-Authenticate challenge. Denials are recorded on the security
+// emitter (nil-safe).
 func RequireScope(scope authn.Scope, sec *security.Emitter) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -40,7 +36,15 @@ func RequireScope(scope authn.Scope, sec *security.Emitter) func(http.Handler) h
 				return
 			}
 			rcpt := sharing.ReceiptFrom(r.Context())
-			if scope == ScopeAnyPrincipal {
+			switch scope {
+			case "":
+				rcpt.Refuse(sharing.CheckScope, sharing.ReasonScopeUndeclared)
+				if sec != nil {
+					sec.RecordACLDenial(r.Context(), p.ID)
+				}
+				WriteError(w, http.StatusForbidden, CodeInsufficientScope, "route declares no scope")
+				return
+			case authn.ScopeAnyPrincipal:
 				rcpt.Pass(sharing.CheckScope, sharing.ReasonScopeNotRequired)
 				next.ServeHTTP(w, r)
 				return
@@ -99,8 +103,9 @@ type whoamiResponse struct {
 	// Session describes the browser session of a session caller.
 	Session *sessionInfo `json:"session,omitempty"`
 	// Shared is set for a principal other than the owner that at least
-	// one grant applies to: who shares with it and under which policies
-	// (ADR-080 §11, the shared-viewer banner).
+	// one grant applies to, when its key holds a read scope: who shares
+	// with it and under which policies (ADR-080 §11, the shared-viewer
+	// banner).
 	Shared *sharedInfo `json:"shared,omitempty"`
 }
 
@@ -131,7 +136,9 @@ func Whoami(authEnabled bool, sessions *authn.Sessions, reg storage.AuthStore, s
 			p, via = authn.LocalPrincipal(), viaNone
 		}
 		resp := whoamiFor(r, p, via, sessions)
-		resp.Shared = sharedWith(r, p, reg, shares)
+		if mayRead(p) {
+			resp.Shared = sharedWith(r, p, reg, shares)
+		}
 		WriteJSON(w, http.StatusOK, resp)
 	}
 }
@@ -155,6 +162,13 @@ func whoamiFor(r *http.Request, p *authn.Principal, via string, sessions *authn.
 		}
 	}
 	return resp
+}
+
+// mayRead reports whether p holds a read scope. The shared banner names
+// the owner and the policies in force: a key that may read nothing is
+// not told them.
+func mayRead(p *authn.Principal) bool {
+	return slices.ContainsFunc(p.Scopes, func(s authn.Scope) bool { return s.Verb() == "read" })
 }
 
 // sharedWith describes the grants in force for p: nil for the owner,
