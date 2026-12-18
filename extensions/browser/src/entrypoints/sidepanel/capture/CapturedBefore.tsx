@@ -72,7 +72,7 @@ export function CapturedBefore({ object, total, keyed, now }: CapturedBeforeProp
       aria-expanded={open}
       aria-controls={open ? `${ids}-details` : undefined}
       className={cn(
-        'gap-1 px-1 text-success hover:bg-raised hover:text-success active:bg-raised',
+        'gap-1 px-1 has-[>svg]:px-1 text-success hover:bg-raised hover:text-success active:bg-raised',
         open ? 'h-auto min-h-6 py-0 text-label' : 'h-8 text-small/4',
       )}
       onClick={() => {
