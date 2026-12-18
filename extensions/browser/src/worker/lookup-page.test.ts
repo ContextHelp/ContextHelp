@@ -545,6 +545,20 @@ describe('more objects found than the first answer holds', () => {
     expect(offsets).toEqual([undefined, 5]);
   });
 
+  it('a later page failing keeps the first answer', async () => {
+    const w = paged('');
+    w.api.lookup.mockImplementation(async (q: string, o?: { limit?: number; offset?: number }) => {
+      if (o?.offset) throw new Error('network');
+      return answer(q, o);
+    });
+    await expect(w.worker.page(PAGE)).resolves.toEqual({
+      url: PAGE,
+      total: 8,
+      objectIds: ['h1', 'h2', 'h3', 'h4', 'h5'],
+      capturedAt: '2026-06-01T10:00:00Z',
+    });
+  });
+
   it('the first answer holds every object: one lookup, no more', async () => {
     const w = world({ profile: 'work' }, (q) => (isProbe(q) ? {} : { data: ALL.slice(5, 7), total: 2 }));
     await expect(w.worker.page(PAGE)).resolves.toMatchObject({ keyedId: 'p1', capturedAt: '2026-02-01T10:00:00Z' });
