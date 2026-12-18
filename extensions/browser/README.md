@@ -287,13 +287,18 @@ Besides the server, options hold the default profile (suggested from the
 server's profiles, free text when they cannot be loaded), a default pipeline,
 the domain lists, lookups, redaction, the two stance default settings
 (`neutral` for highlights, none for other captures; clearing a pick saves
-none) and where ctxt opens (side panel; see Where ctxt opens). The options page stores them; the capture form applies them to the
+none), the stance style (how every stance picker draws the five stances:
+Swatch, Emoji, Icon and label or Face; Swatch by default) and where ctxt
+opens (side panel; see Where ctxt opens). The options page stores them; the capture form applies them to the
 next capture (the in-page card will too). The token is not among them.
 
 They are kept in the extension's own database on this device (IndexedDB),
 which only the extension's background worker opens; the extension gives web
 pages and its content scripts no access to it (`src/worker/settings-store.ts`,
-defaults and rules in `src/models/settings.ts`). This relies on the browser
+defaults and rules in `src/models/settings.ts`). The stance style is kept
+there too, by the shared rating control's preference, given that database
+instead of its `storage.sync` default; it is never seeded, and while none
+is saved, or the saved one is no longer offered, pickers draw swatches. This relies on the browser
 keeping web content out of the extension's database; on Firefox, the
 browser-side checks this relies on, for this database and for the token's
 database, have not been independently verified (ADR-092 rule 10).
@@ -566,8 +571,16 @@ later full-tab page) and in-page UI. They never import from
   named by position and label ("2 of 5, Lean agree"). Three sizes, each an
   appearance of the control: `full` (in-page card, options defaults: icon
   and label), `compact` (side panel: swatch with an icon; dashed outlines
-  and "optional · none set" until picked), `toolbar` (capture mode: large
-  swatches, tight). The appearance per size is fixed (`STANCE_APPEARANCE`).
+  and "optional · none set" until picked), `toolbar` (capture mode: large,
+  tight). The size sets the scale only; what each stance draws is the
+  stance style from options (swatch, emoji, icon and label, or face), the
+  same at every size, read from `StanceStyleProvider` (swatch when none is
+  provided, or for a style not offered). Extension pages provide the saved
+  style (`LiveStanceStyle`, `src/data/stance-style.tsx`: read on open and
+  again after every settings write, so a style saved in options redraws
+  an open side panel); the in-page card and the capture-mode bar provide
+  the one the worker answered (`defaults`, see Content script service).
+  The options page's own pickers draw the style picked there before Save.
   `StanceBadge` takes an optional `note` shown beside it; `StanceBadge`,
   `StanceBar` and the stance filter keep the extension's own stance helpers
   (`src/ui/stance.ts`).
@@ -586,9 +599,9 @@ later full-tab page) and in-page UI. They never import from
   what it sits on at rest, light and dark, as the control draws it (its own
   stylesheet with the token mapping, cascade layers included): a swatch's
   fill against the page (`--background`), card (`--card`) and popover
-  (`--popover`), or, at `full`, the icon's stroke beside its label (the
-  items paint no tint, so the icon sits on the surface). It measures every
-  size unset, picked, and the unpicked stances beside a pick, and the
+  (`--popover`), or, in the icon and label style, the icon's stroke beside
+  its label (the items paint no tint, so the icon sits on the surface). It
+  measures the swatch and the icon and label styles at every size, unset, picked, and the unpicked stances beside a pick, and the
   picked item's bar in `--foreground` (`aria-checked` for assistive tech);
   test titles and output carry the ratios. Hover grounds are transient and
   are not measured.
@@ -933,6 +946,7 @@ fixtures and the options, side panel and badge helpers.
 | `sidepanel` | This page shows the captured object (named by its source URL, profile `work`) and the page's Related section | runs |
 | `offline` | a clip made while dpkms is down is delivered once it is back | runs |
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
+| `stance` | side panel picker: picked by click, key and arrow, painted from the stance tokens, sent with the capture; options: two pickers on one copy of the control stylesheet, swatches by default; picker bar (closed shadow root): picked by click, key and arrow; options Stance style saved: the open side panel's picker redraws in it; the bar opened again after Done draws the style saved meanwhile, as does the card | runs |
 
 `pnpm typecheck` also checks `e2e/` (`e2e/tsconfig.json`).
 
@@ -1274,7 +1288,8 @@ needs no stance ("none" is a choice). Whoever runs a ctxt server for other
 people should list the stance field, and the page-to-server path it takes,
 in their privacy assessment.
 
-- Stance: the full picker, opening on the highlight default from options
+- Stance: the full picker, drawn in the stance style from options, opening
+  on the highlight default from options
   (`defaultHighlightStance`), which the user can change before capturing.
   The card shows nothing about the profile: a staged selection goes into
   the sidebar's active profile when it is staged, as a clip does (the
@@ -1335,7 +1350,9 @@ stays in capture mode until Done or Esc (`src/content/mode/`). A toolbar
 floats at the bottom centre of the viewport, in a closed shadow root like
 the card: Highlight (on by default), Pick element, Pick items, Note, Whole
 page, the active stance (the toolbar picker, starting from the stance the
-first capture used), and Done.
+first capture used, drawn in the stance style the card opened with), and
+Done. Opened again after Done (through the card), the bar takes the style
+the card got then, so a style saved in options meanwhile applies.
 
 - While Highlight is on, each selection release the browser marks as the
   user's stages a pending capture at once, with the toolbar's stance,
@@ -1563,9 +1580,10 @@ Content scripts reach exactly one worker service: `capture.page`
 (`src/services/page-capture.ts`), served with Exo's
 `allow: 'content-scripts'` (`src/worker/serve.ts`). It has eight methods:
 
-- `defaults` answers what the card opens with: `{ stance, owner }`, the
-  highlight stance from options and whether the caller is the server
-  owner, and nothing else. `owner` comes from the worker's api service
+- `defaults` answers what the card opens with: `{ stance, owner,
+  stanceStyle }`, the highlight stance from options, whether the caller is
+  the server owner and the stance style from options, and nothing else.
+  `owner` comes from the worker's api service
   (`whoami` on the configured server), the source the sidebar's note hint
   uses: true only when the server says the stored token is the owner's
   within 1 s; an error, another principal or no answer is false. So each
