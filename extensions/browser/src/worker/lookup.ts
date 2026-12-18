@@ -66,6 +66,13 @@ export type SpreadLookup = { blocked: PageBlock } | { blocked?: undefined; sprea
 
 type Blocked = { blocked: PageBlock };
 
+/** A URL lookup in flight; `dropped` once the page was invalidated meanwhile. */
+interface Flight {
+  url: string;
+  dropped: boolean;
+  answer: Promise<PageLookup>;
+}
+
 /**
  * The canonical URL to look up, or null when the page may not be looked
  * up: not http(s), unparsable, or with a credential-shaped query key
@@ -141,7 +148,7 @@ const warn = (what: string, err: unknown) =>
 export class LookupWorker implements LookupService {
   private readonly probes = new Map<string, Probe>();
   private readonly probing = new Map<string, Promise<Probe | null>>();
-  private readonly inflight = new Map<string, Promise<PageLookup>>();
+  private readonly inflight = new Map<string, Flight>();
   private readonly recorded = new Set<(serverOrigin: string) => void>();
   // Bumped on a server change: answers from before it are not kept.
   private epoch = 0;
@@ -217,12 +224,13 @@ export class LookupWorker implements LookupService {
 
     const key = JSON.stringify([scope.serverOrigin, scope.profile, url]);
     const pending = this.inflight.get(key);
-    if (pending) return pending;
-    const p = this.fetch(url, scope, ctx).finally(() => {
-      if (this.inflight.get(key) === p) this.inflight.delete(key);
+    if (pending) return pending.answer;
+    const flight: Flight = { url, dropped: false, answer: Promise.resolve({ blocked: 'changed' }) };
+    flight.answer = this.fetch(url, scope, ctx, flight).finally(() => {
+      if (this.inflight.get(key) === flight) this.inflight.delete(key);
     });
-    this.inflight.set(key, p);
-    return p;
+    this.inflight.set(key, flight);
+    return flight.answer;
   }
 
   /**
@@ -431,15 +439,31 @@ export class LookupWorker implements LookupService {
     return { res };
   }
 
+  /**
+   * Drop the entry for the page at `raw`. A lookup of it already in flight
+   * is not joined after this, and its answer is not kept.
+   */
   async invalidate(raw: string): Promise<void> {
     const url = canonical(raw);
-    if (url) await this.deps.store.invalidate(url);
+    if (!url) return;
+    this.dropInflight(url);
+    await this.deps.store.invalidate(url);
+  }
+
+  /** Lookups of `url` in flight: none is joined any more, and none keeps its answer. */
+  private dropInflight(url: string): void {
+    for (const [key, f] of this.inflight) {
+      if (f.url !== url) continue;
+      f.dropped = true;
+      this.inflight.delete(key);
+    }
   }
 
   /**
    * An event from the server's stream: object.ingested drops the entry for
    * its source URL, and object.ingested or object.updated the entries
-   * listing its object. Resolves the URLs dropped.
+   * listing its object, and lookups of those pages in flight. Resolves
+   * the URLs dropped.
    */
   async onServerEvent(e: ServerEvent): Promise<string[]> {
     const kind = eventKind(e.type);
@@ -448,9 +472,11 @@ export class LookupWorker implements LookupService {
     const dropped = new Set<string>();
     const source = kind === 'object.ingested' ? field(e, 'source') : null;
     const url = source ? canonical(source) : null;
+    if (url) this.dropInflight(url);
     if (url && (await store.invalidate(url))) dropped.add(url);
     const objectId = field(e, 'object_id');
     if (objectId) for (const u of await store.invalidateObject(objectId)) dropped.add(u);
+    for (const u of dropped) this.dropInflight(u);
     return [...dropped];
   }
 
@@ -486,7 +512,7 @@ export class LookupWorker implements LookupService {
     await (keep ? this.deps.store.prune() : this.forget());
   }
 
-  private async fetch(url: string, scope: LookupScope, first: LookupContext): Promise<PageLookup> {
+  private async fetch(url: string, scope: LookupScope, first: LookupContext, flight: Flight): Promise<PageLookup> {
     const epoch = this.epoch;
     const probe = await this.probe(scope.serverOrigin, first);
     if (probe === null) throw new Unreachable('network');
@@ -505,13 +531,17 @@ export class LookupWorker implements LookupService {
       return { blocked: 'history-recorded' };
     }
     const objectIds = res.data.map((o) => o.id);
+    const answer = { url, total: res.total, objectIds };
+    // The page was dropped meanwhile: the answer may predate what dropped
+    // it, so it goes to those who asked before, and is not kept.
+    if (flight.dropped) return answer;
     await this.deps.store.put({ urlNormalized: url, total: res.total, objectIds, ...scope });
-    // Wiped while it was being written: not kept either.
-    if (epoch !== this.epoch) {
+    // Wiped or dropped while it was being written: not kept either.
+    if (epoch !== this.epoch || flight.dropped) {
       await this.deps.store.invalidate(url);
-      return this.stale(url);
+      return epoch !== this.epoch ? this.stale(url) : answer;
     }
-    return { url, total: res.total, objectIds };
+    return answer;
   }
 
   /** The server's probe answer; null while it cannot be reached (asked again next time). */

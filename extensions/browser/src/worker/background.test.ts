@@ -544,8 +544,11 @@ describe('worker skeleton services', () => {
     expect(fake.chrome.tabs.onRemoved.fns.size).toBe(1);
 
     fake.chrome.tabs.query.mockResolvedValue([{ id: 4 }, { id: 9 }]);
+    fake.chrome.permissions.contains.mockResolvedValue(true);
     await save({ lookupsEnabled: true });
     await flush();
+    await flush();
+    expect(fake.chrome.action.setBadgeText.mock.calls.at(-1)?.[0]).toEqual({ tabId: 9, text: '' });
     fake.chrome.action.setBadgeText.mockClear();
     await save({ lookupsEnabled: false });
     await flush();

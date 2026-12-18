@@ -1,6 +1,6 @@
 import type { Lookup } from '../services/contracts';
 import { normalizeUrl } from '../url/normalize';
-import { badgeView, NO_STATUS, queuedTotal, type BadgeStatus } from './state';
+import { badgeView, NO_STATUS, queuedTotal, type BadgeStatus, type BadgeView } from './state';
 
 /** Quiet time per tab before its page is looked up. */
 export const BADGE_DEBOUNCE_MS = 500;
@@ -52,28 +52,57 @@ interface TabState {
  * objects whose source is its page, or the grey dash while lookups are off.
  *
  * Every tab is painted in full (text, colours, tooltip), and the global
- * badge too, for tabs never painted. The page count runs when a tab
- * finishes loading or is activated, only while the `tabs` grant is held.
- * Updates of one tab within 500 ms make one lookup, and a tab has at most
- * one lookup in flight: updates arriving meanwhile run after it, latest
- * page only, and the older answer is dropped.
+ * badge too, for tabs never painted; a badge already showing what it
+ * would be painted with is left alone. Capture writes in a burst make at
+ * most one repaint running and one waiting. The page count runs when a
+ * tab finishes loading or is activated, only while the `tabs` grant is
+ * held; a tab loading another page loses its count at once. Updates of
+ * one tab within 500 ms make one lookup, and a tab has at most one lookup
+ * in flight: updates arriving meanwhile run after it, latest page only,
+ * and the older answer is dropped.
  */
 export class BadgeController {
   private readonly tabs = new Map<number, TabState>();
-  /** The latest page count per tab; absent: none. */
-  private readonly counts = new Map<number, number>();
+  /** The latest page count per tab and the page it counts; absent: none. */
+  private readonly counts = new Map<number, { total: number; page: string | null }>();
+  /**
+   * Tabs left as the browser shows them since the worker started (their
+   * count is not known here): not painted until covered or looked up.
+   */
+  private readonly kept = new Set<number>();
+  /** What each badge was last painted with (key: tab id, or undefined for the global one). */
+  private readonly painted = new Map<number | undefined, string>();
   private status: BadgeStatus = NO_STATUS;
   private lookupsOff = false;
-  // Bumped by refresh(): answers in flight before it never land.
+  // Bumped by start() and refresh(): answers in flight before it never land.
   private generation = 0;
-  // Status repaints run one at a time, in order.
-  private painting: Promise<unknown> = Promise.resolve();
+  // The repaint running, if any; `dirty`: another one is owed after it.
+  private repainting: Promise<void> | null = null;
+  private dirty = false;
 
   constructor(private readonly deps: BadgeDeps) {}
 
-  onUpdated(tabId: number, change: { status?: string }, tab: BadgeTab): void {
-    if (change.status !== 'complete' || tab.incognito) return;
+  onUpdated(tabId: number, change: { status?: string; url?: string }, tab: BadgeTab): void {
+    if (tab.incognito) return;
+    if (change.status === 'loading') this.loading(tabId, change.url ?? tab.url);
+    if (change.status !== 'complete') return;
     this.schedule(tabId, tab.url ?? undefined);
+  }
+
+  /**
+   * The tab started loading: some browsers reset its badge, so it is
+   * painted again on its next paint; on another page (or one not known)
+   * its count goes at once.
+   */
+  private loading(tabId: number, url: string | undefined): void {
+    this.painted.delete(tabId);
+    const page = url ? normalized(url) : null;
+    const count = this.counts.get(tabId);
+    if (count && page !== null && count.page === page) return;
+    if (!count && !this.kept.has(tabId)) return;
+    this.counts.delete(tabId);
+    this.kept.delete(tabId);
+    void this.paint(tabId);
   }
 
   onActivated({ tabId }: { tabId: number }): void {
@@ -85,6 +114,8 @@ export class BadgeController {
     if (s?.timer) clearTimeout(s.timer);
     this.tabs.delete(tabId);
     this.counts.delete(tabId);
+    this.kept.delete(tabId);
+    this.painted.delete(tabId);
   }
 
   /**
@@ -93,12 +124,15 @@ export class BadgeController {
    * are looked up again.
    */
   async refresh(): Promise<void> {
-    this.generation++;
+    const generation = ++this.generation;
     this.counts.clear();
+    this.kept.clear();
     const active = (await this.deps.lookups.active()) && (await this.deps.tabsGranted());
+    // A newer start() or refresh() decides.
+    if (generation !== this.generation) return;
     this.lookupsOff = !active;
     await this.statusChanged();
-    if (!active) return;
+    if (!active || generation !== this.generation) return;
     for (const t of await this.deps.tabs.query({ active: true })) {
       if (t.id !== undefined && !t.incognito) this.schedule(t.id);
     }
@@ -106,26 +140,49 @@ export class BadgeController {
 
   /**
    * Worker start: the status and the dash painted, global badge first. A
-   * tab keeps the count the browser still shows for it unless an error,
-   * queued captures or the dash cover it; nothing is looked up.
+   * tab keeps the count the browser still shows for it until an error,
+   * queued captures or the dash cover it, or it is looked up again;
+   * nothing is looked up. A refresh() meanwhile wins.
    */
   async start(): Promise<void> {
-    this.lookupsOff = !((await this.deps.lookups.active()) && (await this.deps.tabsGranted()));
-    await this.statusChanged({ keepCounts: true });
+    const generation = ++this.generation;
+    const off = !((await this.deps.lookups.active()) && (await this.deps.tabsGranted()));
+    let open: BadgeTab[] = [];
+    try {
+      open = await this.deps.tabs.query({});
+    } catch {
+      // No tabs to read: nothing to keep.
+    }
+    if (generation !== this.generation) return;
+    this.lookupsOff = off;
+    for (const t of open) if (t.id !== undefined && !this.counts.has(t.id)) this.kept.add(t.id);
+    await this.statusChanged();
   }
 
-  /** A capture was queued, sent, settled, retried or discarded: every badge is painted again. */
-  statusChanged({ keepCounts = false }: { keepCounts?: boolean } = {}): Promise<void> {
-    const run = this.painting.then(async () => {
-      try {
-        this.status = await this.deps.status();
-      } catch {
-        // The capture store could not be read: keep the last status.
+  /**
+   * A capture was queued, sent, settled, retried or discarded: every badge
+   * is painted again. Calls while a repaint runs share one more after it.
+   */
+  statusChanged(): Promise<void> {
+    this.dirty = true;
+    this.repainting ??= this.repaint();
+    return this.repainting;
+  }
+
+  private async repaint(): Promise<void> {
+    try {
+      while (this.dirty) {
+        this.dirty = false;
+        try {
+          this.status = await this.deps.status();
+        } catch {
+          // The capture store could not be read: keep the last status.
+        }
+        await this.paintAll();
       }
-      await this.paintAll(keepCounts);
-    });
-    this.painting = run.catch(() => undefined);
-    return run;
+    } finally {
+      this.repainting = null;
+    }
   }
 
   /** A capture of `url` settled: the tabs showing that page are looked up again. */
@@ -143,21 +200,24 @@ export class BadgeController {
   }
 
   /**
-   * The global badge, then every tab. A tab whose count is not known (the
-   * worker restarted) shows the status or the dash when there is one;
-   * otherwise it is cleared, and the active one is looked up again (the
-   * others are on activation). With `keepCounts`, such a tab is left as
-   * the browser shows it.
+   * The global badge, then every tab. A tab kept since the worker started
+   * is left as the browser shows it unless the status or the dash cover
+   * it. A tab whose count is not known (covered since the restart) is
+   * cleared, and the active one is looked up again (the others are on
+   * activation).
    */
-  private async paintAll(keepCounts: boolean): Promise<void> {
+  private async paintAll(): Promise<void> {
     await this.paint(undefined);
     const covered = this.status.error || queuedTotal(this.status) > 0 || this.lookupsOff;
     try {
       for (const t of await this.deps.tabs.query({})) {
         if (t.id === undefined) continue;
-        if (covered || this.counts.has(t.id)) {
+        if (covered) {
+          this.kept.delete(t.id);
           await this.paint(t.id);
-        } else if (!keepCounts) {
+        } else if (this.counts.has(t.id)) {
+          await this.paint(t.id);
+        } else if (!this.kept.has(t.id)) {
           await this.paint(t.id);
           if (t.active && !t.incognito) this.schedule(t.id);
         }
@@ -212,18 +272,25 @@ export class BadgeController {
       }
       const found = url ? await this.deps.lookups.forUrl(url) : null;
       if (!current()) return;
-      this.counts.set(tabId, found?.total ?? 0);
+      this.kept.delete(tabId);
+      this.counts.set(tabId, { total: found?.total ?? 0, page: url ? normalized(url) : null });
       await this.paint(tabId);
     } catch {
       // A tab closed meanwhile, or a lookup that failed: no count to show.
     }
   }
 
-  /** Paint `tabId` (undefined: the global badge) with the state it shows now. */
+  /**
+   * Paint `tabId` (undefined: the global badge) with the state it shows
+   * now; nothing when it was last painted with that already.
+   */
   private async paint(tabId: number | undefined): Promise<void> {
     const { action } = this.deps;
-    const count = tabId === undefined ? 0 : (this.counts.get(tabId) ?? 0);
+    const count = tabId === undefined ? 0 : (this.counts.get(tabId)?.total ?? 0);
     const view = badgeView({ status: this.status, count, lookupsOff: this.lookupsOff });
+    const key = viewKey(view);
+    if (this.painted.get(tabId) === key) return;
+    this.painted.set(tabId, key);
     try {
       if (view.background !== undefined) {
         await action.setBadgeBackgroundColor({ tabId, color: view.background });
@@ -232,9 +299,14 @@ export class BadgeController {
       await action.setBadgeText({ tabId, text: view.text });
       await action.setTitle({ tabId, title: view.title });
     } catch {
-      // The tab is gone.
+      // The tab is gone, or the paint failed: painted afresh next time.
+      if (this.painted.get(tabId) === key) this.painted.delete(tabId);
     }
   }
+}
+
+function viewKey(v: BadgeView): string {
+  return JSON.stringify([v.text, v.background, v.color, v.title]);
 }
 
 function normalized(url: string): string | null {

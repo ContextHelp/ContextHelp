@@ -43,6 +43,10 @@ export interface BadgeView extends Partial<BadgeColors> {
 
 const plural = (n: number, one: string, many: string) => (n === 1 ? one : many);
 
+/** The most a badge shows as a number; above, `999+` (the tooltip keeps the number). */
+const BADGE_MAX = 999;
+const badgeNumber = (n: number) => (n > BADGE_MAX ? `${BADGE_MAX}+` : String(n));
+
 /**
  * One state at a time, highest first: error ("!"), captures queued
  * (amber count), this page captured before (green count), lookups off
@@ -61,10 +65,10 @@ export function badgeView({
   if (status.error) return { text: '!', ...BADGE_ERROR, title: BADGE_TITLE };
   const queued = queuedTotal(status);
   if (queued > 0) {
-    return { text: String(queued), ...BADGE_QUEUED, title: `${queued} ${plural(queued, 'capture', 'captures')} queued` };
+    return { text: badgeNumber(queued), ...BADGE_QUEUED, title: `${queued} ${plural(queued, 'capture', 'captures')} queued` };
   }
   if (!lookupsOff && count > 0) {
-    return { text: String(count), ...BADGE_COUNT, title: `Captured ${count} ${plural(count, 'time', 'times')}` };
+    return { text: badgeNumber(count), ...BADGE_COUNT, title: `Captured ${count} ${plural(count, 'time', 'times')}` };
   }
   if (lookupsOff) return { text: LOOKUPS_OFF_TEXT, ...BADGE_OFF, title: BADGE_TITLE };
   return { text: '', title: BADGE_TITLE };
