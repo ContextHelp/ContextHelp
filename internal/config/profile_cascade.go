@@ -17,6 +17,10 @@ import (
 // would not be the one the edit asked for.
 var ErrCascadeOverrules = errors.New("another config source overrules this edit")
 
+// ErrNotInCascade is a profile edit, through a Cascade, of a file the
+// cascade does not load: the merged check could not see the edit.
+var ErrNotInCascade = errors.New("the config file is not one the instance loads")
+
 // Cascade is what an instance loads its config from: the bin's
 // system, user and project files, the -c files, the environment and
 // the -c key=value overrides. A profile edit made through a Cascade is
@@ -44,44 +48,40 @@ func NewCascade(bin string, extraPaths []string, overrides map[string]any) (*Cas
 // instance default (*want), or name no longer the default it sets
 // (!*want; a single profile still defaults to itself). The message
 // names the sources that set the default. A file the cascade does not
-// load is not checked.
+// load is refused (ErrNotInCascade). The project file is the one found
+// from the working directory when the cascade was built.
 func (c *Cascade) checkDefault(l *Layer, name string, want *bool) error {
 	if c == nil {
 		return nil
 	}
+	opts := c.opts
+	opts.ExtraConfigPaths = slices.Clone(c.opts.ExtraConfigPaths)
+	var slots []*string
+	for _, slot := range []*string{&opts.SystemConfigPath, &opts.UserConfigPath, &opts.ProjectConfigPath} {
+		if *slot != "" && samePath(*slot, l.Path()) {
+			slots = append(slots, slot)
+		}
+	}
+	for i := range opts.ExtraConfigPaths {
+		if samePath(opts.ExtraConfigPaths[i], l.Path()) {
+			slots = append(slots, &opts.ExtraConfigPaths[i])
+		}
+	}
+	if len(slots) == 0 {
+		return fmt.Errorf("%w: %s; it loads %s", ErrNotInCascade, l.Path(), c.files())
+	}
+
 	data, err := l.encode()
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp("", "contexthelp-profile-check-*.yaml")
+	tmp, cleanup, err := writeBeside(l.Path(), data)
 	if err != nil {
 		return fmt.Errorf("config: check profile edit: %w", err)
 	}
-	defer func() { _ = os.Remove(tmp.Name()) }()
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("config: check profile edit: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("config: check profile edit: %w", err)
-	}
-
-	opts := c.opts
-	opts.ExtraConfigPaths = slices.Clone(c.opts.ExtraConfigPaths)
-	found := false
-	swap := func(slot *string) {
-		if *slot != "" && samePath(*slot, l.Path()) {
-			*slot, found = tmp.Name(), true
-		}
-	}
-	swap(&opts.SystemConfigPath)
-	swap(&opts.UserConfigPath)
-	swap(&opts.ProjectConfigPath)
-	for i := range opts.ExtraConfigPaths {
-		swap(&opts.ExtraConfigPaths[i])
-	}
-	if !found {
-		return nil
+	defer cleanup()
+	for _, slot := range slots {
+		*slot = tmp
 	}
 
 	var merged Config
@@ -90,7 +90,7 @@ func (c *Cascade) checkDefault(l *Layer, name string, want *bool) error {
 		return fmt.Errorf("config: check profile edit against the cascade: %w", err)
 	}
 	pc := merged.Profile
-	setBy := defaultSources(pc, origins, tmp.Name())
+	setBy := defaultSources(pc, origins, tmp)
 
 	var rule *ProfileRuleError
 	if err := profileDefaultRules(pc); errors.As(err, &rule) {
@@ -111,6 +111,70 @@ func (c *Cascade) checkDefault(l *Layer, name string, want *bool) error {
 			ErrCascadeOverrules, name, setBy, l.Path())
 	}
 	return nil
+}
+
+// files names, comma-separated, the config files the cascade loads, or
+// "no file".
+func (c *Cascade) files() string {
+	var names []string
+	for _, p := range append([]string{c.opts.SystemConfigPath, c.opts.UserConfigPath, c.opts.ProjectConfigPath}, c.opts.ExtraConfigPaths...) {
+		if p != "" {
+			names = append(names, p)
+		}
+	}
+	if len(names) == 0 {
+		return "no file"
+	}
+	return strings.Join(names, ", ")
+}
+
+// writeBeside writes data to a new hidden file next to the file at path
+// (its target, when path is a symlink, as Layer.Save writes), keeping
+// its extension, and returns the new file's name and a func removing
+// it. A missing directory is created, and removed again by that func
+// when still empty, so nothing is left outside the file's own
+// directory or behind a refused edit.
+func writeBeside(path string, data []byte) (string, func(), error) {
+	if r, err := filepath.EvalSymlinks(path); err == nil {
+		path = r
+	}
+	dir := filepath.Dir(path)
+	var created []string // deepest first
+	for d := dir; ; d = filepath.Dir(d) {
+		if _, err := os.Stat(d); !os.IsNotExist(err) || filepath.Dir(d) == d {
+			break
+		}
+		created = append(created, d)
+	}
+	removeDirs := func() {
+		for _, d := range created {
+			_ = os.Remove(d)
+		}
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil {
+		removeDirs()
+		return "", nil, err
+	}
+	ext := filepath.Ext(path)
+	f, err := os.CreateTemp(dir, "."+strings.TrimSuffix(filepath.Base(path), ext)+".check-*"+ext)
+	if err != nil {
+		removeDirs()
+		return "", nil, err
+	}
+	cleanup := func() {
+		_ = os.Remove(f.Name())
+		removeDirs()
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		cleanup()
+		return "", nil, err
+	}
+	if err := f.Close(); err != nil {
+		cleanup()
+		return "", nil, err
+	}
+	return f.Name(), cleanup, nil
 }
 
 // defaultSources names, comma-separated, the sources other than the

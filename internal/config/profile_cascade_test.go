@@ -129,3 +129,76 @@ func TestEditProfileReportsOnlyChanges(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{ProfileFieldTags}, changed)
 }
+
+// An edit through a cascade of a file the cascade does not load is
+// refused (ErrNotInCascade), naming the file, and nothing is written:
+// the merged check would not see the edit.
+func TestCascadeEditFileOutsideCascade(t *testing.T) {
+	cas, _, _, _ := threeFiles(t, "", "profile:\n  profiles:\n    y: {}\n", "")
+	other := writeLayer(t, "profile:\n  profiles:\n    y: {}\n")
+	before := readLayer(t, other)
+
+	_, err := cas.EditProfile(other, "y", makeDefault(true))
+	require.ErrorIs(t, err, ErrNotInCascade)
+	assert.Contains(t, err.Error(), other)
+
+	_, err = cas.EditProfile(other, "y", func(p *FocusProfile) ([]string, error) {
+		p.Description = "Y"
+		return []string{ProfileFieldDescription}, nil
+	})
+	require.ErrorIs(t, err, ErrNotInCascade)
+
+	err = cas.CreateProfile(other, "w", FocusProfile{Description: "W"})
+	require.ErrorIs(t, err, ErrNotInCascade)
+	assert.Equal(t, before, readLayer(t, other), "a refused edit writes nothing")
+}
+
+// dirNames lists the entries of dir.
+func dirNames(t *testing.T, dir string) []string {
+	t.Helper()
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	var names []string
+	for _, e := range entries {
+		names = append(names, e.Name())
+	}
+	return names
+}
+
+// The check's copy of the edited file goes next to it, not to the
+// system temp directory (unusable here), and is gone after the edit,
+// whether it went through or was refused.
+func TestCascadeCheckCopyBesideFile(t *testing.T) {
+	cas, _, usr, _ := threeFiles(t, "", "profile:\n  profiles:\n    y: {}\n    x: {}\n", "profile:\n  default: x\n")
+	t.Setenv("TMPDIR", filepath.Join(t.TempDir(), "missing"))
+
+	_, err := cas.EditProfile(usr, "y", func(p *FocusProfile) ([]string, error) {
+		p.Description = "Y"
+		return []string{ProfileFieldDescription}, nil
+	})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"dpkms.yaml"}, dirNames(t, filepath.Dir(usr)))
+
+	_, err = cas.EditProfile(usr, "y", makeDefault(true))
+	require.ErrorIs(t, err, ErrCascadeOverrules)
+	assert.Equal(t, []string{"dpkms.yaml"}, dirNames(t, filepath.Dir(usr)))
+}
+
+// A file the edit creates, in a directory that does not exist yet, is
+// checked too: a refused create leaves no directory behind, an accepted
+// one writes the file.
+func TestCascadeCheckNewFileInMissingDir(t *testing.T) {
+	cas, _, _, proj := threeFiles(t, "", "", "profile:\n  profiles:\n    z:\n      default: true\n")
+	root := filepath.Join(t.TempDir(), "new")
+	usr := filepath.Join(root, "sub", "dpkms.yaml")
+	cas.opts.UserConfigPath = usr
+
+	err := cas.CreateProfile(usr, "w", FocusProfile{Description: "W", Default: true})
+	require.ErrorIs(t, err, ErrCascadeOverrules)
+	assert.Contains(t, err.Error(), proj)
+	_, err = os.Stat(root)
+	assert.True(t, os.IsNotExist(err), "a refused create left %s behind (stat: %v)", root, err)
+
+	require.NoError(t, cas.CreateProfile(usr, "w", FocusProfile{Description: "W"}))
+	assert.Equal(t, []string{"dpkms.yaml"}, dirNames(t, filepath.Dir(usr)))
+}

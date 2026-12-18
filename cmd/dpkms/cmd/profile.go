@@ -86,6 +86,15 @@ more than %d values in one flag, or an edit leaving the profile more
 than %d tags. A description is one line without control characters
 (a line break or an ANSI escape exits 2).`, taglabel.MaxTagBytes, taglabel.MaxTags, taglabel.MaxTags)
 
+// profileCascadeHelp says which files a create or edit is checked
+// against, and that the project file is the current directory's.
+const profileCascadeHelp = `The check reads the files this command loads: the system and user
+files, -c files, the environment, and the project file found from the
+current directory (.contexthelp/dpkms.yaml, walking up). An instance
+reads the project file of the directory it was started in: run the
+command there, or the check sees another project file than the
+instance does.`
+
 // profileDefaultHelp says what being the default means in the file.
 const profileDefaultHelp = `--default makes the profile the instance default: profile.default
 names it, and no other profile in the file stays marked default.`
@@ -97,6 +106,8 @@ var dpkmsProfileCreateCmd = &cobra.Command{
 placeholder), --tag adds a default tag (repeatable). Fails (exit 4)
 when the instance already defines one by that name, or when --default
 would not take effect because another config file sets the default.
+
+` + profileCascadeHelp + `
 
 ` + profileValueHelp + `
 
@@ -138,6 +149,8 @@ only the one written: when another file (or the environment) sets the
 default so that --default or --default=false would not take effect, or
 the merged config would have two defaults, the edit is refused (exit 4)
 naming that file.
+
+` + profileCascadeHelp + `
 
 An edit that changes no value writes nothing, asks no instance to
 reload and reports no updated field ("applies": "unchanged" in

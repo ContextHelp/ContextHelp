@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"hop.top/kit/go/console/output"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
@@ -88,5 +89,16 @@ func TestDpkmsProfileDefaultShadowed(t *testing.T) {
 	}
 	if readConfig(t, userPath) != before {
 		t.Fatal("a refused edit changed the user file")
+	}
+}
+
+// create and edit say the cascade check reads the project file of the
+// current directory, which may not be the instance's.
+func TestDpkmsProfileCascadeHelp(t *testing.T) {
+	for _, c := range []*cobra.Command{dpkmsProfileCreateCmd, dpkmsProfileEditCmd} {
+		long := strings.Join(strings.Fields(c.Long), " ")
+		if !strings.Contains(long, "the project file found from the current directory") {
+			t.Errorf("%s help does not say the check reads the current directory's project file:\n%s", c.Name(), c.Long)
+		}
 	}
 }
