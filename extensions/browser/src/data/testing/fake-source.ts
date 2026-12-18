@@ -75,6 +75,8 @@ export interface FakeData {
   server?: string | null;
   /** The session reports a server it cannot name (unreadable setting, no host in it). */
   serverUnknown?: boolean;
+  /** Origin of the saved server the session reports; absent: unknown. */
+  serverOrigin?: string;
   /** What the connection test answers; absent: the source has no test. */
   connection?: ConnectionState;
   /** Whether the caller is the owner; absent: the source cannot tell. */
@@ -245,6 +247,7 @@ export function fakeSource(data: FakeData = {}): FakeSource {
           ...(data.defaultUnreadable ? { defaultUnreadable: true } : {}),
           ...(data.server !== undefined ? { server: data.server } : {}),
           ...(data.serverUnknown ? { serverUnknown: true } : {}),
+          ...(data.serverOrigin ? { serverOrigin: data.serverOrigin } : {}),
         })),
       setActiveProfile: (slug) =>
         call('session.setActiveProfile', slug ?? '', () => {

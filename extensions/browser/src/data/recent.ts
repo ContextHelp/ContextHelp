@@ -9,6 +9,28 @@ import type { CaptureState, CaptureSummary, ServerCapture } from './source';
  */
 export type RecentAction = 'retry' | 'resend' | 'discard';
 
+/**
+ * The three statuses a row shows. sent: the server has it (done, or its
+ * job still running). queued: waiting to be sent, whatever it waits for
+ * (its turn, a reachable server, a new token, another server). failed:
+ * refused, failed or cancelled.
+ */
+export type RecentStatus = 'sent' | 'queued' | 'failed';
+
+export function statusOf(state: CaptureState): RecentStatus {
+  switch (state) {
+    case 'done':
+    case 'sent':
+      return 'sent';
+    case 'failed':
+    case 'rejected':
+    case 'cancelled':
+      return 'failed';
+    default:
+      return 'queued';
+  }
+}
+
 /** Rows the Recent view shows. */
 export const RECENT_LIMIT = 20;
 
@@ -21,11 +43,16 @@ export interface RecentRow {
   title: string;
   url: string;
   state: CaptureState;
+  status: RecentStatus;
+  /** What a local capture took; a server-only row does not say. */
+  kind?: CaptureSummary['kind'];
   objectId?: string;
   /** Origin of the server a local capture was staged for. */
   serverOrigin?: string;
   /** Why it failed or was refused, to show; a held row says its server instead. */
   error?: string;
+  /** Held because the server it was staged for is no longer the saved one. */
+  serverChanged?: boolean;
   /**
    * The server accepted it and its job failed. A retry replays its
    * idempotency key, and the server re-runs a failed job on replay.
@@ -90,10 +117,13 @@ export function mergeRecent(local: CaptureSummary[], server: ServerCapture[], li
       title: titleOf(c.title, c.url),
       url: c.url,
       state: c.state,
+      status: statusOf(c.state),
+      kind: c.kind,
       serverOrigin: c.serverOrigin,
       at: c.createdAt,
       ...(c.objectId ? { objectId: c.objectId } : {}),
       ...(c.error && c.error !== SERVER_CHANGED ? { error: c.error } : {}),
+      ...(c.state === 'held' && c.error === SERVER_CHANGED ? { serverChanged: true } : {}),
       actions: [],
     };
     const j = c.jobId ? jobs.get(c.jobId) : undefined;
@@ -102,6 +132,7 @@ export function mergeRecent(local: CaptureSummary[], server: ServerCapture[], li
       if (j.objectId) row.objectId = j.objectId;
       if (j.error) row.error = j.error;
     }
+    row.status = statusOf(row.state);
     // A failed capture with a job id failed on the server: only a 202 sets it.
     if (row.state === 'failed' && c.jobId) row.serverFailed = true;
     row.actions = actionsOf(c, row);
@@ -114,6 +145,7 @@ export function mergeRecent(local: CaptureSummary[], server: ServerCapture[], li
       title: j.url,
       url: j.url,
       state: stateOf(j.status),
+      status: statusOf(stateOf(j.status)),
       at: j.createdAt,
       ...(j.objectId ? { objectId: j.objectId } : {}),
       ...(j.error ? { error: j.error } : {}),
@@ -122,4 +154,55 @@ export function mergeRecent(local: CaptureSummary[], server: ServerCapture[], li
     });
   }
   return rows.sort(newestFirst).slice(0, limit);
+}
+
+/** The captures waiting for one other server. */
+export interface OtherServerGroup {
+  origin: string;
+  rows: RecentRow[];
+}
+
+/** Recent rows as the view lays them out. */
+export interface RecentGroups {
+  /** Held for another server, one group per server, in the order their newest row comes. */
+  others: OtherServerGroup[];
+  /** The rest, captured since the start of the device's day. */
+  today: RecentRow[];
+  /** The rest, older. */
+  earlier: RecentRow[];
+}
+
+/**
+ * Rows (newest first) split for the view. A held capture staged for a
+ * server other than the active one goes in that server's group; with the
+ * active server unknown, a capture held because the server changed does.
+ * Every other row is the active server's, split at the start of `now`'s
+ * local day. Order is kept within each part.
+ */
+export function groupRecent(rows: readonly RecentRow[], { activeOrigin, now }: { activeOrigin: string | null; now: Date }): RecentGroups {
+  const startOfDay = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const byOrigin = new Map<string, RecentRow[]>();
+  const today: RecentRow[] = [];
+  const earlier: RecentRow[] = [];
+  for (const r of rows) {
+    const other =
+      r.state === 'held' && !!r.serverOrigin && (activeOrigin ? r.serverOrigin !== activeOrigin : r.serverChanged === true);
+    if (other) {
+      const list = byOrigin.get(r.serverOrigin!) ?? [];
+      if (list.length === 0) byOrigin.set(r.serverOrigin!, list);
+      list.push(r);
+    } else if (Date.parse(r.at) >= startOfDay) today.push(r);
+    else earlier.push(r);
+  }
+  return { others: [...byOrigin].map(([origin, list]) => ({ origin, rows: list })), today, earlier };
+}
+
+/**
+ * The rows whose title or address holds `query` (trimmed, any case): the
+ * local filter of the device's list. A blank query keeps them all.
+ */
+export function filterRecent(rows: RecentRow[], query: string): RecentRow[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return rows;
+  return rows.filter((r) => r.title.toLowerCase().includes(q) || r.url.toLowerCase().includes(q));
 }

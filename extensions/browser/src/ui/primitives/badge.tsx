@@ -16,6 +16,10 @@ const badgeVariants = cva(
           'border-border text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
         ghost: '[a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
         link: 'text-primary-strong underline-offset-4 [a&]:hover:underline',
+        // Statuses: the status colour on its own fill, never a solid colour.
+        ok: 'bg-success-bg text-success',
+        warn: 'bg-warning-bg text-warning',
+        err: 'bg-destructive-bg text-destructive',
       },
     },
     defaultVariants: {

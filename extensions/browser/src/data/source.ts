@@ -151,6 +151,8 @@ export interface Session {
   server?: string | null;
   /** A server may be saved but cannot be named (its setting unreadable, no host in it). */
   serverUnknown?: boolean;
+  /** Origin of the active (saved) server, when the source knows it. */
+  serverOrigin?: string;
 }
 
 /** Where a capture is (src/models/captures.ts). */

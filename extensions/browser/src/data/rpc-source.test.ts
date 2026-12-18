@@ -212,6 +212,27 @@ describe('worker RPC knowledge source', () => {
     expect(calls).toEqual(['session.get', 'session.setActiveProfile research']);
   });
 
+  it('passes on the active server the worker names', async () => {
+    const s = createRpcSource({
+      ...deps(),
+      session: {
+        get: async () => ({
+          activeProfile: null,
+          defaultProfile: { status: 'ok' as const, value: '' },
+          server: 'a.example.test',
+          serverOrigin: 'https://a.example.test',
+        }),
+        setActiveProfile: async () => ({ activeProfile: null, defaultProfile: { status: 'ok' as const, value: '' }, server: 'a.example.test' }),
+      },
+    });
+    await expect(s.session.get()).resolves.toEqual({
+      activeProfile: null,
+      defaultProfile: null,
+      server: 'a.example.test',
+      serverOrigin: 'https://a.example.test',
+    });
+  });
+
   it('"make default" writes defaultProfile through the settings service, and nothing else', async () => {
     const patches: unknown[] = [];
     const s = createRpcSource({

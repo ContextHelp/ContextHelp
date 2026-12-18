@@ -536,18 +536,19 @@ const sidePanel = () => sessionService.get({ bus: busFrom(SIDE_PANEL, 'options')
 describe('worker start: session', () => {
   it("keeps the panel's active profile in the session area only; a reopened panel reads it back", async () => {
     await optionsPage().update({ defaultProfile: 'work' });
-    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: ok('work'), server: 'localhost:8080' });
+    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: ok('work'), server: 'localhost:8080', serverOrigin: 'http://localhost:8080' });
     await expect(sidePanel().setActiveProfile('research')).resolves.toEqual({
       activeProfile: 'research',
       defaultProfile: ok('work'),
       server: 'localhost:8080',
+      serverOrigin: 'http://localhost:8080',
     });
     expect(fake.storage.session.data.get('state:activeProfile')).toEqual({
       v: { slug: 'research', serverOrigin: 'http://localhost:8080' },
     });
     expect(JSON.stringify([...fake.storage.local.data])).not.toContain('research');
     // A second panel (the sidebar closed and opened again) on a fresh bus.
-    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: 'research', defaultProfile: ok('work'), server: 'localhost:8080' });
+    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: 'research', defaultProfile: ok('work'), server: 'localhost:8080', serverOrigin: 'http://localhost:8080' });
     // The options default is unchanged.
     await expect(optionsPage().get()).resolves.toMatchObject({ defaultProfile: ok('work') });
     expect(setAccessLevelCalls()).toEqual([]);
@@ -557,7 +558,7 @@ describe('worker start: session', () => {
     await optionsPage().update({ defaultProfile: 'work' });
     await sidePanel().setActiveProfile('client-acme');
     await optionsPage().update({ serverUrl: 'https://other.example.test' });
-    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: null, defaultProfile: ok(''), server: 'other.example.test' });
+    await expect(sidePanel().get()).resolves.toEqual({ activeProfile: null, defaultProfile: ok(''), server: 'other.example.test', serverOrigin: 'https://other.example.test' });
     expect(JSON.stringify([...fake.storage.session.data])).not.toContain('client-acme');
   });
 

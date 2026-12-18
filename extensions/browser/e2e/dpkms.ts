@@ -290,13 +290,16 @@ export async function startDpkms({ profiles }: { profiles?: readonly ProfileSpec
   return { url, port, dir, pid: () => child?.pid, start, stop, log: () => output };
 }
 
-/** One request dpkms answered through the proxy. */
+/** One request through the proxy: answered by dpkms, or intercepted. */
 export interface Counted {
   method: string;
   path: string;
+  /** The status the client got; 0 when the connection was dropped. */
   status: number;
-  /** The request body as sent, UTF-8; empty when it had none. */
+  /** The request body as sent, UTF-8; empty when it had none or was dropped unread. */
   body: string;
+  /** Set when the proxy answered or dropped it itself: it never reached dpkms. */
+  intercepted?: 'answered' | 'dropped';
 }
 
 export interface CountingProxy {
@@ -305,9 +308,16 @@ export interface CountingProxy {
   /** Requests dpkms answered with this method and path (no query). */
   count(method: string, path: string): number;
   requests(method: string, path: string): Counted[];
-  /** Every answered request, in order. */
+  /**
+   * Every request the client made with this method and path, intercepted
+   * ones included (flagged): what was tried, whether dpkms saw it or not.
+   */
+  attempts(method: string, path: string): Counted[];
+  /** Every request dpkms answered, in order. */
   all(): Counted[];
   reset(): void;
+  /** Intercept requests from now on; undefined passes every request on again. */
+  intercept(interceptor: Interceptor | undefined): void;
   close(): Promise<void>;
 }
 
@@ -318,17 +328,47 @@ export interface ProxyOptions {
    * Rewrites each JSON response body before the client sees it (Content-Length
    * recomputed; upstream compression turned off so the body is plain text).
    * Other responses, the event stream included, pass through as they are.
+   * Gets the request path (no query) too, to rewrite only some answers.
    */
-  rewriteJson?: (body: string) => string;
+  rewriteJson?: (body: string, path: string) => string;
 }
+
+/**
+ * What the proxy does with one request instead of passing it on: answer it
+ * itself with `status` and a JSON `body`, or `drop` the connection as an
+ * unreachable server would. Neither reaches dpkms, so neither is counted;
+ * both are kept as attempts.
+ */
+export type Intercept = { status: number; body: unknown } | 'drop';
+
+/** Given a request's method and path (no query): how to intercept it, or undefined to pass it on. */
+export type Interceptor = (method: string, path: string) => Intercept | undefined;
 
 /** A reverse proxy to `target` that counts answered requests. */
 export async function startProxy(target: string, { port = 0, rewriteJson }: ProxyOptions = {}): Promise<CountingProxy> {
   const upstream = new URL(target);
   let log: Counted[] = [];
+  let interceptor: Interceptor | undefined;
   const server = http.createServer((req, res) => {
     const method = req.method ?? 'GET';
     const pathname = new URL(req.url ?? '/', 'http://proxy').pathname;
+    const caught = interceptor?.(method, pathname);
+    if (caught === 'drop') {
+      log.push({ method, path: pathname, status: 0, body: '', intercepted: 'dropped' });
+      req.socket.destroy();
+      return;
+    }
+    if (caught) {
+      const read: Buffer[] = [];
+      req.on('data', (c: Buffer) => read.push(c));
+      req.on('end', () => {
+        log.push({ method, path: pathname, status: caught.status, body: Buffer.concat(read).toString('utf8'), intercepted: 'answered' });
+        const body = JSON.stringify(caught.body);
+        res.writeHead(caught.status, { 'content-type': 'application/json', 'content-length': String(Buffer.byteLength(body)) });
+        res.end(body);
+      });
+      return;
+    }
     // Kept as it streams through: the request is piped upstream unchanged.
     const sent: Buffer[] = [];
     req.on('data', (c: Buffer) => sent.push(c));
@@ -353,7 +393,7 @@ export async function startProxy(target: string, { port = 0, rewriteJson }: Prox
         const chunks: Buffer[] = [];
         upRes.on('data', (c: Buffer) => chunks.push(c));
         upRes.on('end', () => {
-          const body = Buffer.from(rewriteJson(Buffer.concat(chunks).toString('utf8')), 'utf8');
+          const body = Buffer.from(rewriteJson(Buffer.concat(chunks).toString('utf8'), pathname), 'utf8');
           res.writeHead(upRes.statusCode ?? 502, { ...upRes.headers, 'content-length': String(body.length) });
           res.end(body);
         });
@@ -374,14 +414,19 @@ export async function startProxy(target: string, { port = 0, rewriteJson }: Prox
     server.listen(port, '127.0.0.1', () => resolve());
   });
   const bound = (server.address() as net.AddressInfo).port;
-  const match = (method: string, p: string) => log.filter((r) => r.method === method && r.path === p);
+  const tried = (method: string, p: string) => log.filter((r) => r.method === method && r.path === p);
+  const match = (method: string, p: string) => tried(method, p).filter((r) => !r.intercepted);
   return {
     url: `http://127.0.0.1:${bound}`,
     count: (method, p) => match(method, p).length,
     requests: (method, p) => match(method, p),
-    all: () => [...log],
+    attempts: (method, p) => tried(method, p),
+    all: () => log.filter((r) => !r.intercepted),
     reset: () => {
       log = [];
+    },
+    intercept: (next) => {
+      interceptor = next;
     },
     close: () =>
       new Promise<void>((resolve) => {

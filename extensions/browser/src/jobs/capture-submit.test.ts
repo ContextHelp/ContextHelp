@@ -849,6 +849,90 @@ describe('daily capture limit', () => {
     expect(await w.captures.get(c.id)).toMatchObject({ state: 'held', serverOrigin: 'http://h:1' });
   });
 
+  it('two retries at once of a capture the server failed: counted once, the second refused as no longer failed', async () => {
+    const w = world();
+    const c = await staged(w);
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    const jobId = (await w.captures.get(c.id))!.jobId!;
+    await w.captures.settleJob('http://h:1', jobId, { status: 'failed', error: 'pipeline broke' });
+
+    const [a, b] = await Promise.allSettled([w.jobs.retry(c.id), w.jobs.retry(c.id)]);
+    expect(a).toEqual({ status: 'fulfilled', value: { ok: true } });
+    expect(b).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: expect.stringMatching(/invalid transition/) }) });
+    await w.jobs.settled();
+    expect(await w.limit.used('http://h:1')).toBe(2);
+    expect(posts(w)).toHaveLength(2);
+  });
+
+  it('two resends at once of a held capture: counted once, the second refused as no longer held', async () => {
+    const w = world();
+    const c = await staged(w);
+    w.server.url = 'https://other.example';
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    const stamp = { serverUrl: 'https://other.example', fingerprint: c.fingerprint };
+    const [a, b] = await Promise.allSettled([w.jobs.resend(c.id, stamp), w.jobs.resend(c.id, stamp)]);
+    expect(a).toEqual({ status: 'fulfilled', value: { ok: true } });
+    expect(b).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: expect.stringMatching(/invalid transition/) }) });
+    expect(await w.limit.used('https://other.example')).toBe(1);
+  });
+
+  it('two submits at once of the same capture: counted once', async () => {
+    const w = world();
+    const [c] = await stagedN(w, 1);
+    const [a, b] = await Promise.allSettled([w.jobs.submit([c.id]), w.jobs.submit([c.id])]);
+    expect(a).toEqual({ status: 'fulfilled', value: { ok: true } });
+    expect(b.status).toBe('rejected');
+    await w.jobs.settled();
+    expect(await w.limit.used('http://h:1')).toBe(1);
+    expect(posts(w)).toHaveLength(1);
+  });
+
+  it('discard while a retry runs: refused as in flight, the capture is sent', async () => {
+    const w = world();
+    const c = await staged(w);
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    const jobId = (await w.captures.get(c.id))!.jobId!;
+    await w.captures.settleJob('http://h:1', jobId, { status: 'failed', error: 'pipeline broke' });
+
+    const [r, d] = await Promise.allSettled([w.jobs.retry(c.id), w.captures.discard(c.id)]);
+    expect(r).toEqual({ status: 'fulfilled', value: { ok: true } });
+    expect(d).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: expect.stringMatching(/in flight/) }) });
+    await w.jobs.settled();
+    expect((await w.captures.get(c.id))?.state).toBe('sent');
+    expect(posts(w)).toHaveLength(2);
+  });
+
+  it('discard while a submit runs: refused as in flight, nothing counted twice, the capture is sent', async () => {
+    const w = world();
+    const [c] = await stagedN(w, 1);
+    const [s, d] = await Promise.allSettled([w.jobs.submit([c.id]), w.captures.discard(c.id)]);
+    expect(s).toEqual({ status: 'fulfilled', value: { ok: true } });
+    expect(d).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: expect.stringMatching(/in flight/) }) });
+    await w.jobs.settled();
+    expect((await w.captures.get(c.id))?.state).toBe('sent');
+    expect(await w.limit.used('http://h:1')).toBe(1);
+  });
+
+  it('a discard queued first wins: the retry behind it finds nothing and counts nothing', async () => {
+    const w = world();
+    const c = await staged(w);
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    const jobId = (await w.captures.get(c.id))!.jobId!;
+    await w.captures.settleJob('http://h:1', jobId, { status: 'failed', error: 'pipeline broke' });
+
+    const [d, r] = await Promise.allSettled([w.captures.discard(c.id), w.jobs.retry(c.id)]);
+    expect(d.status).toBe('fulfilled');
+    expect(r).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: expect.stringMatching(/not found/) }) });
+    await w.jobs.settled();
+    expect(await w.captures.get(c.id)).toBeNull();
+    expect(await w.limit.used('http://h:1')).toBe(1);
+    expect(posts(w)).toHaveLength(1);
+  });
+
   it('the day key is the local day: a refused batch goes through after local midnight', async () => {
     const w = world();
     w.dailyLimit = 1;

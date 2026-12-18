@@ -4,6 +4,7 @@ export { NavCard, type NavCardProps } from './NavCard';
 export { Select, type SelectOption, type SelectProps } from './Select';
 export { SwitchRow, type SwitchRowProps } from './SwitchRow';
 export { Autocomplete, mergeVariants, type AutocompleteItem, type AutocompleteProps } from './Autocomplete';
+export { EmptyState, type EmptyStateProps } from './EmptyState';
 export { IconButton, type IconButtonProps, type IconComponent } from './IconButton';
 export { ObjectRow, type ObjectRowProps } from './ObjectRow';
 export { ProfileSwitcher, ariaShortcut, type ProfileSwitcherProps } from './ProfileSwitcher';

@@ -1,5 +1,5 @@
 import { GRANT_DENIED } from '../models/captures';
-import { RECENT_LIMIT, mergeRecent } from './recent';
+import { RECENT_LIMIT, filterRecent, groupRecent, mergeRecent, statusOf, type RecentRow } from './recent';
 import type { CaptureSummary, ServerCapture } from './source';
 
 const at = (n: number) => new Date(Date.UTC(2026, 11, 1, 0, n)).toISOString();
@@ -129,5 +129,121 @@ describe('mergeRecent', () => {
 
   it('a capture with no title is shown by its URL', () => {
     expect(mergeRecent([local('c1', 1, { title: '  ' })], [])[0].title).toBe('https://example.test/c1');
+  });
+});
+
+describe('statusOf: three statuses for every state', () => {
+  it.each([
+    ['done', 'sent'],
+    ['sent', 'sent'],
+    ['pending', 'queued'],
+    ['queued', 'queued'],
+    ['unauthorized', 'queued'],
+    ['held', 'queued'],
+    ['failed', 'failed'],
+    ['rejected', 'failed'],
+    ['cancelled', 'failed'],
+  ] as const)('%s is %s', (state, status) => {
+    expect(statusOf(state)).toBe(status);
+  });
+
+  it('rows carry their status and the kind of a local capture', () => {
+    const rows = mergeRecent([local('c1', 2, { kind: 'element', state: 'unauthorized' })], [job('j9', 1, { status: 'failed' })]);
+    expect(rows.map((r) => [r.key, r.status, r.kind])).toEqual([
+      ['c1', 'queued', 'element'],
+      ['job:j9', 'failed', undefined],
+    ]);
+  });
+});
+
+describe('groupRecent', () => {
+  const HOME = 'https://ctxt.example.test';
+  const WORK = 'https://ctxt.work.example';
+  // Local times: Today and Earlier follow the device's calendar day.
+  const NOW = new Date(2026, 11, 18, 9, 30);
+  const day = (d: number, h = 0, m = 0) => new Date(2026, 11, d, h, m).toISOString();
+  const row = (key: string, at: string, extra: Partial<RecentRow> = {}): RecentRow => ({
+    key,
+    captureId: key,
+    title: key,
+    url: `https://example.test/${key}`,
+    state: 'done',
+    status: 'sent',
+    serverOrigin: HOME,
+    at,
+    actions: [],
+    ...extra,
+  });
+
+  it("splits the active server's rows at the start of the local day, order kept", () => {
+    const g = groupRecent([row('a', day(18, 9)), row('b', day(18, 0, 0)), row('c', day(17, 23, 59)), row('d', day(1))], { activeOrigin: HOME, now: NOW });
+    expect(g.today.map((r) => r.key)).toEqual(['a', 'b']);
+    expect(g.earlier.map((r) => r.key)).toEqual(['c', 'd']);
+    expect(g.others).toEqual([]);
+  });
+
+  it("a held capture staged for another server goes in that server's group, one group per server", () => {
+    const g = groupRecent(
+      [
+        row('w1', day(18, 9), { state: 'held', status: 'queued', serverOrigin: WORK }),
+        row('h1', day(18, 8)),
+        row('x1', day(17), { state: 'held', status: 'queued', serverOrigin: 'https://x.example' }),
+        row('w2', day(16), { state: 'held', status: 'queued', serverOrigin: WORK }),
+      ],
+      { activeOrigin: HOME, now: NOW },
+    );
+    expect(g.others.map((o) => [o.origin, o.rows.map((r) => r.key)])).toEqual([
+      [WORK, ['w1', 'w2']],
+      ['https://x.example', ['x1']],
+    ]);
+    expect(g.today.map((r) => r.key)).toEqual(['h1']);
+    expect(g.earlier).toEqual([]);
+  });
+
+  it('a held capture for the active server (a setting could not be read) stays in the main list', () => {
+    const g = groupRecent([row('h', day(18, 9), { state: 'held', status: 'queued', serverOrigin: HOME })], { activeOrigin: HOME, now: NOW });
+    expect(g.others).toEqual([]);
+    expect(g.today.map((r) => r.key)).toEqual(['h']);
+  });
+
+  it('only held captures move: a sent row from an earlier server stays in the main list', () => {
+    const g = groupRecent([row('s', day(18, 9), { serverOrigin: WORK })], { activeOrigin: HOME, now: NOW });
+    expect(g.others).toEqual([]);
+    expect(g.today.map((r) => r.key)).toEqual(['s']);
+  });
+
+  it("with the active server unknown, a capture held because the server changed still goes in its server's group", () => {
+    const g = groupRecent(
+      [
+        row('w', day(18, 9), { state: 'held', status: 'queued', serverOrigin: WORK, serverChanged: true }),
+        row('u', day(18, 8), { state: 'held', status: 'queued', serverOrigin: HOME }),
+      ],
+      { activeOrigin: null, now: NOW },
+    );
+    expect(g.others.map((o) => [o.origin, o.rows.map((r) => r.key)])).toEqual([[WORK, ['w']]]);
+    expect(g.today.map((r) => r.key)).toEqual(['u']);
+  });
+});
+
+describe('filterRecent', () => {
+  const rows = mergeRecent(
+    [local('a', 3, { title: 'Field notes on slow reading' }), local('b', 2, { title: 'Pacing chart', url: 'https://charts.example/pace' })],
+    [job('j1', 1)],
+  );
+
+  it('an empty or blank query keeps every row', () => {
+    expect(filterRecent(rows, '')).toBe(rows);
+    expect(filterRecent(rows, '   ')).toBe(rows);
+  });
+
+  it('matches the title or the address, ignoring case and surrounding space', () => {
+    expect(filterRecent(rows, ' SLOW ').map((r) => r.key)).toEqual(['a']);
+    expect(filterRecent(rows, 'pacing CHART').map((r) => r.key)).toEqual(['b']);
+    expect(filterRecent(rows, 'charts.example').map((r) => r.key)).toEqual(['b']);
+    expect(filterRecent(rows, 'example.test/j1').map((r) => r.key)).toEqual(['job:j1']);
+  });
+
+  it('nothing matching is an empty list', () => {
+    expect(filterRecent(rows, 'zzz-nothing')).toEqual([]);
   });
 });

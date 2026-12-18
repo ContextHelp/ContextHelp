@@ -157,21 +157,23 @@ export function createCaptureJobs({
      */
     async submit(captureIds: readonly string[], { prepare }: SubmitOptions = {}): Promise<DailyLimitResult> {
       const ids = [...new Set(captureIds)];
-      const want: Record<string, number> = {};
-      for (const id of ids) {
-        const c = await captures.get(id);
-        if (!c) throw new Error(`capture: ${id} not found`);
-        if (c.state !== 'pending') throw new InvalidTransition(c.state, 'queued');
-        want[c.serverOrigin] = (want[c.serverOrigin] ?? 0) + 1;
-      }
-      const taken = await limit.take(want);
-      if (!taken.ok) return taken;
-      await prepare?.(ids);
-      for (const id of ids) {
-        await captures.transition(id, 'queued');
-        await enqueue(id);
-      }
-      return taken;
+      return captures.exclusive(ids, async () => {
+        const want: Record<string, number> = {};
+        for (const id of ids) {
+          const c = await captures.get(id);
+          if (!c) throw new Error(`capture: ${id} not found`);
+          if (c.state !== 'pending') throw new InvalidTransition(c.state, 'queued');
+          want[c.serverOrigin] = (want[c.serverOrigin] ?? 0) + 1;
+        }
+        const taken = await limit.take(want);
+        if (!taken.ok) return taken;
+        await prepare?.(ids);
+        for (const id of ids) {
+          await captures.transition(id, 'queued');
+          await enqueue(id);
+        }
+        return taken;
+      });
     },
 
     /**
@@ -181,18 +183,20 @@ export function createCaptureJobs({
      * server's daily limit; refused -> still failed, nothing sent. One that
      * never reached the server is not counted again.
      */
-    async retry(captureId: string): Promise<DailyLimitResult> {
-      const c = await captures.get(captureId);
-      if (!c) throw new Error(`capture: ${captureId} not found`);
-      if (c.state !== 'failed' && c.state !== 'rejected') throw new InvalidTransition(c.state, 'queued');
-      let taken: DailyLimitResult = { ok: true };
-      if (c.state === 'failed' && c.jobId) {
-        taken = await limit.take({ [c.serverOrigin]: 1 });
-        if (!taken.ok) return taken;
-      }
-      await captures.retry(captureId);
-      await enqueue(captureId);
-      return taken;
+    retry(captureId: string): Promise<DailyLimitResult> {
+      return captures.exclusive(captureId, async () => {
+        const c = await captures.get(captureId);
+        if (!c) throw new Error(`capture: ${captureId} not found`);
+        if (c.state !== 'failed' && c.state !== 'rejected') throw new InvalidTransition(c.state, 'queued');
+        let taken: DailyLimitResult = { ok: true };
+        if (c.state === 'failed' && c.jobId) {
+          taken = await limit.take({ [c.serverOrigin]: 1 });
+          if (!taken.ok) return taken;
+        }
+        await captures.retry(captureId);
+        await enqueue(captureId);
+        return taken;
+      });
     },
 
     /**
@@ -201,23 +205,28 @@ export function createCaptureJobs({
      * fingerprint): counted against that server's daily limit. Refused ->
      * still held, nothing sent.
      */
-    async resend(captureId: string, stamp: ResendStamp): Promise<DailyLimitResult> {
-      const c = await captures.get(captureId);
-      if (!c) throw new Error(`capture: ${captureId} not found`);
-      if (c.state !== 'held') throw new InvalidTransition(c.state, 'queued');
-      const taken = await limit.take({ [originOf(stamp.serverUrl)]: 1 });
-      if (!taken.ok) return taken;
-      await captures.resend(captureId, stamp);
-      await enqueue(captureId);
-      return taken;
+    resend(captureId: string, stamp: ResendStamp): Promise<DailyLimitResult> {
+      return captures.exclusive(captureId, async () => {
+        const c = await captures.get(captureId);
+        if (!c) throw new Error(`capture: ${captureId} not found`);
+        if (c.state !== 'held') throw new InvalidTransition(c.state, 'queued');
+        const taken = await limit.take({ [originOf(stamp.serverUrl)]: 1 });
+        if (!taken.ok) return taken;
+        await captures.resend(captureId, stamp);
+        await enqueue(captureId);
+        return taken;
+      });
     },
 
     /** After the token changed: resend every unauthorized capture with its key. */
     async requeueUnauthorized(): Promise<void> {
       for (const c of await captures.list()) {
         if (c.state !== 'unauthorized') continue;
-        await captures.requeueUnauthorized(c.id);
-        await enqueue(c.id);
+        await captures.exclusive(c.id, async () => {
+          if ((await captures.get(c.id))?.state !== 'unauthorized') return;
+          await captures.requeueUnauthorized(c.id);
+          await enqueue(c.id);
+        });
       }
     },
 

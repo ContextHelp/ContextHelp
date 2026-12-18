@@ -327,6 +327,34 @@ export function createCaptureStore({
   };
   const payloads = defineModel({ name: 'capturePayloads', schema: payloadSchema, adapter });
 
+  // Per capture id: the tail of the work waiting on it.
+  const tails = new Map<string, Promise<void>>();
+
+  /**
+   * Run `fn` holding every id in `ids`, after whatever already holds one
+   * of them. Ids are taken in sorted order, so two holders never wait on
+   * each other. Re-entering an id held by the caller would wait forever.
+   */
+  async function exclusive<T>(ids: string | readonly string[], fn: () => Promise<T>): Promise<T> {
+    const releases: (() => void)[] = [];
+    try {
+      for (const id of [...new Set(typeof ids === 'string' ? [ids] : ids)].sort()) {
+        const before = tails.get(id) ?? Promise.resolve();
+        let release!: () => void;
+        const tail = before.then(() => new Promise<void>((r) => (release = r)));
+        tails.set(id, tail);
+        await before;
+        releases.push(() => {
+          release();
+          if (tails.get(id) === tail) tails.delete(id);
+        });
+      }
+      return await fn();
+    } finally {
+      for (const r of releases) r();
+    }
+  }
+
   async function load(id: string): Promise<Capture> {
     const c = await captures.find(id);
     if (!c) throw new Error(`capture: ${id} not found`);
@@ -529,13 +557,26 @@ export function createCaptureStore({
       return moved;
     },
 
-    /** Drop a capture and its body. Not while the submit job may be using it. */
-    async discard(id: string): Promise<void> {
-      const c = await load(id);
-      if (IN_FLIGHT.includes(c.state)) throw new Error(`capture: ${id} is in flight (${c.state})`);
-      await captures.delete(id);
-      await payloads.delete(id);
+    /**
+     * Drop a capture and its body. Not while the submit job may be using
+     * it; held against a submit, retry or resend of the same capture.
+     */
+    discard(id: string): Promise<void> {
+      return exclusive(id, async () => {
+        const c = await load(id);
+        if (IN_FLIGHT.includes(c.state)) throw new Error(`capture: ${id} is in flight (${c.state})`);
+        await captures.delete(id);
+        await payloads.delete(id);
+      });
     },
+
+    /**
+     * Run `fn` holding the captures `ids`: a check, a daily limit take and
+     * the move it guards run as one, never interleaved with another of
+     * them or a discard of the same capture. Store methods other than
+     * `discard` do not hold, so `fn` may call them.
+     */
+    exclusive,
   };
 }
 

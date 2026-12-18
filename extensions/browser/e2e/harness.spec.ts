@@ -165,6 +165,26 @@ test('a stopped dpkms is unreachable through the proxy and not counted; a restar
   expect(server.proxy.count('GET', '/health')).toBe(1);
 });
 
+test('an intercepted request is not counted as answered, but is kept as an attempt, flagged', async () => {
+  server.proxy.reset();
+  const PATH = '/api/v1/capture/page';
+  try {
+    server.proxy.intercept((m, p) => (m === 'POST' && p === PATH ? { status: 422, body: { error: { code: 'INVALID_REQUEST' } } } : undefined));
+    const res = await fetch(`${server.url}${PATH}`, { method: 'POST', body: '{"url":"x"}' });
+    expect(res.status).toBe(422);
+    server.proxy.intercept((m, p) => (m === 'POST' && p === PATH ? 'drop' : undefined));
+    await expect(fetch(`${server.url}${PATH}`, { method: 'POST', body: '{}' })).rejects.toThrow();
+  } finally {
+    server.proxy.intercept(undefined);
+  }
+  expect(server.proxy.count('POST', PATH)).toBe(0);
+  expect(server.proxy.all()).toEqual([]);
+  expect(server.proxy.attempts('POST', PATH)).toEqual([
+    { method: 'POST', path: PATH, status: 422, body: '{"url":"x"}', intercepted: 'answered' },
+    { method: 'POST', path: PATH, status: 0, body: '', intercepted: 'dropped' },
+  ]);
+});
+
 test('a dpkms whose worker is SIGKILLed does not outlive it', async () => {
   test.setTimeout(120_000);
   const worker = spawn(process.execPath, [path.join(here, 'orphan-worker.ts')], {

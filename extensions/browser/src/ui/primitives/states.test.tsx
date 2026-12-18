@@ -379,3 +379,15 @@ describe('switch', () => {
     expect(classesOf(container.querySelector('[data-slot=switch-thumb]')!)).toEqual(expect.arrayContaining(['size-5', 'rounded-full']));
   });
 });
+
+describe('status badges', () => {
+  it.each([
+    ['ok', 'bg-success-bg', 'text-success'],
+    ['warn', 'bg-warning-bg', 'text-warning'],
+    ['err', 'bg-destructive-bg', 'text-destructive'],
+  ] as const)('the %s status badge: its status colour on its status fill', (variant, fill, text) => {
+    render(<Badge variant={variant}>s</Badge>);
+    const got = classesOf(screen.getByText('s'));
+    expect(got).toEqual(expect.arrayContaining([fill, text]));
+  });
+});

@@ -118,14 +118,14 @@ describe('session profile across a server change', () => {
     expect(await w.clip()).toBeUndefined();
     expect(await w.card('second quote')).toBeUndefined();
     expect(await w.note()).toBeUndefined();
-    await expect(w.session.get()).resolves.toEqual({ activeProfile: null, defaultProfile: ok(''), server: 'b.example.test' });
+    await expect(w.session.get()).resolves.toEqual({ activeProfile: null, defaultProfile: ok(''), server: 'b.example.test', serverOrigin: B });
   });
 
   it('a default saved for the new server is stamped', async () => {
     const w = world('work');
     await w.options.update({ serverUrl: B, defaultProfile: 'beta' });
     expect(await w.clip()).toBe('beta');
-    await expect(w.session.get()).resolves.toEqual({ activeProfile: 'beta', defaultProfile: ok('beta'), server: 'b.example.test' });
+    await expect(w.session.get()).resolves.toEqual({ activeProfile: 'beta', defaultProfile: ok('beta'), server: 'b.example.test', serverOrigin: B });
   });
 
   it('back on the first server, neither the dropped pick nor the dropped default returns', async () => {

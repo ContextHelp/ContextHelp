@@ -1,3 +1,4 @@
+import { originOf } from '../models/captures';
 import { SettingsUnavailable, type FieldView } from '../models/settings';
 import { pickOn, profileFor, type PickedProfile } from '../server-change';
 import type { SessionService, SessionView } from '../services/session';
@@ -12,6 +13,15 @@ export interface SessionStores {
   activeProfile: Store<PickedProfile | null>;
   defaultProfile: GuardedStore<string>;
   serverUrl: GuardedStore<string>;
+}
+
+/** The origin of a saved server URL; null for one that does not parse. */
+function originOrNull(serverUrl: string): string | null {
+  try {
+    return originOf(serverUrl);
+  } catch {
+    return null;
+  }
 }
 
 /** The slug as given over RPC, checked and trimmed, never coerced. */
@@ -62,12 +72,14 @@ export class SessionWorker implements SessionService {
     if (!server.ok) return { activeProfile: null, defaultProfile: view, server: null, serverUnknown: true };
     const fallback = saved.ok ? saved.value.trim() || null : null;
     const name = serverName(server.value);
+    const serverOrigin = originOrNull(server.value);
     return {
       activeProfile: profileFor(activeProfile.get(), server.value) ?? fallback,
       defaultProfile: view,
       server: name,
       // Saved, but nothing left to name it by.
       ...(name === null && server.value.trim() !== '' ? { serverUnknown: true } : {}),
+      ...(serverOrigin ? { serverOrigin } : {}),
     };
   }
 

@@ -16,6 +16,8 @@ export type SessionView = {
   server: string | null;
   /** Set when a server may be saved but cannot be named: the setting cannot be read, or no host is left in it. */
   serverUnknown?: true;
+  /** Origin of the saved server, the active one; absent while the server setting cannot be read. */
+  serverOrigin?: string;
 };
 
 /**

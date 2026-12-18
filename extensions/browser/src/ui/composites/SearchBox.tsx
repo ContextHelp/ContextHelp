@@ -1,3 +1,4 @@
+import type { Ref } from 'react';
 import { Search } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { Input } from '../primitives/input';
@@ -14,10 +15,18 @@ export interface SearchBoxProps {
   label?: string;
   /** Longest query the field takes. */
   maxLength?: number;
+  /** Show the submit button (default); without it, Enter submits. */
+  submitButton?: boolean;
   className?: string;
+  /** Classes for the field itself, over its own (mono type unless replaced). */
+  inputClassName?: string;
+  /** The field, for a caller that moves focus back to it. */
+  inputRef?: Ref<HTMLInputElement>;
+  /** Id of a hint that describes the field. */
+  describedBy?: string;
 }
 
-/** Search field with a submit button; fills the width of its container. */
+/** Search field, with a submit button unless told otherwise; fills the width of its container. */
 export function SearchBox({
   value,
   onChange,
@@ -26,7 +35,11 @@ export function SearchBox({
   busy = false,
   label = 'Search',
   maxLength,
+  submitButton = true,
   className,
+  inputClassName,
+  inputRef,
+  describedBy,
 }: SearchBoxProps) {
   return (
     <form
@@ -40,15 +53,17 @@ export function SearchBox({
       }}
     >
       <Input
+        ref={inputRef}
         type="search"
         aria-label={label}
+        aria-describedby={describedBy}
         placeholder={placeholder}
         value={value}
         maxLength={maxLength}
         onChange={(e) => onChange(e.target.value)}
-        className="min-w-0 flex-1 font-mono"
+        className={cn('min-w-0 flex-1 font-mono', inputClassName)}
       />
-      <IconButton type="submit" icon={Search} label={label} disabled={busy} />
+      {submitButton && <IconButton type="submit" icon={Search} label={label} disabled={busy} />}
     </form>
   );
 }

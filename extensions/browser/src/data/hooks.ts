@@ -1,5 +1,5 @@
 import { useInfiniteQuery, useMutation, useQueries, useQuery } from '@tanstack/react-query';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { describeError } from '../api/errors';
 import { isLimitReached } from '../services/contracts';
 import { mergeRecent, type RecentRow } from './recent';
@@ -51,6 +51,8 @@ export interface SessionState {
   serverUnknown: boolean;
   /** True until the session is read; profile-scoped hooks wait for it. */
   isLoading: boolean;
+  /** Origin of the active server; null while unknown. */
+  serverOrigin: string | null;
   setActiveProfile(slug: string | null): Promise<void>;
   /** Save a profile as the options default; absent when the source cannot. */
   makeDefault?: (slug: string) => Promise<void>;
@@ -94,6 +96,7 @@ export function useSession(): SessionState {
     server: q.data?.server ?? null,
     serverUnknown: !q.data?.server && (q.data?.serverUnknown === true || q.isError),
     isLoading: q.isLoading,
+    serverOrigin: q.data?.serverOrigin ?? null,
     setActiveProfile: async (slug) => void (await set.mutateAsync(slug)),
     ...(makeDefault ? { makeDefault: (slug: string) => saveDefault.mutateAsync(slug) } : {}),
   };
@@ -344,14 +347,17 @@ export function useStanceSpreads(objectId: string | null, slugs: readonly string
 }
 
 /**
- * The server's UI link, or null: asked once per page session (never
- * stale, never collected, not retried), so the panel probes `/ui/` once.
+ * The server's UI link, or null: asked once per page session and server
+ * (never stale, never collected, not retried), so the panel probes `/ui/`
+ * once for each server it is pointed at; a server change asks again.
  */
 export function useUiLink(): string | null {
   const { source, client } = useData();
+  const { serverOrigin, isLoading } = useSession();
   const q = useQuery(
     {
-      queryKey: keys.uiLink(),
+      queryKey: keys.uiLink(serverOrigin),
+      enabled: !isLoading,
       queryFn: () => (source.uiLink ? source.uiLink() : Promise.resolve(null)),
       staleTime: Infinity,
       gcTime: Infinity,
@@ -404,6 +410,8 @@ export interface RecentState {
   serverError: unknown;
   /** Why the last action failed, in words; cleared by the next one. */
   failure: string | null;
+  /** Whether an action on the capture is running; another on it is ignored until it ends. */
+  busy(captureId: string): boolean;
   retry(captureId: string): Promise<void>;
   resend(captureId: string): Promise<void>;
   discard(captureId: string): Promise<void>;
@@ -431,13 +439,22 @@ export function useRecent(): RecentState {
     client,
   );
   const [failure, setFailure] = useState<string | null>(null);
+  // Read and written in the click itself: a second click before the next render sees it.
+  const running = useRef(new Set<string>());
+  const [, rerender] = useState(0);
   const run = (op: 'retry' | 'resend' | 'discard') => async (id: string) => {
+    if (running.current.has(id)) return;
+    running.current.add(id);
+    rerender((n) => n + 1);
     setFailure(null);
     try {
       await act.mutateAsync({ op, id });
     } catch (e) {
       // A daily limit refusal says what is left today; the rest as API errors read.
       setFailure(isLimitReached(e) ? (e as Error).message : describeError(e));
+    } finally {
+      running.current.delete(id);
+      rerender((n) => n + 1);
     }
   };
   return {
@@ -446,6 +463,7 @@ export function useRecent(): RecentState {
     error: local.error,
     serverError: server.error,
     failure,
+    busy: (id) => running.current.has(id),
     retry: run('retry'),
     resend: run('resend'),
     discard: run('discard'),

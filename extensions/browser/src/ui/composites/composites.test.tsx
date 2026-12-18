@@ -11,6 +11,7 @@ import { STANCE_STYLES } from '../stance';
 import {
   Autocomplete,
   ChipInput,
+  EmptyState,
   Field,
   FieldHelp,
   FieldLabel,
@@ -565,6 +566,41 @@ describe('SearchBox', () => {
     // Enter in the field submits the form without the button's click (implicit submission).
     fireEvent.submit(screen.getByRole('search'));
     expect(sent).toEqual([]);
+  });
+});
+
+describe('SearchBox without its button', () => {
+  it('a bare field: no button, Enter still submits, extra input classes applied', () => {
+    const sent: string[] = [];
+    render(<SearchBox value=" q " onChange={() => {}} onSubmit={(q) => sent.push(q)} submitButton={false} inputClassName="font-sans" />);
+    expect(within(screen.getByRole('search')).queryByRole('button')).toBeNull();
+    expect(screen.getByRole('searchbox').className).toContain('font-sans');
+    expect(screen.getByRole('searchbox').className).not.toContain('font-mono');
+    fireEvent.submit(screen.getByRole('search'));
+    expect(sent).toEqual(['q']);
+  });
+
+  it('keeps its button and mono field by default', () => {
+    render(<SearchBox value="" onChange={() => {}} onSubmit={() => {}} />);
+    expect(within(screen.getByRole('search')).getByRole('button', { name: 'Search' })).toBeTruthy();
+    expect(screen.getByRole('searchbox').className).toContain('font-mono');
+  });
+});
+
+describe('EmptyState', () => {
+  it('a heading, a body and an action, in a dashed frame', () => {
+    render(<EmptyState title="No captures yet" description="Captures you make show up here." action={<button type="button">Go</button>} />);
+    const title = screen.getByRole('heading', { name: 'No captures yet' });
+    const box = title.closest('[data-slot="empty-state"]') as HTMLElement;
+    expect(box.className).toContain('border-dashed');
+    expect(within(box).getByText('Captures you make show up here.')).toBeTruthy();
+    expect(within(box).getByRole('button', { name: 'Go' })).toBeTruthy();
+  });
+
+  it('unframed for an answer in place (no results), at the heading level asked', () => {
+    render(<EmptyState title='No results for "x"' framed={false} level={3} />);
+    const title = screen.getByRole('heading', { level: 3, name: 'No results for "x"' });
+    expect((title.closest('[data-slot="empty-state"]') as HTMLElement).className).not.toContain('border');
   });
 });
 
