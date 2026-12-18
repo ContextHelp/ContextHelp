@@ -17,7 +17,8 @@ export type IconButtonProps = Omit<ComponentProps<'button'>, 'children' | 'aria-
   /**
    * Not operable now. Set as aria-disabled, not the native attribute: the
    * button stays in the tab order and keeps its tooltip, so an icon that
-   * cannot be used still says what it is.
+   * cannot be used still says what it is. None of the on* handlers run
+   * while it is set, as with the native attribute.
    */
   disabled?: boolean;
   /* Declared so passing them is a type error: JSX lets undeclared hyphenated names through. */
@@ -35,6 +36,11 @@ export type IconButtonProps = Omit<ComponentProps<'button'>, 'children' | 'aria-
 const HIT = 'group size-8 items-center justify-center rounded-lg focus-visible:outline-offset-0 hover:bg-transparent active:bg-transparent';
 
 const FACE = 'pointer-events-none flex size-7 items-center justify-center rounded-md border transition-colors motion-reduce:transition-none';
+
+/** The props without their event handlers (on*): what a disabled button still passes on. */
+function withoutHandlers<P extends object>(props: P): P {
+  return Object.fromEntries(Object.entries(props).filter(([key]) => !/^on[A-Z]/.test(key))) as P;
+}
 
 const TONE = {
   neutral: 'border-border bg-secondary text-secondary-foreground group-hover:border-border-strong group-hover:bg-accent group-active:bg-accent-pressed',
@@ -74,7 +80,7 @@ export function IconButton({
               type={type}
               variant="ghost"
               size="icon-sm"
-              {...props}
+              {...(disabled ? withoutHandlers(props) : props)}
               aria-label={label}
               aria-disabled={disabled || undefined}
               data-variant={tone}

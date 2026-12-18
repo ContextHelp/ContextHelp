@@ -182,6 +182,37 @@ describe('IconButton: variants and states', () => {
     expect((await screen.findByRole('tooltip')).textContent).toBe('Delete');
   });
 
+  it('disabled: runs none of its event handlers, not only the click', () => {
+    const handlers = {
+      onKeyDown: jest.fn(),
+      onKeyUp: jest.fn(),
+      onPointerDown: jest.fn(),
+      onPointerUp: jest.fn(),
+      onMouseDown: jest.fn(),
+      onDoubleClick: jest.fn(),
+    };
+    render(<IconButton icon={Trash2} label="Delete" disabled {...handlers} />);
+    const button = screen.getByRole('button');
+    fireEvent.keyDown(button, { key: 'Enter' });
+    fireEvent.keyUp(button, { key: 'Enter' });
+    fireEvent.pointerDown(button);
+    fireEvent.pointerUp(button);
+    fireEvent.mouseDown(button);
+    fireEvent.doubleClick(button);
+    for (const [name, fn] of Object.entries(handlers)) expect([name, fn.mock.calls.length]).toEqual([name, 0]);
+  });
+
+  it('enabled: passes its other event handlers through', () => {
+    const onKeyDown = jest.fn();
+    const onPointerDown = jest.fn();
+    render(<IconButton icon={Pencil} label="Edit" onKeyDown={onKeyDown} onPointerDown={onPointerDown} />);
+    const button = screen.getByRole('button');
+    fireEvent.keyDown(button, { key: 'Enter' });
+    fireEvent.pointerDown(button);
+    expect(onKeyDown).toHaveBeenCalledTimes(1);
+    expect(onPointerDown).toHaveBeenCalledTimes(1);
+  });
+
   it('disabled: the face in the disabled pair, no hover or pressed fill, never an opacity', () => {
     render(<IconButton icon={Trash2} label="Delete" destructive disabled />);
     const button = screen.getByRole('button');
