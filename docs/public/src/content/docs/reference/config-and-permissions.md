@@ -86,7 +86,7 @@ server:
 
 Each `token` is the literal secret: config files do not expand `${VAR}`, so `token: ${DPKMS_TOKEN_OWNER}` would accept the string `${DPKMS_TOKEN_OWNER}`. Generate tokens with `openssl rand -hex 32`. A token shorter than 32 characters, or one containing `REPLACE_ME` (the Docker example's placeholder), fails `ctxt config validate` and stops `dpkms serve`. To keep them out of a committed config, put `server.auth` in its own file and pass it as a second `--config` (later files win); in a container, mount that file as a secret, as the Docker setup does ([Docker: Secrets](https://github.com/ContextHelp/ContextHelp/blob/next/docs/deployment/docker.md#secrets)).
 
-Every `/api/v1` route and gRPC method requires one scope. A role is a fixed bundle of scopes:
+Every `/api/v1` route and gRPC method requires one scope, except `GET /api/v1/whoami`, which any valid key may call. A route that declares no scope is refused to every key. A role is a fixed bundle of scopes:
 
 | Role | Scopes |
 |---|---|

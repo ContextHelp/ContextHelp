@@ -27,7 +27,7 @@ server:
 ```
 
 - Clients send `Authorization: Bearer <token>` or `X-API-Key: <token>`. Tokens shorter than 32 characters or containing `REPLACE_ME` fail validation; comparison is constant-time.
-- Roles expand to scopes: `admin` holds every scope, `writer` every read and write scope, `reader` every read scope. Each `/api/v1` route and gRPC method requires one scope; `401` without a valid token, `403 INSUFFICIENT_SCOPE` without the scope.
+- Roles expand to scopes: `admin` holds every scope, `writer` every read and write scope, `reader` every read scope. Each `/api/v1` route and gRPC method requires one scope, except `GET /api/v1/whoami`, which any valid token may call to learn who it is; a route that declares no scope is refused to every token. `401` without a valid token, `403 INSUFFICIENT_SCOPE` without the scope.
 - Web UI: `ctxt ui open` mints a single-use sign-in link. The browser session holds the web UI's scopes intersected with its token's, ends after `server.ui.session.idle_ttl` (12h) or `max_ttl` (7 days), and ends when the token is removed. `dpkms session list|revoke` manage sessions.
 - Federation push on non-private instances also needs `federation.token`.
 - Not implemented: `oidc` and `mtls` providers (reserved names), per-user accounts.
