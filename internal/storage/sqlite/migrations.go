@@ -471,6 +471,9 @@ var migrations = []migration{
 	// (indexsig.ProjectionVersion v6); the re-projection then finds the
 	// masked bodies current and only stamps the rows.
 	{Version: 90, Name: MaskedPIIMigration, fn: migrate090MaskedPII},
+	// Migration 091: page_notes, the owner's note on each page's
+	// highlights. New table only.
+	{Version: 91, fn: migrate091PageNotes},
 }
 
 // MaskedPIIMigration names the migration that moves the masked index's

@@ -263,6 +263,9 @@ func (s scopedDriver) Tombstones() TombstoneStore {
 func (s scopedDriver) Obligations() ObligationStore {
 	return restrictedObligations{inner: s.StorageDriver.Obligations()}
 }
+func (s scopedDriver) PageNotes() PageNoteStore {
+	return restrictedPageNotes{}
+}
 
 // accessorKind says what ScopedDriver does with one StorageDriver
 // method.
@@ -331,6 +334,7 @@ var scopedAccessors = map[string]accessorKind{
 	"Holds":           accessorScoped,
 	"Tombstones":      accessorScoped,
 	"Obligations":     accessorScoped,
+	"PageNotes":       accessorScoped,
 }
 
 // restrictedReads names, per scoped accessor, the store methods that
@@ -361,6 +365,7 @@ var restrictedReads = map[string][]string{
 	// StanceHistory: the stance history is owner-private.
 	"Objects":         {"CountBlobRefs", "ListDueReminders", "ListPendingReminders", "ListExpired", "StanceHistory", "StanceCounts", "StanceCountsBySQL"},
 	"Obligations":     {"Get"},
+	"PageNotes":       {"Get", "HasSealed"}, // the owner's note on a page's highlights
 	"PendingEntities": {"List", "Get"},
 	"Pipelines":       {"Get", "List"},
 	"Proximity":       {"FindStale", "Stats"},
@@ -378,8 +383,8 @@ var restrictedReads = map[string][]string{
 // or nil viewer, without reaching the driver. An owner-only store
 // (ADR-080 §6) holds rows no share policy covers: jobs, pipelines,
 // steps, registries, entitlements (a restricted principal writing one
-// would grant itself namespaces), metering, feeds, batches, detectors
-// and watches. No route open to a restricted viewer writes them; the
+// would grant itself namespaces), metering, feeds, batches, detectors,
+// watches and the page notes. No route open to a restricted viewer writes them; the
 // system (worker, pipeline, inbound gate, CLI) writes them through the
 // unscoped driver or an Unrestricted viewer. Every method of these
 // stores is either here or in restrictedReads; the package's tests
@@ -397,6 +402,7 @@ var restrictedWrites = map[string][]string{
 	"Jobs":         {"Create", "AcquireNext", "AcquireNextAt", "Complete", "Fail", "Retry", "Replay", "Requeue", "RequeueAt", "Defer", "Annotate", "ClearDedupKeys", "ReplacePendingPayload", "Amend", "CompleteAmended", "SetDedupKey", "FailClaimed", "Cancel", "RecoverStale", "ExtendLease", "ReleaseLease"},
 	"Metering":     {"Record", "RecordCapped"},
 	"Obligations":  {"Save"},
+	"PageNotes":    {"Put", "Delete", "Locked"},
 	"Pipelines":    {"Create", "Update", "Delete", "Archive", "Unarchive"},
 	"Registries":   {"CacheManifest", "UpdateETag", "Delete"},
 	"Steps":        {"Create", "Unregister", "Update"},

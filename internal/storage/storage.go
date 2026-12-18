@@ -131,6 +131,8 @@ type StorageDriver interface {
 	Tombstones() TombstoneStore
 	// Obligations stores bos.obligations/v1 idempotency records and status/receipts.
 	Obligations() ObligationStore
+	// PageNotes keeps the note on each page's highlights, the owner's.
+	PageNotes() PageNoteStore
 	Health(ctx context.Context) error
 }
 
