@@ -3,7 +3,8 @@
  * and HOME, behind a Node reverse proxy that counts what reaches it.
  *
  * - Binary: DPKMS_BIN, else `go build -tags fts5 ./cmd/dpkms` into a temp
- *   directory, once per worker process.
+ *   directory, once per process. The suite's global setup (warmup.ts)
+ *   does this before the workers start and hands them DPKMS_BIN.
  * - Config: sqlite store in the temp directory; protected access bound to
  *   loopback, with one API key declared by hash (E2E_TOKEN, principal
  *   owner, roles reader and writer), no sign-in ceremonies; profile

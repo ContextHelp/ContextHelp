@@ -26,7 +26,6 @@ const PARENT_KEYS = ['OPENAI_API_KEY', 'ANTHROPIC_API_KEY', 'GEMINI_API_KEY', 'O
 let server: Server;
 
 test.beforeAll(async () => {
-  test.setTimeout(180_000); // a cold go build when DPKMS_BIN is unset
   const saved = PARENT_KEYS.map((k) => [k, process.env[k]] as const);
   for (const k of PARENT_KEYS) process.env[k] = 'must-not-reach-dpkms';
   try {

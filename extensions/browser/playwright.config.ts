@@ -7,7 +7,12 @@ import { defineExoE2E } from '@exo/e2e/config';
  * `defineExoE2E()` needs no explicit `dist` here — it reads the build the
  * command produced. Add Playwright options (retries, reporters, trace)
  * around the spread as your project grows.
+ *
+ * globalSetup (e2e/warmup.ts) builds or finds dpkms once and launches the
+ * browser once before any worker starts, so no test pays for a cold
+ * machine.
  */
 export default defineConfig({
   ...defineExoE2E(),
+  globalSetup: './e2e/warmup.ts',
 });

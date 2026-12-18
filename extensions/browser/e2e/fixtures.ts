@@ -111,7 +111,25 @@ export async function startSite({
   };
 }
 
-export const test = base.extend<{ server: Server; site: Site }>({
+/** Set once this worker has logged the set-up time of its first test. */
+let firstSetUpLogged = false;
+
+export const test = base.extend<{ server: Server; site: Site; setUpStart: number }>({
+  // When this test's fixtures started setting up (auto, so first).
+  // eslint-disable-next-line no-empty-pattern
+  setUpStart: [async ({}, use) => use(Date.now()), { auto: true }],
+  // The time to the launched extension (dpkms, site and browser launches
+  // included) is a `set-up` annotation on every test, and is printed for
+  // the first test of each worker: the one a cold machine would slow.
+  extension: async ({ extension, setUpStart }, use, testInfo) => {
+    const ms = Date.now() - setUpStart;
+    testInfo.annotations.push({ type: 'set-up', description: `${ms} ms` });
+    if (!firstSetUpLogged) {
+      firstSetUpLogged = true;
+      process.stdout.write(`e2e: worker ${testInfo.parallelIndex} first test set up in ${(ms / 1000).toFixed(1)} s (${testInfo.titlePath.join(' › ')})\n`);
+    }
+    await use(extension);
+  },
   // eslint-disable-next-line no-empty-pattern
   server: async ({}, use) => {
     const server = await startServer();
