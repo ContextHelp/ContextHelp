@@ -1,8 +1,10 @@
 /**
  * The toolbar badge cannot read CSS: its colours are constants beside the
- * tokens. They must stay the light-scheme token values they name.
+ * tokens. Error, count and lookups off stay the light-scheme token values
+ * they name; queued is its own amber with dark text. Every pair is the
+ * design's badge sheet.
  */
-import { BADGE_COUNT, BADGE_ERROR, BADGE_OFF, BADGE_QUEUED, ON_DARK_FILL } from './badge-colors';
+import { BADGE_COUNT, BADGE_ERROR, BADGE_OFF, BADGE_QUEUED, BADGE_QUEUED_INK, ON_DARK_FILL } from './badge-colors';
 
 declare const require: (id: string) => unknown;
 declare const __dirname: string;
@@ -34,12 +36,19 @@ function contrast(a: string, b: string): number {
 }
 
 describe('badge colours', () => {
-  it('are the status tokens', () => {
+  it('error, count and lookups off are the status tokens, white text', () => {
     expect(ON_DARK_FILL).toBe(token('--destructive-foreground'));
     expect(BADGE_ERROR).toEqual({ background: token('--destructive'), color: ON_DARK_FILL });
-    expect(BADGE_QUEUED).toEqual({ background: token('--warning'), color: ON_DARK_FILL });
     expect(BADGE_COUNT).toEqual({ background: token('--success'), color: ON_DARK_FILL });
     expect(BADGE_OFF).toEqual({ background: token('--muted-foreground'), color: ON_DARK_FILL });
+  });
+
+  it("the design's badge sheet: count #1b7c4a, queued #e6a100 with #2b1b00, error #b42318, off #566070", () => {
+    expect(BADGE_COUNT).toEqual({ background: '#1b7c4a', color: '#ffffff' });
+    expect(BADGE_QUEUED_INK).toBe('#2b1b00');
+    expect(BADGE_QUEUED).toEqual({ background: '#e6a100', color: BADGE_QUEUED_INK });
+    expect(BADGE_ERROR).toEqual({ background: '#b42318', color: '#ffffff' });
+    expect(BADGE_OFF).toEqual({ background: '#566070', color: '#ffffff' });
   });
 
   it.each([

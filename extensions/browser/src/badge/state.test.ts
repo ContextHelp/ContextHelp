@@ -51,6 +51,8 @@ describe('badge precedence: error > queued > captured count', () => {
     expect(badgeView({ status: { queued: { a: 1 }, error: false }, count: 0, lookupsOff: true }).title).toBe(
       '1 capture queued',
     );
+    // Amber with dark text, not white: the one badge whose text is not white.
+    expect(badgeView({ status: queued, count: 0, lookupsOff: false })).toMatchObject({ background: '#e6a100', color: '#2b1b00' });
   });
 
   it('the captured count shows when nothing is queued and there is no error: green', () => {

@@ -202,6 +202,7 @@ describe('badge precedence across tabs', () => {
     await w.badge.statusChanged();
     const queued = { text: '2', ...BADGE_QUEUED, title: '2 captures queued' };
     expect(w.shown(7)).toEqual(queued);
+    expect(w.shown(7)).toMatchObject({ background: '#e6a100', color: '#2b1b00' });
     expect(w.shown(8)).toEqual(queued);
     expect(w.shown()).toEqual(queued);
 
