@@ -285,70 +285,70 @@ export function CaptureCard({
             </>
           ) : (
             <>
-          {before && (
-            <p id={beforeId} data-captured-before="" className="flex gap-1.5 rounded-md bg-success-bg px-2 py-1.5 text-label text-foreground">
-              <Check aria-hidden className="mt-px size-3.5 shrink-0 text-success" strokeWidth={2.6} />
-              <span>{`Captured before, ${before}.`}</span>
-            </p>
-          )}
-          <div className="flex flex-col gap-1.5">
-              <p className="text-label">
-                <span id={stanceLabel} className="font-semibold">
-                  Stance
-                </span>{' '}
-                <span className="text-muted-foreground">· keys 1 to 5</span>
-              </p>
-              <StancePicker size="full" value={stance} onChange={setStance} labelledBy={stanceLabel} />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor={noteId} className="text-label font-semibold">
-                Note <span className="font-normal text-muted-foreground">{owner ? '(optional, private)' : '(optional)'}</span>
-              </label>
-              <Textarea
-                id={noteId}
-                value={note}
-                {...(owner ? {} : { 'aria-describedby': noticeId })}
-                onChange={(e) => setNote(e.target.value)}
-                className="min-h-11 bg-card"
-              />
-              {/* The owner's label says the note is private; anyone else reads who can read it. */}
-              {!owner && (
-                <p id={noticeId} className="text-xs text-muted-foreground">
-                  {noteNotice(false)}
+              {before && (
+                <p id={beforeId} data-captured-before="" className="flex gap-1.5 rounded-md bg-success-bg px-2 py-1.5 text-label text-foreground">
+                  <Check aria-hidden className="mt-px size-3.5 shrink-0 text-success" strokeWidth={2.6} />
+                  <span>{`Captured before, ${before}.`}</span>
                 </p>
               )}
-            </div>
-            {chips}
-            {related}
-            {error && (
-              <Alert variant="destructive">
-                <AlertDescription>{error}</AlertDescription>
-              </Alert>
-            )}
-          <div className="flex items-center gap-2">
-            {/* Capture is described by the URL line, kept for assistive tech, as its own text, while the keys line shows. */}
-            <p id={moving ? undefined : urlId} className="min-w-0 flex-1 text-caption text-muted-foreground">
-              {moving ? KEYS_LINE : URL_LINE}
-            </p>
-            {moving && (
-              <p id={urlId} className="sr-only">
-                {URL_LINE}
-              </p>
-            )}
-            <Button variant="ghost" size="sm" className="text-small text-muted-foreground" onClick={onCancel}>
-              Cancel
-            </Button>
-            {/* aria-disabled, not disabled, while staging: the focused button keeps focus. */}
-            <Button
-              size="sm"
-              className="text-small font-semibold"
-              aria-describedby={urlId}
-              aria-disabled={busy || undefined}
-              onClick={() => void capture()}
-            >
-              Capture
-            </Button>
-          </div>
+              <div className="flex flex-col gap-1.5">
+                <p className="text-label">
+                  <span id={stanceLabel} className="font-semibold">
+                    Stance
+                  </span>{' '}
+                  <span className="text-muted-foreground">· keys 1 to 5</span>
+                </p>
+                <StancePicker size="full" value={stance} onChange={setStance} labelledBy={stanceLabel} />
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <label htmlFor={noteId} className="text-label font-semibold">
+                  Note <span className="font-normal text-muted-foreground">{owner ? '(optional, private)' : '(optional)'}</span>
+                </label>
+                <Textarea
+                  id={noteId}
+                  value={note}
+                  {...(owner ? {} : { 'aria-describedby': noticeId })}
+                  onChange={(e) => setNote(e.target.value)}
+                  className="min-h-11 bg-card"
+                />
+                {/* The owner's label says the note is private; anyone else reads who can read it. */}
+                {!owner && (
+                  <p id={noticeId} className="text-xs text-muted-foreground">
+                    {noteNotice(false)}
+                  </p>
+                )}
+              </div>
+              {chips}
+              {related}
+              {error && (
+                <Alert variant="destructive">
+                  <AlertDescription>{error}</AlertDescription>
+                </Alert>
+              )}
+              <div className="flex items-center gap-2">
+                {/* Capture is described by the URL line, kept for assistive tech, as its own text, while the keys line shows. */}
+                <p id={moving ? undefined : urlId} className="min-w-0 flex-1 text-caption text-muted-foreground">
+                  {moving ? KEYS_LINE : URL_LINE}
+                </p>
+                {moving && (
+                  <p id={urlId} className="sr-only">
+                    {URL_LINE}
+                  </p>
+                )}
+                <Button variant="ghost" size="sm" className="text-small text-muted-foreground" onClick={onCancel}>
+                  Cancel
+                </Button>
+                {/* aria-disabled, not disabled, while staging: the focused button keeps focus. */}
+                <Button
+                  size="sm"
+                  className="text-small font-semibold"
+                  aria-describedby={urlId}
+                  aria-disabled={busy || undefined}
+                  onClick={() => void capture()}
+                >
+                  Capture
+                </Button>
+              </div>
             </>
           )}
         </Card>
