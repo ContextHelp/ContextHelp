@@ -12,6 +12,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 	uri "hop.top/cite/scheme"
@@ -101,6 +102,9 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 		return nil, &VersionMismatchError{ID: id, Want: p.IfVersion, Current: obj.Version}
 	}
 	if metadata {
+		if err := s.keepOwnerNote(ctx, obj); err != nil {
+			return nil, err
+		}
 		if err := s.patchMetadata(ctx, obj, p, labels, ms); err != nil {
 			return nil, s.versionMismatch(ctx, id, p.IfVersion, err)
 		}
@@ -126,6 +130,23 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 		}
 	}
 	return s.GetObject(ctx, id)
+}
+
+// keepOwnerNote sets on obj, as a restricted caller's store released
+// it, the note the stored row holds. A restricted caller's copy is
+// rendered and never carries the owner's note, so writing it back as
+// read would erase the note; the owner's copy is the row itself and is
+// left alone.
+func (s *Service) keepOwnerNote(ctx context.Context, obj *storage.KnowledgeObject) error {
+	if v, ok := sharing.FromContext(ctx); !ok || v.IsUnrestricted() {
+		return nil
+	}
+	row, err := s.store.Objects().Get(ctx, obj.ID)
+	if err != nil {
+		return fmt.Errorf("patch object: %w", err)
+	}
+	obj.InboxNote = row.InboxNote
+	return nil
 }
 
 // versionMismatch turns err, a conditional write refused with
