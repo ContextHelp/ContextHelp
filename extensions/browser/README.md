@@ -613,6 +613,19 @@ later full-tab page) and in-page UI. They never import from
   `StanceBadge` takes an optional `note` shown beside it; `StanceBadge`,
   `StanceBar` and the stance filter keep the extension's own stance helpers
   (`src/ui/stance.ts`).
+- `IconButton` (`src/ui/composites/IconButton.tsx`) is every icon-only
+  action: a 28px face (radius 8, 1px line, 15px icon) in a 32px hit area, so
+  faces stay 4px apart with no gap between buttons. Its `label` is required
+  (an empty one throws; `aria-label` is not accepted) and is both its name
+  and its tooltip, shown on hover and on keyboard focus (`Tooltip`, which
+  stays hoverable; Esc hides it). `destructive` draws the line and the icon
+  in red. `disabled` sets `aria-disabled`, not the native attribute, so the
+  button keeps its tab stop and its tooltip while clicks do nothing. The
+  focus ring sits on the hit area, 2px clear of the face. The tooltip's
+  trigger is a wrapper around the button, so the button is not also
+  described by the tooltip (the browser would read the name twice);
+  `className` places that wrapper. Primary actions and destructive confirms
+  stay text `Button`s.
 - The control's stylesheet: the picker adopts it into the document or the
   shadow root it renders in, once per root (a `<style>` where sheets cannot
   be constructed). Its rules sit in `@layer exo-rating`; `styles.css` and
