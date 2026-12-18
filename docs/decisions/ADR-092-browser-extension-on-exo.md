@@ -632,6 +632,26 @@ cookie.**
     > hold or a stale `If-Match` refuses all of it. `If-Match` is the owner's too: the
     > version is owner-private, so a restricted caller's is refused (403
     > `OWNER_ONLY_FIELD`, `details.field` `version`) without naming any version.
+
+    > *Amended 2026-12-18 (owner decision).* A page has one set note: the owner's note on all
+    > its highlights, apart from each highlight's own note (named sets across pages may come
+    > later). It is kept per page, by the page's canonical URL, and is written by
+    > `PATCH /captures/note` (CLI `ctxt edit --page <url> --note`, `--clear-note`) under
+    > `write:objects`; `GET /captures` (CLI `ctxt capture highlights`) carries it to the owner
+    > as `set_note`. It follows the note: a restricted caller is refused (403
+    > `OWNER_ONLY_FIELD`, `details.field` `note`) and never reads it. A page with any
+    > encrypted capture gets an encrypted set note: on such a page it is sealed and stored
+    > under a keyed hash of the URL; without the key the write fails and nothing is stored.
+    > A plain set note is sealed before an encrypted capture (a locally captured encrypted
+    > selection included, not only a highlight arriving over federation) is stored on its
+    > page, on every path that stores one; without the key that capture fails closed and
+    > stores nothing. Once sealed, a set note stays sealed
+    > and readable to the owner after the page's highlights go: no write stores it plain
+    > again. Writes are versioned (`If-Match`, `--if-version`). An erasure of a page's
+    > content erases its set note, plain and sealed, and an erase that cannot reach a sealed
+    > one for want of the key is not reported done: an erasure obligation stays pending, with
+    > no receipt, until the key is back and the note is erased; an ordinary delete of the page's
+    > highlights leaves it. It is per instance: never federated or synced.
 18. **Suggestions and related are server-side.** Tag and mention suggestions and related
     objects for a draft are computed by dpkms so the extension, CLI and other clients get the
     same answers. The extension renders them and never blocks a capture on them. Draft content
