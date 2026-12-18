@@ -37,3 +37,37 @@ func TestFederationAccept_EncryptedObjectMatchedByIDOnly(t *testing.T) {
 	require.NoError(t, err, "a second push of the encrypted object")
 	require.Zero(t, n)
 }
+
+// An encrypted object pushed again under an id this store already holds
+// encrypted with a content hash (a plain hash, pushed before hashes of
+// sealed content were keyed) drops that hash; the push creates nothing.
+// A plaintext row under the id is left alone.
+func TestFederationAccept_EncryptedRePushDropsTheStoredHash(t *testing.T) {
+	svc := newTestService(t)
+	ctx := ownerCtx()
+	now := time.Now().UTC()
+	held := &storage.KnowledgeObject{
+		ID: "sealed-1", Type: "text", RawContent: "ctxt:enc:v1:c2VhbGVk", Source: "peer://x", ContentHash: "plain-hash",
+		Encrypted: true, CreatedAt: now, UpdatedAt: now,
+	}
+	require.NoError(t, svc.store.Objects().Create(ctx, held))
+	open := &storage.KnowledgeObject{
+		ID: "open-1", Type: "text", RawContent: "open", Source: "peer://x", ContentHash: "open-hash", CreatedAt: now, UpdatedAt: now,
+	}
+	require.NoError(t, svc.store.Objects().Create(ctx, open))
+
+	again := *held
+	again.ContentHash = ""
+	openAsSealed := *open
+	openAsSealed.Encrypted = true
+	n, err := svc.FederationAccept(ctx, []storage.KnowledgeObject{again, openAsSealed}, nil, nil)
+	require.NoError(t, err)
+	require.Zero(t, n)
+	got, err := svc.store.Objects().Get(ctx, "sealed-1")
+	require.NoError(t, err)
+	require.Empty(t, got.ContentHash, "the stored plain hash of the encrypted object was kept")
+	require.True(t, got.Encrypted)
+	kept, err := svc.store.Objects().Get(ctx, "open-1")
+	require.NoError(t, err)
+	require.Equal(t, "open-hash", kept.ContentHash, "a plaintext row was touched")
+}

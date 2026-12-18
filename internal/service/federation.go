@@ -6,6 +6,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
 // FederationAccept stores incoming pushed objects, edges, and entities,
@@ -52,9 +53,13 @@ func (s *Service) FederationAccept(
 		if obj.Encrypted {
 			// An encrypted object's content hash is keyed under the
 			// pushing instance's hash key, meaningless here: it is matched
-			// by id only and stored with no content hash.
+			// by id only and stored with no content hash. One already
+			// here drops the hash it was stored with (dropSealedHash).
 			obj.ContentHash = ""
 			if existing, _ := objs.Get(ctx, obj.ID); existing != nil {
+				if err := s.dropSealedHash(ctx, obj.ID); err != nil {
+					return created, fmt.Errorf("federation accept: %w", err)
+				}
 				continue // already present
 			}
 		}
@@ -93,4 +98,18 @@ func (s *Service) FederationAccept(
 		}
 	}
 	return created, nil
+}
+
+// dropSealedHash blanks the content hash of the stored encrypted object
+// id (storageutil.DropSealedHash): a peer's re-push of an encrypted
+// object this store holds under the plain hash of its plaintext (pushed
+// before such hashes were keyed) is what drops it. The row is read and
+// written unscoped: the write is the blank alone, releases nothing, and
+// a restricted peer's rendered copy is never written back.
+func (s *Service) dropSealedHash(ctx context.Context, id string) error {
+	row, err := s.store.Objects().Get(ctx, id)
+	if err != nil {
+		return fmt.Errorf("load encrypted object %s: %w", id, err)
+	}
+	return storageutil.DropSealedHash(ctx, s.store.Objects(), row)
 }

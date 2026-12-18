@@ -298,13 +298,22 @@ func upsertEntities(ctx context.Context, entityStore storage.EntityStore, entiti
 // it (by content hash, or by id when it has none) or a concurrent peer
 // inserted it first; written reports whether this push created it.
 func (p *LocalPusher) pushObject(ctx context.Context, objs storage.ObjectStore, targetBlobs storage.BlobStore, obj *storage.KnowledgeObject) (written bool, err error) {
-	if obj.Encrypted && obj.ContentHash != "" {
+	if obj.Encrypted {
 		// An encrypted object's content hash is keyed under its own
 		// instance's hash key, meaningless here: it is matched by id
-		// only (below) and stored with no content hash.
+		// only and stored with no content hash. A row the target already
+		// holds for it drops the hash it was stored with (a plain hash
+		// of the plaintext, pushed before such hashes were keyed): the
+		// re-push of the blanked source row is what reaches it.
 		o := *obj
 		o.ContentHash = ""
 		obj = &o
+		if existing, _ := objs.Get(ctx, obj.ID); existing != nil {
+			if err := storageutil.DropSealedHash(ctx, objs, existing); err != nil {
+				return false, fmt.Errorf("federation local push: %w", err)
+			}
+			return false, nil
+		}
 	}
 	if obj.ContentHash != "" {
 		if existing, _ := objs.GetByContentHash(ctx, obj.ContentHash, obj.ProfileID); existing != nil {

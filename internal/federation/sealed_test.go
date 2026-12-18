@@ -38,3 +38,69 @@ func TestLocalPusher_EncryptedObjectMatchedByIDOnly(t *testing.T) {
 		t.Errorf("target objects = %d, want 2", n)
 	}
 }
+
+// A peer that holds an encrypted object under the plain hash of its
+// plaintext (pushed before hashes of sealed content were keyed) drops it
+// when the source blanks its own and the blanked row is pushed again:
+// the source's sync re-sends it, the target blanks the hash it holds.
+// A plaintext object with the same id is never touched.
+func TestSync_EncryptedRePushDropsThePeersPlainHash(t *testing.T) {
+	ctx := context.Background()
+	src, _ := newTestDB(t)
+	target, targetPath := newTestDB(t)
+	sealed := makeObject("sealed-1", "plain-hash")
+	sealed.Encrypted = true
+	for _, d := range []storage.StorageDriver{src, target} {
+		o := sealed
+		if err := d.Objects().Create(ctx, &o); err != nil {
+			t.Fatal(err)
+		}
+	}
+	p := NewLocalPusher("sealed-repush", targetPath, nil, src.Blobs())
+	mustSync(t, src, p, 0)
+
+	row, err := src.Objects().Get(ctx, "sealed-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	row.ContentHash = "" // what the source's migration writes
+	if err := src.Objects().Update(ctx, row); err != nil {
+		t.Fatal(err)
+	}
+	if n := mustSync(t, src, p, 0); n != 1 {
+		t.Fatalf("sync after the blank pushed %d objects, want 1", n)
+	}
+	got, err := openPath(t, targetPath).Objects().Get(ctx, "sealed-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ContentHash != "" {
+		t.Errorf("target kept the plain hash %q of the encrypted object", got.ContentHash)
+	}
+	if !got.Encrypted {
+		t.Error("target object lost its encrypted flag")
+	}
+}
+
+// An encrypted object pushed under an id the target holds as plaintext
+// leaves the target's row and its hash alone.
+func TestLocalPusher_EncryptedIDMatchLeavesPlaintextAlone(t *testing.T) {
+	ctx := context.Background()
+	target, targetPath := newTestDB(t)
+	open := makeObject("same-id", "open-hash")
+	if err := target.Objects().Create(ctx, &open); err != nil {
+		t.Fatal(err)
+	}
+	sealed := makeObject("same-id", "")
+	sealed.Encrypted = true
+	if err := NewLocalPusher("sealed-open", targetPath, nil, storageutil.NewTestBlobStore(t)).Push(ctx, []storage.KnowledgeObject{sealed}, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err := target.Objects().Get(ctx, "same-id")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ContentHash != "open-hash" || got.Encrypted {
+		t.Errorf("plaintext row changed: hash %q encrypted %v", got.ContentHash, got.Encrypted)
+	}
+}

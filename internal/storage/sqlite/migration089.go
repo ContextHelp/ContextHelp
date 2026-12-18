@@ -22,7 +22,10 @@ var migration089Statements = []string{
 	// The blank moves each such object in the change order (the
 	// objects_change_seq_update trigger), so it is pushed to peers again.
 	// On purpose: a peer holds the same unkeyed hash and drops it only
-	// when the blanked row reaches it.
+	// when the blanked row reaches it: its push receiver (local or HTTP)
+	// blanks the hash of an encrypted object it already holds
+	// (storageutil.DropSealedHash). A pull subscriber overwrites the row
+	// it pulled with the blanked one.
 	`UPDATE objects SET content_hash = '' WHERE encrypted = 1 AND content_hash != ''`,
 }
 
