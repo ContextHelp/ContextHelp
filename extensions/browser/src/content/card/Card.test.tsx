@@ -1369,6 +1369,7 @@ describe('design values', () => {
     await release();
     const d = dialog(w.root());
     expect(c(d.querySelector('[data-slot="card"]'))).toContain('shadow-elevation-card');
+    expect(c(d.querySelector('[data-slot="card"]'))).not.toContain('shadow-sm');
     expect(c(d.querySelector('[data-card-title]'))).toContain('leading-4');
     expect(c(d.querySelector('[data-captured-before]'))).toContain('leading-[17px]');
     expect(c(within(d).getByRole('button', { name: 'Capture' }))).toContain('px-3.5');

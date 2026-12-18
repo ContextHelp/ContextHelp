@@ -1,4 +1,4 @@
-import { cn, TYPE_SCALE } from './cn';
+import { cn, ELEVATIONS, TYPE_SCALE } from './cn';
 
 declare const require: (id: string) => unknown;
 declare const __dirname: string;
@@ -25,5 +25,21 @@ describe('cn', () => {
     const theme = readFileSync(join(__dirname, '..', 'theme.css'), 'utf8');
     const sizes = [...theme.matchAll(/^\s*--text-([\w-]+?):/gm)].map((m) => m[1]).filter((n) => !n.includes('--'));
     expect([...TYPE_SCALE].sort()).toEqual(sizes.sort());
+  });
+
+  it('an elevation replaces a stock shadow, either way round', () => {
+    expect(cn('shadow-sm shadow-elevation-card')).toBe('shadow-elevation-card');
+    expect(cn('shadow-lg shadow-elevation-pop')).toBe('shadow-elevation-pop');
+    expect(cn('shadow-elevation-bar shadow-none')).toBe('shadow-none');
+  });
+
+  it('an elevation keeps a shadow colour beside it', () => {
+    expect(cn('shadow-elevation-card shadow-foreground')).toBe('shadow-elevation-card shadow-foreground');
+  });
+
+  it('knows every elevation the theme defines', () => {
+    const theme = readFileSync(join(__dirname, '..', 'theme.css'), 'utf8');
+    const shadows = [...theme.matchAll(/^\s*--shadow-([\w-]+?):/gm)].map((m) => m[1]);
+    expect([...ELEVATIONS].sort()).toEqual(shadows.sort());
   });
 });
