@@ -87,6 +87,24 @@ ctxt registry reject <id>...
 ctxt registry delete <name> --confirm-token=<sha>
 ```
 
+### Focus profiles (`dpkms`)
+
+The instance's focus profiles live in its config file. These commands edit that file only (run as the user who owns it); no request reaches an instance. A running instance reloads the file; with none running, the change applies at next start.
+
+```bash
+dpkms profile list [--format json]
+dpkms profile create <name> [--description <text>] [--tag <tag>]... [--default]
+dpkms profile edit <name> [--description <text>] [--tag <tag>]... [--untag <tag>]... [--tags <a,b>] [--default[=false]]
+dpkms profile rm <name> --confirm-token=<sha>
+dpkms profile schema add-type|add-topic|add-rule|remove-type|remove-topic <name> ...
+```
+
+- **Name**: a name or `namespace:name`; each part lowercase letters, digits, hyphens and underscores, starting with a letter or digit, at most 64 characters, exactly one `:` between namespace and name. Anything else exits 2, naming the part that broke. The name is fixed once created: to rename, create the new profile and `rm` the old one.
+- **create**: `--description` defaults to a placeholder; `--tag` is repeatable (blank tags exit 2, repeats are dropped). A name the instance already defines exits 4.
+- **edit**: changes only the fields its flags name. `--description ""` removes the description. `--tag` adds (one already there is kept), `--untag` removes (one not there exits 3), `--tags` replaces the whole set (`--tags ""` removes every tag) and is refused beside `--tag` or `--untag`. No flag exits 2; a profile the instance does not define exits 3.
+- **Default**: `--default` makes the profile the instance default: `profile.default` names it and no other profile in the file stays marked `default: true`. `edit --default=false` on the default, or `rm` of the default, leaves the instance with no default. With exactly one profile left, that profile is the default. A running instance started with `--profile` keeps that default until it restarts.
+- **list**: each profile with its description and tags, the default marked `*`, and `No default` when the instance has none. `--format json` gives `{"default": "<name or empty>", "profiles": [{"name", "description", "tags", "default"}]}`.
+
 ### Pipeline and infrastructure (`dpkms`)
 
 ```bash
