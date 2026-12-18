@@ -1089,6 +1089,13 @@ describe('Select', () => {
     );
   }
 
+  it('the trigger is 40px: 10px above and below a 14/18 line, inside its 1px edge', () => {
+    render(<Pick />);
+    const c = (screen.getByRole('combobox', { name: 'Pipeline' }).getAttribute('class') ?? '').split(/\s+/);
+    expect(c).toEqual(expect.arrayContaining(['py-2.5', 'text-body/[18px]', 'border']));
+    expect(c).not.toContain('text-body');
+  });
+
   it('design values: open edge in the ring colour, a heavier chevron that turns; the list a white sheet with its own shadow; items 13/16', async () => {
     render(<Pick />);
     const trigger = screen.getByRole('combobox', { name: 'Pipeline' });
