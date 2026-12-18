@@ -288,7 +288,7 @@ server's profiles, free text when they cannot be loaded), a default pipeline,
 the domain lists, lookups, redaction, the two stance default settings
 (`neutral` for highlights, none for other captures; clearing a pick saves
 none), the stance style (how every stance picker draws the five stances:
-Swatch, Emoji, Icon and label or Face; Swatch by default) and where ctxt
+Swatch, Emoji, Icon and label or Face; Face by default) and where ctxt
 opens (side panel; see Where ctxt opens). The options page stores them; the capture form applies them to the
 next capture (the in-page card will too). The token is not among them.
 
@@ -298,7 +298,7 @@ pages and its content scripts no access to it (`src/worker/settings-store.ts`,
 defaults and rules in `src/models/settings.ts`). The stance style is kept
 there too, by the shared rating control's preference, given that database
 instead of its `storage.sync` default; it is never seeded, and while none
-is saved, or the saved one is no longer offered, pickers draw swatches. This relies on the browser
+is saved, or the saved one is no longer offered, pickers draw faces. This relies on the browser
 keeping web content out of the extension's database; on Firefox, the
 browser-side checks this relies on, for this database and for the token's
 database, have not been independently verified (ADR-092 rule 10).
@@ -553,11 +553,32 @@ later full-tab page) and in-page UI. They never import from
 `src/entrypoints/`; `pnpm lint` checks it and the test suite runs the check
 (`src/lint.test.ts`, which also lints `src/routes`).
 
-- Tokens: `src/ui/tokens.css` holds every color, radius and font under shadcn
-  names (`--background`, `--primary`, `--border`, `--ring`, `--radius`, ...)
-  plus `--stance-*` and `--ingest`. `src/ui/styles.css` maps them onto the
-  Tailwind theme (`bg-primary`, `bg-stance-agree`, `rounded-md`). Change a
+- Tokens: `src/ui/tokens.css` holds every color and the radius under shadcn
+  names (`--background`, `--primary`, `--border`, `--ring`, `--radius`, ...),
+  the states beside them (`--primary-hover`/`-pressed`, `--accent-pressed`,
+  `--raised`, `--disabled`/`-foreground`, `--border-strong`/`-stronger`, the
+  status fills `--success-bg`, `--warning-bg`, `--info-bg`,
+  `--destructive-bg`/`-border`) plus `--stance-*` and `--ingest`, light and
+  dark (`prefers-color-scheme`). `src/ui/theme.css` maps them onto the
+  Tailwind theme (`bg-primary`, `bg-stance-agree`, `rounded-md`) and holds
+  the faces and the type scale (`text-caption` 11, `text-label` 12,
+  `text-small` 13, `text-body` 14, `text-title` 16, `text-h1` 20). Change a
   value there to restyle everything; components name no colors.
+  `src/ui/tokens.test.ts` pins every value and fails on a token nothing uses;
+  `src/ui/tokens.contrast.test.ts` holds every pair to its floor, both schemes.
+- Type: Inter (`font-sans`) and JetBrains Mono (`font-mono`) ship with the
+  extension (`@fontsource-variable/*`, imported by `styles.css`; no font is
+  fetched from the network). Captured content (page titles, quotes) is set in
+  `font-serif` (Georgia); controls stay sans. Shadow roots cannot declare a
+  face, so in-page UI falls back to the system faces.
+- States: one keyboard focus ring everywhere, the `focus-ring` utility
+  (2px solid `--ring`, 2px gap) on `:focus-visible`. Buttons: primary in the
+  accent with hover and pressed fills; outline/secondary on `--secondary` with
+  a line; red only for destroy, drawn as an outline; disabled in the
+  disabled pair, never faded. `src/ui/primitives/states.test.tsx` pins them,
+  and fails on a shared piece that keeps a ring-shadow focus or fades a
+  disabled state. `Switch` (`src/ui/primitives/switch.tsx`) is a Radix
+  switch: strong-line track off, ink track on.
 - Primitives: shadcn components in `src/ui/primitives`, generated with the
   shadcn CLI and kept close to upstream. Floating layers portal into the
   container from `PortalContainerProvider` (document body when unset).
@@ -574,7 +595,7 @@ later full-tab page) and in-page UI. They never import from
   and "optional · none set" until picked), `toolbar` (capture mode: large,
   tight). The size sets the scale only; what each stance draws is the
   stance style from options (swatch, emoji, icon and label, or face), the
-  same at every size, read from `StanceStyleProvider` (swatch when none is
+  same at every size, read from `StanceStyleProvider` (face when none is
   provided, or for a style not offered). Extension pages provide the saved
   style (`LiveStanceStyle`, `src/data/stance-style.tsx`: read on open and
   again after every settings write, so a style saved in options redraws
@@ -593,7 +614,8 @@ later full-tab page) and in-page UI. They never import from
   "cascade layers"). Its colours come from `tokens.css`: `--exo-rating-1`..`5`
   are the stance tokens, `--exo-rating-none` and `--exo-rating-on-color` the
   unset gray and the icon on a swatch, the picked item's ring and bar are
-  `--foreground`, and `--exo-rating-dim: 1` turns off the control's fade of
+  `--foreground` (in the face style its own stance colour, 2px clear of it,
+  over a `--stance-tint` wash), and `--exo-rating-dim: 1` turns off the control's fade of
   the stances beside a pick.
 - `src/ui/stance.contrast.test.tsx` holds every stance mark to 3:1 against
   what it sits on at rest, light and dark, as the control draws it (its own
@@ -603,12 +625,16 @@ later full-tab page) and in-page UI. They never import from
   its label (the items paint no tint, so the icon sits on the surface). It
   measures the swatch and the icon and label styles at every size, unset, picked, and the unpicked stances beside a pick, and the
   picked item's bar in `--foreground` (`aria-checked` for assistive tech);
+  `src/ui/tokens.contrast.test.ts` holds each face, and the picked face's
+  tint, to 3:1 on the page and the card;
   test titles and output carry the ratios. Hover grounds are transient and
   are not measured.
-- Destructive text draws `--destructive-text`; `--destructive` stays for
-  fills and marks. The `Alert`, the hints field's warning and a destructive
-  menu item are held to 4.5:1, light and dark, on what they sit on
-  (`--card`, `--popover`, and a focused menu item's destructive tint), by
+- Destructive text draws `--destructive`, the same red as its fills and
+  marks (a fill carries `--destructive-foreground`). The `Alert` (default,
+  destructive, success, warning, info), the hints field's warning and a
+  destructive menu item are held to 4.5:1, light and dark, on what they sit
+  on (`--card`, `--popover`, the status fills, and a focused menu item's
+  `--destructive-bg`), by
   `src/ui/alert.contrast.test.tsx`, `src/ui/dropdown-menu.contrast.test.tsx`
   and the hints field's contrast test; titles carry the ratios.
 - Pages: the options page and the side panel load `src/ui/styles.css` only
@@ -1032,7 +1058,8 @@ and `wxt/utils/*` imports against `EXO_SUBSTRATE_RUNTIME_DEPS` in
 Tailwind is a dev dependency, but `src/ui/styles.css` inlines its CSS into
 every page that loads it, so the script also lists the packages in
 `INLINED_STYLESHEETS` when `package.json` declares them in
-`devDependencies`. A new CSS package imported by a page stylesheet goes there;
+`devDependencies` (Tailwind, and the two bundled faces, Inter and JetBrains
+Mono, both SIL Open Font Licence 1.1). A new CSS package imported by a page stylesheet goes there;
 `src/third-party-notices.test.ts` fails for any `@import` or `@plugin` package
 in `src/ui/styles.css` missing from that list. The stylesheet's class scan
 skips `*.test.*` files (`@source not`), so test strings never reach shipped CSS.
