@@ -314,6 +314,15 @@ describe('nav tabs (line)', () => {
     expect(classesOf(on)).toEqual(expect.arrayContaining(['group-data-[variant=line]/tabs-list:h-10', 'group-data-[variant=line]/tabs-list:after:bottom-0']));
     expect(await restingOn(on, container, 'height')).toBe('calc(var(--spacing) * 10)');
   });
+
+  it('each label sits 10px under the bar top, as the design: no edge of its own, 10px above, from the top', async () => {
+    const { container } = nav();
+    for (const tab of screen.getAllByRole('tab')) {
+      expect(await restingOn(tab, container, 'border-width')).toBe('0px');
+      expect(await restingOn(tab, container, 'align-items')).toBe('flex-start');
+      expect(await restingOn(tab, container, 'padding-top')).toBe('calc(var(--spacing) * 2.5)');
+    }
+  });
 });
 
 describe('switch', () => {
