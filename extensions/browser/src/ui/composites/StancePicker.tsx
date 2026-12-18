@@ -5,8 +5,8 @@ import { ratingCss, ratingSheet } from '@exo/rating/styles';
 import { cn } from '../lib/cn';
 import { STANCE_LABEL, STANCE_STYLE_DEFAULT, STANCES, isStanceStyle, type Stance, type StanceStyle } from '../stance';
 
-/** Shown beside a compact picker while no stance is picked. */
-export const STANCE_UNSET_HINT = 'optional · none set';
+/** Shown beside a compact picker: the keys that pick a stance. */
+export const STANCE_KEYS_HINT = 'keys 1 to 5';
 
 export type StancePickerSize = 'full' | 'compact' | 'toolbar';
 
@@ -23,12 +23,12 @@ export function StanceStyleProvider({ value, children }: { value: StanceStyle; c
 
 /**
  * Control options per size: the scale only (the style draws the stances).
- * Items 6px apart at every size: the focus ring reaches 4px past an item
- * and stays clear of the next one.
+ * Items at least 6px apart at every size (8px in the panel): the focus
+ * ring reaches 4px past an item and stays clear of the next one.
  */
 const SIZE_OPTIONS: Record<StancePickerSize, Pick<RatingOptions, 'variant' | 'size' | 'spacing'>> = {
   full: { variant: 'outline', size: 'default', spacing: 1.5 },
-  compact: { variant: 'outline', size: 'default', spacing: 1.5 },
+  compact: { variant: 'outline', size: 'default', spacing: 2 },
   toolbar: { variant: 'default', size: 'lg', spacing: 1.5 },
 };
 
@@ -92,8 +92,8 @@ export interface StancePickerProps {
   /**
    * The scale; what each stance draws is the stance style's. `full`
    * (in-page card, options) and `compact` (side panel) at the control's
-   * default size, `compact` with dashed outlines and an "optional" hint
-   * until a stance is picked; `toolbar` (capture-mode toolbar): large. Every size names each stance for assistive tech.
+   * default size, `compact` at 36px with the keys hint beside it;
+   * `toolbar` (capture-mode toolbar): large. Every size names each stance for assistive tech.
    */
   size?: StancePickerSize;
   /** Accessible name, when no visible label names the picker. */
@@ -126,8 +126,7 @@ export function StancePicker({
     const item = ITEM_CLASS[style];
     return item ? { root: ROOT_CLASS[size], item } : { root: ROOT_CLASS[size] };
   }, [size, style]);
-  const unset = value === null;
-  const showHint = size === 'compact' && unset;
+  const showHint = size === 'compact';
 
   useEffect(() => {
     const root = ref.current?.root;
@@ -149,11 +148,7 @@ export function StancePicker({
       disabled={disabled}
       classes={classes}
       data-size={size}
-      data-unset={size === 'compact' && unset ? 'true' : undefined}
-      className={cn(
-        'max-w-full data-[unset=true]:[&_[data-slot=rating-item]]:border-dashed',
-        size !== 'compact' && className,
-      )}
+      className={cn('max-w-full', size === 'compact' ? '[--exo-rating-size:36px]' : className)}
     />
   );
 
@@ -162,8 +157,8 @@ export function StancePicker({
     <div className={cn('flex flex-wrap items-center gap-2', className)}>
       {group}
       {showHint && (
-        <span id={hintId} className="text-xs text-muted-foreground">
-          {STANCE_UNSET_HINT}
+        <span id={hintId} className="pl-1 text-caption text-muted-foreground">
+          {STANCE_KEYS_HINT}
         </span>
       )}
     </div>

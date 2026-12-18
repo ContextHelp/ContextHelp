@@ -43,6 +43,10 @@ const SOURCE_FILES = sources(SRC, /\.(tsx?|css)$/)
 const SCHEME_INDEPENDENT = ['--primary', '--primary-foreground', '--primary-hover', '--primary-pressed', '--radius', '--ingest'];
 
 describe('tokens', () => {
+  it('the stance tiles take the theme radius', () => {
+    expect(schemeVars(TOKENS, 'light').get('--exo-rating-radius')).toBe('var(--radius)');
+  });
+
   it('dark overrides only tokens the light theme declares', () => {
     const light = new Set(schemeVars(TOKENS, 'light').keys());
     const dark = [...darkVars(TOKENS).keys()];

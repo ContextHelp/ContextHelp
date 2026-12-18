@@ -351,7 +351,7 @@ describe('capture form: stance', () => {
   it('unset on page and element unless picked: nothing sent', async () => {
     const w = setup();
     await ready();
-    expect(screen.getByText('optional · none set')).toBeTruthy();
+    expect(screen.getByText('keys 1 to 5')).toBeTruthy();
     fireEvent.click(submitButton('Capture page'));
     await waitFor(() => expect(w.requests).toHaveLength(1));
     expect(w.requests[0].meta).not.toHaveProperty('stance');

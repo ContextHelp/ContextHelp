@@ -233,11 +233,9 @@ describe('StancePicker', () => {
     expect(screen.getByRole('radiogroup', { name: 'Default stance for highlights' })).toBeTruthy();
   });
 
-  it('compact: dashed outlines and says it is optional until a stance is picked', async () => {
+  it('compact: solid edges and the keys hint whether or not a stance is picked', async () => {
     const { container } = render(<Harness size="compact" />);
     const group = screen.getByRole('radiogroup', { name: 'Stance' });
-    // The radiogroup is the control's own element; the picker marks its host.
-    const host = group.closest('[data-slot=rating-host]')!;
     const css = rules(await buildCss(classesIn(container)));
     const dashed = () =>
       within(group)
@@ -245,13 +243,28 @@ describe('StancePicker', () => {
         .filter((r) =>
           css.some((rule) => rule.decls.some(([k, v]) => k === 'border-style' && v === 'dashed') && r.matches(rule.selector)),
         ).length;
-    expect(host.getAttribute('data-unset')).toBe('true');
-    expect(dashed()).toBe(5);
-    expect(screen.getByText('optional · none set')).toBeTruthy();
-    fireEvent.click(screen.getByRole('radio', { name: '3 of 5, Neutral' }));
-    expect(host.getAttribute('data-unset')).toBeNull();
     expect(dashed()).toBe(0);
-    expect(screen.queryByText('optional · none set')).toBeNull();
+    expect(screen.getByText('keys 1 to 5')).toBeTruthy();
+    fireEvent.click(screen.getByRole('radio', { name: '3 of 5, Neutral' }));
+    expect(dashed()).toBe(0);
+    expect(screen.getByText('keys 1 to 5')).toBeTruthy();
+  });
+
+  it('compact: 36px tiles 8px apart', async () => {
+    const { container } = render(<Harness size="compact" />);
+    const group = screen.getByRole('radiogroup', { name: 'Stance' });
+    expect(group.style.getPropertyValue('--exo-rating-gap')).toBe('0.5rem');
+    const host = group.closest('[data-slot=rating-host]')!;
+    const css = rules(await buildCss(classesIn(container)));
+    const safe = (selector: string) => {
+      try {
+        return host.matches(selector);
+      } catch {
+        return false;
+      }
+    };
+    const size = css.find((rule) => rule.decls.some(([k]) => k === '--exo-rating-size') && safe(rule.selector));
+    expect(size?.decls.find(([k]) => k === '--exo-rating-size')?.[1]).toBe('36px');
   });
 
   it('faces: the picked one alone is ringed in its stance colour on its own edge; none fades', async () => {
@@ -303,9 +316,9 @@ describe('StancePicker', () => {
     for (const r of within(group).getAllByRole('radio')) expect((r.getAttribute('class') ?? '').split(/\s+/)).toContain('focus-visible:z-10');
   });
 
-  it('full: no optional hint even while unset', () => {
+  it('full: no keys hint', () => {
     render(<Harness />);
-    expect(screen.queryByText('optional · none set')).toBeNull();
+    expect(screen.queryByText('keys 1 to 5')).toBeNull();
   });
 
   it('toolbar: swatch and icon, no label text, each still labelled, keys still pick', () => {

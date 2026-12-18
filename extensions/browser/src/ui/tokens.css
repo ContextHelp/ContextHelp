@@ -99,6 +99,8 @@
   --exo-rating-selected: var(--foreground);
   /* No fade on the unpicked stances beside a pick: every one keeps 3:1. */
   --exo-rating-dim: 1;
+  /* Tiles at the theme radius. */
+  --exo-rating-radius: var(--radius);
 
   /* Ingest preview outline, drawn over web pages: amber, apart from every
      stance hue, at 3:1 on a white and on a black page in either scheme. */
