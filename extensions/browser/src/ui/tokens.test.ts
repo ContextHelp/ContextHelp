@@ -51,6 +51,11 @@ describe('tokens', () => {
     expect(schemeVars(TOKENS, 'light').get('--exo-rating-hover')).toBe('var(--accent)');
   });
 
+  it("an empty place's dashed frame: the design's #b5b3a8 light, #5a6574 dark", () => {
+    expect(schemeVars(TOKENS, 'light').get('--border-dashed')).toBe('#b5b3a8');
+    expect(darkVars(TOKENS).get('--border-dashed')).toBe('#5a6574');
+  });
+
   it('dark overrides only tokens the light theme declares', () => {
     const light = new Set(schemeVars(TOKENS, 'light').keys());
     const dark = [...darkVars(TOKENS).keys()];

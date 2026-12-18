@@ -37,7 +37,7 @@ export function EmptyState({ icon: Icon, title, headingLevel = 2, children, acti
       data-slot="empty-state"
       className={cn(
         'flex w-full min-w-0 flex-col items-center text-center',
-        framed ? 'gap-3 rounded-xl border-[1.5px] border-dashed border-border-stronger px-5 py-8' : 'gap-1.5 px-4 py-5',
+        framed ? 'gap-3 rounded-xl border-[1.5px] border-dashed border-border-dashed px-5 py-8' : 'gap-1.5 px-4 py-5',
         className,
       )}
     >

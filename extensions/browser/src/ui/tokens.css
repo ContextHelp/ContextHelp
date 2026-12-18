@@ -70,6 +70,9 @@
   --border-strong: #c9c6b9;
   /* The suggested chip's dashed edge. */
   --border-stronger: #a8a69b;
+  /* An empty place's dashed frame (pick prompt, empty lists): lighter than
+     the chip's edge, a frame and not a control's boundary. */
+  --border-dashed: #b5b3a8;
   /* Disabled controls: their own pair, never an opacity; the fill is apart
      from hover, pressed and raised. */
   --disabled: #e6e4db;
@@ -157,6 +160,7 @@
     --input: #6b7684;
     --border-strong: #3b4552;
     --border-stronger: #5a6574;
+    --border-dashed: #5a6574;
     --disabled: #232932;
     --disabled-foreground: #6b7684;
     --stance-agree: #5bd38a;

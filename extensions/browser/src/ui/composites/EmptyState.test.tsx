@@ -20,4 +20,17 @@ describe('EmptyState', () => {
     expect(container.querySelectorAll('[aria-hidden]')).toHaveLength(0);
     expect(screen.getByRole('region', { name: 'Empty' }).children).toHaveLength(2);
   });
+
+  it('framed: a 1.5px dashed frame in the dashed-frame colour; unframed: none', () => {
+    const { unmount } = render(<EmptyState title="Framed">Body</EmptyState>);
+    const framed = screen.getByRole('region', { name: 'Framed' }).className.split(/\s+/);
+    expect(framed).toEqual(expect.arrayContaining(['border-[1.5px]', 'border-dashed', 'border-border-dashed']));
+    unmount();
+    render(
+      <EmptyState title="Plain" framed={false}>
+        Body
+      </EmptyState>,
+    );
+    expect(screen.getByRole('region', { name: 'Plain' }).className).not.toMatch(/border-dashed/);
+  });
 });
