@@ -160,7 +160,7 @@ fails the test. It runs under `-short` too, so CI's unit step (`make ci-test-uni
 
 ### Dedup key v1 (D1)
 
-`dedup_key = hex(sha256(encode(parts)))`, defined once for the server and the extension. The canonical
+`dedup_key = hex(sha256(encode(parts)))`, computed by the server only: no client computes it. The canonical
 fixture is `internal/service/testdata/dedup-key-v1.json`. Every JSON field of every body D1 serves is on
 **exactly one** of three lists, and `TestDedupKeyV1CoversEveryWireField` enforces this:
 
@@ -227,6 +227,91 @@ again: it compares jobs, for 10 minutes. D1 applies under every policy, includin
 stores less. The earlier job's result is the answer. D1 covers the window before an object exists, and
 failed runs. It merges less than `ContentHash` does (it uses ASCII-only normalisation and no tracking-param
 table), so it re-runs a little more often than it could, never less safely.
+
+### Resubmits within the window (D1)
+
+The owner often sends a capture again within the window to add to it: a note, more hints, a corrected wording.
+D1 alone would answer that with the earlier job and drop the addition, or run the content a second time.
+Instead, the owner's resubmit is merged into the earlier capture. No job is created, no B1, B2, L1p or L1
+token is taken, and no provider is called.
+
+**Two keys.** Dedup key v1 is unchanged and still decides "identical". A second key, the resubmit key, is key v1
+of the same request with `note` and `hints` left out, so two requests differing only in note or hints share
+it. It is stored as `jobs.resubmit_key`: `hex(HMAC-SHA256(k, "resubmit-key-v1" || 0x00 || key))`, under
+the same process key `k` with its own domain, so a resubmit key never equals a dedup key. Only the analyze
+and capture entries compute it (`ctxt analyze`, `ctxt capture [source]`, `ctxt capture page`, `selection`,
+`element`, `item` and their routes). The enqueue path (imports) and in-process callers never store one. A
+request with a resubmit key takes the striped lock on (principal, resubmit key) instead of key v1, never both,
+and holds it from the lookup until the merge or the enqueue is done.
+
+**Lookup.** Key v1 is looked up first. Its content is normalised (ASCII case and whitespace), so a new wording
+can hit it. On a hit, the raw bytes decide: identical content gets the D1 answer, as before; different
+content goes on to the merge. On a miss, the newest job with the resubmit key within the window is the
+earlier capture.
+
+**Who.** Only the owner's resubmits are merged: the request's viewer is unrestricted (`ok &&
+v.IsUnrestricted()`). A transport caller recording principal "" is that owner. A restricted principal's
+request, and a context with no viewer, get today's answers. Their jobs still store a resubmit key, which the
+sweep and erasure clear like the dedup key. A job created by a system caller (watcher, feed sync, batch)
+stores no resubmit key, so an owner resubmit never merges into it.
+
+**A source key.** An owner resend that carries a `source_key` within the window is a resubmit like any
+other: it merges into the first capture, its note appended to the capture's, and answers `resubmit:
+"updated"`. This is deliberate. The source-key path would instead store the resend's note in place of the
+object's; within the window the owner is adding to what they just sent, so the merge is kept. Past the
+window a resend under the same source key takes the source-key path.
+
+**The capture's note and hints.** For a pending or running job: the job's note and hints plus its amendment's.
+For a completed job: its result object's `inbox_note` and user-source tags, plus any amendment left over.
+
+**Rows, by the earlier job's status:**
+
+| Request against the capture | pending | running | completed | failed, cancelled |
+|---|---|---|---|---|
+| new wording, same note and hints | the job's body is replaced and its `dedup_key` stored again; `updated: [raw_content]` | D1 answer; the wording stays | D1 answer; the wording stays | today: a new job when key v1 missed, else the D1 answer |
+| new note or hints, same or new wording | merged: `updated` names `inbox_note`, `tags` | merged | merged into the object | today |
+
+A merge appends the request's trimmed note after a blank line, unless the capture's note already holds it
+as whole blocks (`storageutil.AppendNoteBlocks`). Hints are split by the tag rule (`taglabel.Split`) and
+added to the user tags (`storage.MergeTags`). A merged request keeps the earlier wording, leaves `dedup_key`
+as it was, and creates no second job. A request that brings nothing new answers `resubmit` with no
+`updated`. On a pending or running job the merge is written to `jobs.amendment` (JSON `{"notes": [...],
+"hints": [...]}`, one entry per appended block), conditioned on `jobs.amendment_seq`, which each write
+increments. On a completed job it updates the object's `inbox_note` and tags and publishes
+`object.updated`. When three conditioned writes in a row lose to concurrent ones, the request fails with
+`ErrObjectChanged` (409 on `/api/v1/analyze`) and nothing of it is written.
+
+**Bounds.** A merge that would make the capture's note longer than the per-request note limit
+(`MaxAnalyzeNoteBytes`), or give it more user tags than `taglabel.MaxTags`, is refused whole: 400
+`INVALID_REQUEST` with `details.field` `note` or `hints`, gRPC `InvalidArgument`, CLI exit 2 naming the
+field. Nothing is written.
+
+**Out of scope (today's answer, nothing merged):** encryption asked (`encrypt`, `encrypt_scope`); the earlier
+job sealed; a `source_key` or `attach_to` naming an encrypted object; the result object encrypted; a binary
+body (a blob reference or a payload encoding). The check runs at admission, and again at completion.
+
+**Fail-closed at completion.** Every completion path goes through `markCompleted` (from `process` for a
+duplicate and for a new object, `reinforceExisting`, `settleCreateRace`, `fillStub`, `settleKeyedBody` and
+`updateStored`). It reads the amendment and its sequence. If the job, its result, the object under its
+source key or the object it is part of is sealed or cannot be read, the amendment is dropped: the warning
+`jobs: resubmit amendment dropped` (job, object, reason; never the note) is logged, and `amendments_dropped`
+counts it. Otherwise the amendment is applied to the result object, and `CompleteAmended` completes the job
+and blanks the amendment, both only if the sequence is unchanged. When it moved, the read and apply run
+again (three times). After that the job completes with the amendment left over, and only the object path of
+a later resubmit applies it, under the same check. The sweep clears it with the keys.
+
+**Answers.** 200 `{job_id, object_id?, resubmit: "updated", updated: [...], duplicate_age_s}`; `deduplicated` is
+never set with `resubmit`. `job_id` is always the earlier capture's job. `AnalyzeResult` also carries
+`object_id` when the merge went to the completed job's object. `CaptureResult` and `CaptureItemResult`
+carry the job only. gRPC `AnalyzeResponse` carries `resubmit` (5) and `updated` (6). The CLI prints `updated
+<job-or-object-id>: wording, note, tags` (or `nothing new`), and `--format json` prints the served result.
+
+**Counting.** A merge is still a D1 hit (`dedup_hits`); `dedup_updated` counts the merges among them, and
+`job stats` prints exact and updated repeats apart. gRPC `JobStatsWindow` carries `dedup_updated` (10) and
+`amendments_dropped` (11).
+
+**Retention and erasure.** The sweep clears `dedup_key`, `resubmit_key` and a left-over `amendment` once the
+window has passed. Object delete and source-key erasure blank all three.
 
 ### Retries, breakers and replays (R1–R4)
 

@@ -16,17 +16,16 @@ import (
 // Dedup key v1: one fingerprint of a submission over every body field
 // that decides what is analysed, where it goes, how long it is kept and
 // how it is protected. The server keys transport-facing submissions with
-// it (content dedup within a window, per principal); the browser
-// extension computes the same key to catch its own repeats. Both
-// implementations are pinned by testdata/dedup-key-v1.json.
+// it (content dedup within a window, per principal). Only the server
+// computes it: no client does, and none is sent on the wire. The
+// encoding is pinned by testdata/dedup-key-v1.json.
 //
 // dedup_key = hex(sha256(encode(parts))). No JSON is hashed: each part is
 // its name, "=", then its value; a string is its byte length in decimal,
 // ":", the bytes; a boolean is "0" or "1"; an array is its element count,
 // ":", then each element as a value; an object is its fields in declared
-// order, each as a part. Those are the only value types, so Go and
-// TypeScript produce the same bytes with no escaping, number-format or
-// key-order question.
+// order, each as a part. Those are the only value types, so the bytes
+// raise no escaping, number-format or key-order question.
 
 // Dedup kinds: which body was keyed. analyze and enqueue share a body
 // but not a key: the enqueue path forwards fewer fields to its job.
@@ -413,7 +412,7 @@ func dedupKeyAnalyze(kind string, req AnalyzeRequest) (key string, ok bool) {
 }
 
 // dedupKeyOfBody decodes body as the wire type of kind and keys it: the
-// fixture's entry point, shared with the extension's test.
+// fixture's entry point.
 func dedupKeyOfBody(kind string, body []byte) (string, bool, error) {
 	switch kind {
 	case dedupKindPage:
