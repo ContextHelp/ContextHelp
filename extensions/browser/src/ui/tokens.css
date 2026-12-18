@@ -104,6 +104,8 @@
   --exo-rating-selected: var(--foreground);
   /* No fade on the unpicked stances beside a pick: every one keeps 3:1. */
   --exo-rating-dim: 1;
+  /* A tile under the pointer: the hover fill. */
+  --exo-rating-hover: var(--accent);
   /* Tiles at the theme radius. */
   --exo-rating-radius: var(--radius);
 

@@ -47,6 +47,10 @@ describe('tokens', () => {
     expect(schemeVars(TOKENS, 'light').get('--exo-rating-radius')).toBe('var(--radius)');
   });
 
+  it('a stance tile under the pointer fills with the hover fill', () => {
+    expect(schemeVars(TOKENS, 'light').get('--exo-rating-hover')).toBe('var(--accent)');
+  });
+
   it('dark overrides only tokens the light theme declares', () => {
     const light = new Set(schemeVars(TOKENS, 'light').keys());
     const dark = [...darkVars(TOKENS).keys()];

@@ -577,6 +577,8 @@ describe('capture form: Element tab, a list of picked elements sent as one captu
     await ready();
     pickTab('Element');
     expect(cls(await screen.findByRole('button', { name: 'Pick an element' }))).toEqual(expect.arrayContaining(['font-semibold', 'rounded-[9px]']));
+    const prompt = screen.getByRole('heading', { name: 'Pick parts of this page' }).closest('section, [role=region]')!;
+    expect(Array.from(prompt.querySelectorAll('svg path'), (p) => p.getAttribute('d'))).toEqual(['M4 4h5M4 4v5M20 4h-5M20 4v5M4 20h5M4 20v-5', 'M12 11l7 3-3 1.5L14.5 19z']);
     w.picks(CHART);
     fireEvent.click(pickButton());
     await waitFor(() => expect(rows()).toHaveLength(1));

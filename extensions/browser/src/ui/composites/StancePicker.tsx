@@ -51,6 +51,8 @@ const ITEM_CLASS: Partial<Record<StanceStyle, string>> = {
   'icon-label': 'bg-transparent',
   face: cn(
     'focus-visible:focus-ring focus-visible:z-10',
+    // Under the pointer: a darker edge, no ring round the tile.
+    'hover:not-data-[state=on]:shadow-none hover:not-data-[state=on]:border-border-stronger',
     'data-[state=on]:bg-[color-mix(in_oklch,var(--exo-rating-stroke)_var(--stance-tint),var(--background))]',
     'data-[state=on]:border-[var(--exo-rating-stroke)]',
     'data-[state=on]:shadow-[inset_0_0_0_1px_var(--exo-rating-stroke)]',

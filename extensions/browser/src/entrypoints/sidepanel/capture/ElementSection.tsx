@@ -1,5 +1,5 @@
-import { SquareDashedMousePointer, X } from 'lucide-react';
-import { useEffect, useRef } from 'react';
+import { X } from 'lucide-react';
+import { useEffect, useRef, type SVGProps } from 'react';
 import type { StagedElement } from '../../../assist/related-draft';
 import { EmptyState } from '../../../ui/composites/EmptyState';
 import { IconButton } from '../../../ui/composites/IconButton';
@@ -26,6 +26,16 @@ export function thumbKind(label: string): 'chart' | 'quote' | 'table' | 'text' {
 }
 
 /** A 40px picture of what kind of element is staged; decorative, the label names it. */
+/** The pick prompt's mark: four corners of a frame and a pointer inside it. */
+function PickIcon({ strokeWidth = 1.6, ...props }: SVGProps<SVGSVGElement> & { strokeWidth?: number | string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <path d="M4 4h5M4 4v5M20 4h-5M20 4v5M4 20h5M4 20v-5" />
+      <path d="M12 11l7 3-3 1.5L14.5 19z" />
+    </svg>
+  );
+}
+
 function Thumb({ label }: { label: string }) {
   const kind = thumbKind(label);
   return (
@@ -222,7 +232,7 @@ export function ElementSection({
     return (
       <div ref={root} tabIndex={-1} className="outline-none">
         <EmptyState
-          icon={SquareDashedMousePointer}
+          icon={PickIcon}
           title="Pick parts of this page"
           action={
             <Button type="button" data-pick="" disabled={pickOff} className="rounded-[9px] font-semibold" onClick={onPick}>

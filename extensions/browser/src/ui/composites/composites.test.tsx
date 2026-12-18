@@ -310,6 +310,12 @@ describe('StancePicker', () => {
     expect(faded).toEqual([]);
   });
 
+  it('faces: hover darkens the edge, no ring round the tile', () => {
+    render(<StancePicker value={null} onChange={() => {}} />);
+    for (const r of within(screen.getByRole('radiogroup', { name: 'Stance' })).getAllByRole('radio'))
+      expect((r.getAttribute('class') ?? '').split(/\s+/)).toEqual(expect.arrayContaining(['hover:not-data-[state=on]:shadow-none', 'hover:not-data-[state=on]:border-border-stronger']));
+  });
+
   it('faces: keyboard focus is the shared focus ring, clear of the picked ring', async () => {
     const { container } = render(<StancePicker value="disagree" onChange={() => {}} />);
     const radios = within(screen.getByRole('radiogroup', { name: 'Stance' })).getAllByRole('radio');

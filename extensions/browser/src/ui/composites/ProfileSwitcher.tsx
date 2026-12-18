@@ -110,7 +110,7 @@ export function ProfileSwitcher({
                       {target}
                     </span>
                   </span>
-                  <ChevronDown aria-hidden className="ml-auto size-3.5 text-muted-foreground" />
+                  <ChevronDown aria-hidden strokeWidth={2.2} className="ml-auto size-3.5 text-muted-foreground" />
                 </Button>
               </DropdownMenuTrigger>
             </span>
