@@ -74,9 +74,10 @@
      the chip's edge, a frame and not a control's boundary. */
   --border-dashed: #b5b3a8;
   /* Disabled controls: their own pair, never an opacity; the fill is apart
-     from hover, pressed and raised. */
+     from hover, pressed and raised. The label is the design's lighter
+     step: inactive controls have no contrast floor. */
   --disabled: #e6e4db;
-  --disabled-foreground: #8a8779;
+  --disabled-foreground: #9a978b;
 
   /* Field and button radius (8); the rounded-* scale steps from it. */
   --radius: 0.5rem;
