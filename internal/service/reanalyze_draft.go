@@ -305,7 +305,14 @@ func (s *Service) persistReanalysis(ctx context.Context, draft *storage.Knowledg
 		ObjectID: draft.ID,
 		Type:     draft.Type,
 	})
-	orphans, err := blob.UpdateObjectUnchanged(uctx, s.Store(ctx), row, changeSeq)
+	// A replaced body's draft is built on the stored row (replaceBodyOnce
+	// reads it through writeTarget), so it goes through the row's driver;
+	// any other draft is the caller's own reanalysis, through its store.
+	drv := s.Store(ctx)
+	if opts.replaced != nil {
+		drv = s.rowDriver(ctx)
+	}
+	orphans, err := blob.UpdateObjectUnchanged(uctx, drv, row, changeSeq)
 	if err != nil {
 		return err
 	}

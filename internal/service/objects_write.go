@@ -108,11 +108,17 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 		return nil, err
 	}
 
-	// The stored row, refs and all: the patch touches no content, so no
-	// blob is put or left unreferenced by it.
-	obj, err := s.Store(ctx).Objects().Get(ctx, id)
+	// The caller's copy: a hidden object is storage.ErrNotFound.
+	seen, err := s.Store(ctx).Objects().Get(ctx, id)
 	if err != nil {
 		return nil, err
+	}
+	// The stored row, refs and all, is what the patch lands on: the
+	// patch touches no content, so no blob is put or left unreferenced
+	// by it.
+	obj, drv, err := s.writeTarget(ctx, seen)
+	if err != nil {
+		return nil, fmt.Errorf("patch object: %w", err)
 	}
 	if p.Note != nil && obj.Encrypted {
 		return nil, fmt.Errorf("%w: object %s is encrypted; its note is sealed with it and is not edited", ErrInvalidPatch, id)
@@ -126,13 +132,6 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 	w := storage.ObjectPatchWrite{IfVersion: p.IfVersion}
 	var changed []string
 	if metadata {
-		// A restricted caller's copy is rendered and never carries the
-		// owner's note: writing it back as read would erase the note.
-		row, err := s.storedRow(ctx, obj)
-		if err != nil {
-			return nil, err
-		}
-		obj.InboxNote = row.InboxNote
 		applyPatchMetadata(obj, p, labels, ms, at)
 		if w.Object, err = s.storable(ctx, obj); err != nil {
 			return nil, err
@@ -154,7 +153,7 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.objects", id, events.ObjectUpdatedPayload{
 		ObjectID: id, Type: obj.Type, Fields: changed,
 	})
-	res, err := s.Store(ctx).Objects().Patch(uctx, id, w)
+	res, err := drv.Objects().Patch(uctx, id, w)
 	if err != nil {
 		return nil, s.versionMismatch(ctx, id, p.IfVersion, err)
 	}
@@ -169,20 +168,35 @@ func (s *Service) PatchObject(ctx context.Context, id string, p ObjectPatch) (*s
 	return s.GetObject(ctx, id)
 }
 
-// storedRow is the stored row of obj, as the caller of ctx's store
-// released it: obj itself for the owner, whose copy is the row; read
-// unscoped for a restricted caller, whose copy is rendered without the
-// owner-private fields (the note). It is for the write-back only;
-// nothing of it reaches the caller.
-func (s *Service) storedRow(ctx context.Context, obj *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
-	if v, ok := sharing.FromContext(ctx); !ok || v.IsUnrestricted() {
-		return obj, nil
+// writeTarget is the row a write of seen, an object as the caller of
+// ctx read it, lands on, and the driver to write it through. For the
+// owner both are its own: seen is the row. A restricted caller's copy
+// is rendered (masked text, hidden fields left out, no owner note, no
+// sealing fields or content hash), so written back it would replace
+// the row with the projection: its write lands on the stored row, read
+// unscoped, onto which it applies only the fields it sets, and goes
+// through the unscoped driver (the scoped one refuses a rendered
+// write-back). Nothing of the row reaches the caller; the caller has
+// read seen, so the object is one it sees.
+func (s *Service) writeTarget(ctx context.Context, seen *storage.KnowledgeObject) (*storage.KnowledgeObject, storage.StorageDriver, error) {
+	if !restrictedCaller(ctx) {
+		return seen, s.Store(ctx), nil
 	}
-	row, err := s.store.Objects().Get(ctx, obj.ID)
+	row, err := s.store.Objects().Get(ctx, seen.ID)
 	if err != nil {
-		return nil, fmt.Errorf("patch object: %w", err)
+		return nil, nil, fmt.Errorf("load stored row of %s: %w", seen.ID, err)
 	}
-	return row, nil
+	return row, s.store, nil
+}
+
+// rowDriver is the driver a write built on the stored row (writeTarget)
+// goes through: the caller's own for the owner, the unscoped one for a
+// restricted caller. Never for a write of a copy the caller read.
+func (s *Service) rowDriver(ctx context.Context) storage.StorageDriver {
+	if restrictedCaller(ctx) {
+		return s.store
+	}
+	return s.Store(ctx)
 }
 
 // refuseRestrictedOwnerFields fails with an *OwnerOnlyFieldError

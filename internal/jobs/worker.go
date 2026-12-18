@@ -1174,9 +1174,21 @@ func isIngest(jobType string) bool {
 // object is reinforced, and the job answers with its ID. The body is not
 // touched: a re-submission whose body differs is settleKeyedBody's (a
 // locator or binary re-submission keeps the stored body and the
-// pipeline's output). The row is written through st, the store as the
-// submitting principal sees it (keyedLookup).
+// pipeline's output). stored is the object as st, the store the
+// submitting principal sees (keyedLookup), released it; a restricted
+// principal's copy is rendered (masked text, hidden fields left out, no
+// owner note, no sealing fields or content hash), so the submission is
+// applied to the stored row, read unscoped, and that row is written.
 func (p *WorkerPool) updateStored(ctx context.Context, st storage.StorageDriver, job *storage.Job, stored *storage.KnowledgeObject, durationMs int64) {
+	objs := st.Objects()
+	if restrictedViewer(ctx) {
+		row, err := p.store.Objects().Get(ctx, stored.ID)
+		if err != nil {
+			p.retryOrFail(ctx, job, fmt.Sprintf("update by source key: load stored row: %s", err), stored.ID)
+			return
+		}
+		stored, objs = row, p.store.Objects()
+	}
 	sub := submission(job)
 	fields, err := ownerNote(ctx, sub).ApplySealed(ctx, stored, p.noteKeys())
 	if err != nil {
@@ -1188,7 +1200,7 @@ func (p *WorkerPool) updateStored(ctx context.Context, st storage.StorageDriver,
 	stored.LastReinforcedAt = &now
 	stored.UpdatedAt = now
 	uctx, upEv := p.announceUpdated(ctx, stored, fields)
-	if err := st.Objects().Update(uctx, stored); err != nil {
+	if err := objs.Update(uctx, stored); err != nil {
 		p.retryOrFail(ctx, job, fmt.Sprintf("update by source key: %s", err), stored.ID)
 		return
 	}

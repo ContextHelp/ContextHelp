@@ -99,7 +99,13 @@ func (s *Service) applyReplacedStance(ctx context.Context, id string, sub storag
 // replaceBodyOnce is one attempt of ReplaceBody, on the object as loaded
 // now.
 func (s *Service) replaceBodyOnce(ctx context.Context, id string, r storageutil.BodyReplacement) (storageutil.ReplaceOutcome, error) {
-	stored, err := s.loadForReanalysis(ctx, id)
+	seen, err := s.loadForReanalysis(ctx, id)
+	if err != nil {
+		return storageutil.BodyKept, fmt.Errorf("replace body: %w", err)
+	}
+	// A restricted caller's copy is rendered: the body is judged, the
+	// submission applied and the object written on the stored row.
+	stored, _, err := s.writeTarget(ctx, seen)
 	if err != nil {
 		return storageutil.BodyKept, fmt.Errorf("replace body: %w", err)
 	}
@@ -171,9 +177,10 @@ func (s *Service) replaceBodyOnce(ctx context.Context, id string, r storageutil.
 	return storageutil.BodyReplaced, nil
 }
 
-// keepBody applies r's submission to stored, the object as just loaded
-// whose body is kept (the note sealed on an encrypted object), reinforces
-// it, and writes it only while its row is unchanged
+// keepBody applies r's submission to stored, the stored row as just
+// loaded (writeTarget) whose body is kept (the note sealed on an
+// encrypted object), reinforces it, and writes it only while its row is
+// unchanged
 // (storage.ErrObjectChanged otherwise: ReplaceBody loads again).
 func (s *Service) keepBody(ctx context.Context, stored *storage.KnowledgeObject, r storageutil.BodyReplacement) (storageutil.ReplaceOutcome, error) {
 	fields, err := r.Submission.ApplySealed(ctx, stored, s.noteKeys())
@@ -194,7 +201,7 @@ func (s *Service) keepBody(ctx context.Context, stored *storage.KnowledgeObject,
 		Type:     stored.Type,
 		Fields:   fields,
 	})
-	if err := s.Store(uctx).Objects().UpdateUnchanged(uctx, stored, stored.ChangeSeq); err != nil {
+	if err := s.rowDriver(uctx).Objects().UpdateUnchanged(uctx, stored, stored.ChangeSeq); err != nil {
 		return storageutil.BodyKept, fmt.Errorf("replace body: update by source key: %w", err)
 	}
 	if err := s.writeUserMentionEdges(ctx, stored); err != nil {
@@ -444,7 +451,7 @@ func (s *Service) replaceRawBody(ctx context.Context, cur, next *storage.Knowled
 		Type:     next.Type,
 		Fields:   rawReplacedFields(cur, next, fields),
 	})
-	orphans, err := blob.UpdateObjectUnchanged(uctx, s.Store(ctx), row, cur.ChangeSeq)
+	orphans, err := blob.UpdateObjectUnchanged(uctx, s.rowDriver(ctx), row, cur.ChangeSeq)
 	if err != nil {
 		return fmt.Errorf("replace body: %w", err)
 	}

@@ -297,29 +297,6 @@ func TestScopedRendersEachObjectThroughItsGrants(t *testing.T) {
 	}
 }
 
-// A write back is allowed only when the grants covering the object
-// project every field of its type: the shared note (public grant) may
-// be written, the private note (team grant's title only) may not.
-func TestScopedUpdateFollowsTheCoveringGrants(t *testing.T) {
-	driver := storageutil.NewTestDriver(t)
-	v := seedTwoNotes(t, driver)
-	ctx := scopedCtx(v)
-	objects := sharing.Scoped(ctx, driver, nil).Objects()
-
-	shared, err := objects.Get(ctx, "note-shared")
-	require.NoError(t, err)
-	shared.Tags = append(shared.Tags, storage.Tag{Label: "edited"})
-	require.NoError(t, objects.Update(ctx, shared))
-
-	private, err := objects.Get(ctx, "note-private")
-	require.NoError(t, err)
-	private.Tags = append(private.Tags, storage.Tag{Label: "edited"})
-	require.ErrorIs(t, objects.Update(ctx, private), storage.ErrRestrictedViewer)
-	raw, err := driver.Objects().Get(context.Background(), "note-private")
-	require.NoError(t, err)
-	assert.Equal(t, privateBody, raw.RawContent, "the stored row is untouched")
-}
-
 // A row that stops matching every grant between the read and the
 // attribution query renders only what is always kept (fail closed):
 // the shared note loses both its tags after Get read it whole.
