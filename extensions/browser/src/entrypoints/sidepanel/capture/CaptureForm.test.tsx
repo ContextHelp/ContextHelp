@@ -22,6 +22,7 @@ jest.mock('../../../settings', () => ({
 import { Sidebar } from '../Sidebar';
 import { CaptureForm, PICKED_ELSEWHERE, OWNER_NOTE_HINT, RESTRICTED_NOTE_HINT, capturedHere, shortUrl, LOOKUPS_ON, type FormServices } from './CaptureForm';
 import { stanceName } from '../../../ui/testing/stance';
+import { HINTS_HELP } from './HintField';
 
 const PAGE: Page = { tabId: 5, title: 'A post', url: 'https://example.com/post', captureUrl: 'https://example.com/post' };
 /** Picked elements as the worker answers them. */
@@ -978,6 +979,19 @@ describe('capture form: Element tab, a list of picked elements sent as one captu
     await waitFor(() => expect(picking()).not.toBeNull());
     w.unmount();
     expect(sends(w.calls)).toContain('stopPick tab=5');
+  });
+});
+
+describe('capture form: hints help', () => {
+  it("the syntax help is the field's tooltip and accessible description, not a visible line", async () => {
+    setup();
+    await ready();
+    const hints = screen.getByRole('combobox', { name: 'Hints' });
+    expect(hints.getAttribute('title')).toBe(HINTS_HELP);
+    const described = (hints.getAttribute('aria-describedby') ?? '').split(' ').map((id) => document.getElementById(id));
+    const help = described.find((el) => el?.textContent === HINTS_HELP);
+    expect(help).toBeTruthy();
+    expect(help!.className.split(/\s+/)).toContain('sr-only');
   });
 });
 

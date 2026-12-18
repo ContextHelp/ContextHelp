@@ -37,6 +37,8 @@ export interface AutocompleteProps {
   invalid?: boolean;
   /** id of the element describing the field (help, error). */
   describedBy?: string;
+  /** The field's tooltip (help shown on hover). */
+  title?: string;
   className?: string;
 }
 
@@ -85,6 +87,7 @@ export function Autocomplete({
   ghost = false,
   invalid = false,
   describedBy,
+  title,
   className,
 }: AutocompleteProps) {
   const id = useId();
@@ -166,6 +169,7 @@ export function Autocomplete({
     'aria-activedescendant': open ? `${id}-opt-${index}` : undefined,
     'aria-invalid': invalid || undefined,
     'aria-describedby': describedBy,
+    title,
     autoComplete: 'off',
     placeholder,
     value,

@@ -3,6 +3,9 @@ import type { Completions } from '../../../assist/Autocomplete';
 import { committedInvalidMentions, type ActiveToken } from '../../../hint';
 import { Autocomplete } from '../../../ui/composites/Autocomplete';
 
+/** The hint syntax: the field's tooltip and its accessible description. */
+export const HINTS_HELP = '@ns.name mentions an entity; #tag or a word is a hint; \\@text sends a literal @.';
+
 interface Props {
   value: string;
   onChange: (next: string) => void;
@@ -20,7 +23,8 @@ interface Props {
  * Hints: `#tag`, `@ns.name` and plain words, with completion for the token
  * at the caret (shared Autocomplete, ghost on). A malformed `@` mention is
  * flagged once committed (a separator follows it, the field loses focus, or
- * submit) and is sent as a plain hint.
+ * submit) and is sent as a plain hint. The syntax help is the field's
+ * tooltip and accessible description, not a visible line.
  */
 export function HintField({ value, onChange, forceValidate = false, completions, onCreate, label = 'Hints' }: Props) {
   const id = useId();
@@ -45,9 +49,11 @@ export function HintField({ value, onChange, forceValidate = false, completions,
         ghost
         invalid={invalid.length > 0}
         describedBy={invalid.length > 0 ? `${id}-help ${id}-warn` : `${id}-help`}
+        title={HINTS_HELP}
       />
-      <p id={`${id}-help`} className="text-xs text-muted-foreground">
-        @ns.name mentions an entity; #tag or a word is a hint; \@text sends a literal @.
+      {/* No visible line: the help is the tooltip and, here, the description. */}
+      <p id={`${id}-help`} className="sr-only">
+        {HINTS_HELP}
       </p>
       {invalid.length > 0 && (
         <p id={`${id}-warn`} role="alert" className="text-xs text-destructive">
