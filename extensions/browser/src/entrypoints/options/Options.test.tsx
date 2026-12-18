@@ -1172,6 +1172,13 @@ describe('Privacy page', () => {
     expect(mockValues.get('domainDeny')).toEqual(['*.tracker.test']);
   });
 
+  it('domain lists: one help line each, the rules the matcher keeps', async () => {
+    await onPage('Privacy');
+    const help = (label: string) => document.getElementById(`${label}-help`)!.textContent;
+    expect(help('domainAllow')).toBe('Empty allows all. *.example.com means subdomains only.');
+    expect(help('domainDeny')).toBe('This list wins. *.example.com also blocks example.com.');
+  });
+
   it('a domain typed but not added is added when the field is left', async () => {
     await onPage('Privacy');
     const allow = field('Only capture on these domains');
@@ -1179,12 +1186,6 @@ describe('Privacy page', () => {
     fireEvent.blur(allow);
     await click('Save');
     expect(mockValues.get('domainAllow')).toEqual(['late.test']);
-  });
-
-  it('says deny *. covers the bare domain and allow *. does not', async () => {
-    await onPage('Privacy');
-    expect(screen.getByText(/for its subdomains only/).textContent).toMatch(/not example\.com itself/);
-    expect(screen.getByText(/also blocks example\.com itself/).textContent).toMatch(/A domain on both lists is never captured/);
   });
 
   it('rejects an invalid domain entry and saves nothing', async () => {
