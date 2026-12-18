@@ -10,7 +10,7 @@ only.
   setting, in a popup window (see Where ctxt opens). A header over every
   screen holds the mark, the server pill and the settings gear, with the
   Capture / Recent nav under it (see Panel shell). Its start view is the
-  capture form: kind tabs Page / Highlight / Element / Note, hints with
+  capture form: kind tabs Page / Selection / Element, hints with
   `@mention` / `#tag` completion and suggested chips, an optional note
   (same completion) and the stance; the panel footer says where captures
   go and holds the submit button (see Capture form).
@@ -50,11 +50,10 @@ the harness can capture.
 
 | View | Light | Dark |
 |---|---|---|
-| Capture form, Page tab: the page seen before, hints with suggested chips | [capture-page.png](docs/screenshots/capture-page.png) | [capture-page-dark.png](docs/screenshots/capture-page-dark.png) |
-| Capture form, Highlight tab | [capture-highlight.png](docs/screenshots/capture-highlight.png) | [capture-highlight-dark.png](docs/screenshots/capture-highlight-dark.png) |
+| Capture form, Page tab: the page captured before, hints with suggested chips | [capture-page.png](docs/screenshots/capture-page.png) | [capture-page-dark.png](docs/screenshots/capture-page-dark.png) |
+| Capture form, Selection tab | [capture-selection.png](docs/screenshots/capture-selection.png) | [capture-selection-dark.png](docs/screenshots/capture-selection-dark.png) |
 | Capture form, Element tab | [capture-element.png](docs/screenshots/capture-element.png) | [capture-element-dark.png](docs/screenshots/capture-element-dark.png) |
-| Capture form, Note tab, with text | [capture-note.png](docs/screenshots/capture-note.png) | [capture-note-dark.png](docs/screenshots/capture-note-dark.png) |
-| Seen before and the Related list for a hint mention | [seen-before-related.png](docs/screenshots/seen-before-related.png) | [seen-before-related-dark.png](docs/screenshots/seen-before-related-dark.png) |
+| Captured before and the Related list for a hint mention | [seen-before-related.png](docs/screenshots/seen-before-related.png) | [seen-before-related-dark.png](docs/screenshots/seen-before-related-dark.png) |
 | Profile switcher open | [profile-switcher.png](docs/screenshots/profile-switcher.png) | [profile-switcher-dark.png](docs/screenshots/profile-switcher-dark.png) |
 | Settings root: four pages, each with a summary | [settings-root.png](docs/screenshots/settings-root.png) | [settings-root-dark.png](docs/screenshots/settings-root-dark.png) |
 | Defaults with the pipeline list open; the whole page | [settings-defaults.png](docs/screenshots/settings-defaults.png), [settings-defaults-full.png](docs/screenshots/settings-defaults-full.png) | |
@@ -67,7 +66,7 @@ the harness can capture.
 | Element picker over a figure | [element-picker.png](docs/screenshots/element-picker.png) | [element-picker-dark.png](docs/screenshots/element-picker-dark.png) |
 | Server down: a queued capture in Recent captures, the header unreachable | [offline-outbox.png](docs/screenshots/offline-outbox.png) | [offline-outbox-dark.png](docs/screenshots/offline-outbox-dark.png) |
 
-<img src="docs/screenshots/capture-page.png" alt="Capture form, Page tab" width="240"> <img src="docs/screenshots/seen-before-related-dark.png" alt="Seen before and Related, dark" width="240"> <img src="docs/screenshots/in-page-card.png" alt="In-page card on a selection" width="480">
+<img src="docs/screenshots/capture-page.png" alt="Capture form, Page tab" width="240"> <img src="docs/screenshots/seen-before-related-dark.png" alt="Captured before and Related, dark" width="240"> <img src="docs/screenshots/in-page-card.png" alt="In-page card on a selection" width="480">
 
 ## Layout
 
@@ -791,8 +790,9 @@ later full-tab page) and in-page UI. They never import from
 
 ## Side panel: this page, related, search
 
-Under the capture form the sidebar shows the page in its window's active
-tab, and a search box above it.
+The page view (`#/page`) shows the page in the window's active tab, with a
+search box above it; the capture form's Page tab shows the same page in its
+Captured before banner (see Capture form).
 
 - This page: the object first captured from the page, with its type,
   title, status, profile (or "Global"), tags and mentions. A mention opens
@@ -1098,10 +1098,11 @@ fixtures and the options, side panel and badge helpers.
 | `options` | Test connection on the Servers page, in the side panel with a server URL that is not valid and on the options page with a token dpkms rejects (401): the result beside the button, the field marked invalid with its message, and focused | runs |
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
-| `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; Esc during Pick element: no error, no element POST; Pick element stages without a POST, Clip element sends exactly one element POST carrying the element, note and tag; Pick again replaces, Clear removes; ctxt in a popup window follows the last focused normal window and takes a route handed for it; Clip page with a mention, in a tab and in a popup window: the panel keeps "Captured.", the Recent tab and This page with the mention, no alert | runs |
+| `capture` | Capture page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; Esc during Pick element: no error, no element POST; Pick element stages without a POST, Capture element sends exactly one element POST carrying the element, note and tag; Pick again replaces, Clear removes; ctxt in a popup window follows the last focused normal window and takes a route handed for it; Capture page with a mention, in a tab and in a popup window: the panel keeps "Captured.", the Recent tab and the mention in Captured before's Details, no alert | runs |
 | `badge` | badge `1` within 1.5 s of revisiting a captured page, green with "Captured 1 time"; lookups off: grey dash; a page captured here counted once its job settles, no reload; captured while dpkms is down: amber "1 capture queued" over the count; wrong token: red `!` | runs |
 | `menus` | the five context menu items exist and the quick note is gone (titles are pinned in unit tests: no browser API reads them); the keyboard commands say "Capture the current page" / "Capture the selected text" | runs |
-| `sidepanel` | This page shows the captured object (named by its source URL, profile `work`) and the page's Related section | runs |
+| `sidepanel` | The Page tab shows a page put in over the API as captured before, Capture page (not Update: no source key), and the object (named by its source URL) in Details | runs |
+| `captured-before` | A page captured from the panel shows as captured before when the panel opens again, with Update; Details lists the capture and its mention; Update keeps one object; lookups off: the banner, Why? naming the capture Recent holds, Open in settings; Selection tab: nothing selected (button off), a quote, a long selection trimmed with its length, the whole text sent; pictures of each state, light and dark where drawn | runs |
 | `offline` | a clip made while dpkms is down is delivered once it is back | runs |
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
 | `recent` | Recent captures: Sent with Open in ctxt, Failed (the proxy refuses the send with a 422) with Retry and Discard, Queued (the proxy drops the send), a server job dated ten months back under Earlier, one status width on every row, a row action's tooltip on keyboard focus, Discard drops a row; no captures: "No captures yet" and no search field; a search with no match offers the server search, then Clear search by keyboard returns focus to the field; after a server change, two captures held for the first server in their own group with the note, Discard and Send, the new server's capture under "Active server", and nothing sent to either server (no attempt on the first server after the change, dropped ones included). With `SHOTS_DIR` set it writes each state as PNGs, light and dark | runs |
@@ -1530,7 +1531,7 @@ the card got then, so a style saved in options meanwhile applies.
   element and Pick items are one at a time. See List items below.
 - Whole page stages the page through `stagePage`; nothing of the page is
   sent with it.
-- Note opens a field, with the Note tab's notice that the text is saved
+- Note opens a field, with the notice that the text is saved
   as the inbox item and shared as it is; "Add note" stages the typed text
   through `stageNote` and clears the field. An empty note stages nothing.
 - Each staged passage or picked element is marked on the page with the CSS Custom Highlight
@@ -2119,17 +2120,55 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
 - Under the panel's header and nav (see Panel shell). Its submit button is
   drawn at the end of the panel footer, beside "Saving to {server} ›
   {profile}" ("default profile" when neither a session pick nor an options
-  default exists); every capture and note sent goes there.
-- Kind tabs Page / Highlight / Element / Note. A clip asks the capture
+  default exists); every capture sent goes there.
+- Kind tabs Page / Selection / Element. A capture asks the capture
   service to stage a capture of the active tab, then submits exactly that
-  capture on the same action: the form's submit is "Capture 1". A re-clip
-  answered with an already submitted capture counts as sent.
+  capture on the same action. A repeat answered with an already submitted
+  capture counts as sent. There is no quick note.
+- The Page and Selection tabs name the page: its title, then host and path
+  in the mono face.
+- Page tab, the page found by the lookup: a "Captured before" banner
+  ("Captured 9 months ago. 1 capture, 3 mentions linked.") with Details,
+  which reads and shows the captures from the page, the object's mentions
+  (each opens its entity), related objects and "Open in ctxt" (the
+  server's own UI, in a new tab, when it serves one). Nothing past the
+  page lookup is read until Details opens.
+- Page tab, lookups off: "Page lookups are off" with Why? (what a lookup
+  sends, and when Recent on this device last sent a capture of the page),
+  "Open in settings" and "Turn on lookups", which asks for the `tabs`
+  grant in the click, then saves the setting; the page is looked up at
+  once. Refused, the banner says lookups stay off and why. When the
+  setting cannot be saved, a `tabs` grant the click gave is given back
+  (one held before stays) and the banner says the setting was not saved.
+  A server not on
+  this computer shows no banner: lookups are for a local server only.
+- The submit is "Update" on the Page tab when the lookup found the object
+  kept under the page's address as its source key in the active profile:
+  the server then updates that object in place, however old. Otherwise
+  "Capture page"; Selection and Element always say "Capture selection" /
+  "Capture element". With no profile picked or set, it stays "Capture
+  page". The one function behind it is `primaryLabel` in
+  `capture/primary.ts`. The page's read carries the canonical URL it was
+  looked up for; a read about another page (one from before a tab switch,
+  kept while the next read is in flight or has failed) shows no banner and
+  no Update.
+- Selection tab: the text selected in the tab, read through the worker
+  (the first 1,000 characters and the whole length; only from a tab a
+  capture could read, never prompting) at once, every second while the
+  panel shows and on focus. Shown in the serif face, cut to six lines,
+  with the line under it saying what is sent and, when cut, how long it
+  is. Capture selection is off until the first read answers, and with
+  nothing selected ("Select text on the page"). The tab is checked again
+  once the text is read: one that moved to another site meanwhile, or a
+  site the domain lists now leave out, gives no text. A tab that cannot be
+  read shows only the line under it; the capture reads the selection
+  itself.
 - Element tab: picking stages, it never sends. "Pick element" runs the
   picker in the page; the element clicked is shown in the tab (its text,
   cut short, and its selector) and nothing is stored or sent. Hints, note,
-  stance and Add to it are filled as on the other tabs, and "Clip element"
+  stance are filled as on the other tabs, and "Capture element"
   (or Enter in a field) sends it: the worker reads the element again by its
-  selector and stages and submits that one capture. "Clip element" is off
+  selector and stages and submits that one capture. "Capture element" is off
   until an element is picked. "Pick again" replaces it; "Clear" removes it.
   Esc in the page ends the pick with no error and nothing staged. One
   element at a time.
@@ -2137,7 +2176,7 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
   other tabs and a related object and back, dropped on send, Clear or
   closing the panel. Like the rest of the draft it is not cleared when the
   followed tab navigates, but it is only sent from the page it was picked
-  on: elsewhere the tab says so and "Clip element" stays off until that
+  on: elsewhere the tab says so and "Capture element" stays off until that
   page is shown again or another element is picked.
 - The active tab is the one in the window the sidebar acts on: its own in
   the side panel, the last focused normal window when ctxt is a window
@@ -2161,11 +2200,11 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
 - Keyboard: kind tabs (arrow keys), the body, hints, note, stance
   (keys 1–5), then the footer: "Saving to", submit; Enter in a single-line
   field submits (in hints, Enter first accepts an open completion).
-- The draft (kind, hints, note, Note text, picked stance, Add to it, picked element) is kept
+- The draft (kind, hints, note, picked stance, picked element) is kept
   in memory for as long as the panel is open: opening a related object and
   going Back finds it as it was. Closing the panel drops it.
 
-### Related and seen-before
+### Related
 
 The form asks the worker's `related` service (`src/assist/`,
 `src/worker/related.ts`; extension pages only, content scripts refused)
@@ -2183,7 +2222,7 @@ Related never blocks the capture: a failed read shows nothing.
   shows no Related section for a page that is never looked up.
 - Sent: the tab URL as a capture posts it, the mentions typed in the hints,
   the session's profile (a lens), at most 5 rows. The page title and the
-  typed text (the note, and the Note tab's text) go too, redacted, only when
+  typed text (the note) go too, redacted, only when
   the server's embedder is known not to be hosted (`local` or `none`): no
   hosted opt-in exists yet, so a `hosted` embedder, or one not known yet,
   gets no title and no typed text, and related comes from same source and
@@ -2216,24 +2255,9 @@ Related never blocks the capture: a failed read shows nothing.
   shows the object in the side panel; the draft is kept.
 - Typed text is asked with 400 ms after the last keystroke; a profile
   switch asks again with the new profile.
-- Seen-before: "You captured this page on <date> · <n> captures", with
-  a choice of **Add to it** or **New capture** (one always chosen, New
-  capture at first; one tab stop, arrow keys between them; the chosen one
-  carries a ring and a bar under its label, as the stance picker's picked
-  swatch). Add to it sends
-  the next clip with `attach_to` = that object (no page object for it; not
-  on the Note tab, whose inbox item has none). After a send, or when the
-  page no longer has that seen-before, the next capture is new again.
-  A related answer for another tab, URL or profile is never used: while
-  the new one is pending the banner is hidden and a clip carries no
-  `attach_to`. New mentions or typed text on the same page keep the shown
-  answer, and the choice, while they are asked.
-- An `attach_to` the server refuses leaves the capture rejected with a
-  fixed reason, shown in Recent captures: "The capture you chose to add to
-  is gone or not shared with you, so nothing was saved. Clip again as a new
-  capture." (404) or "A list cannot take this capture, so nothing was
-  saved. Clip again as a new capture." (a list object). The worker checks
-  `attach_to` is 1 to 512 bytes before staging.
+- The answer's seen-before is not shown: whether the page was captured
+  comes from the page lookup (Captured before, see Capture form), and the
+  form sends no `attach_to`.
 
 ### Suggestions
 
@@ -2282,7 +2306,7 @@ sidebar form. The form asks the worker's suggest service
   `hosted`). The worker keeps them per server: a `GET`'s `model` tells what
   a draft would reach, a match-only `POST`'s only what it used, so only a
   `GET` changes it. `embedding`, from either, goes to the one embedder kind
-  related reads (see Related and seen-before). While the suggest
+  related reads (see Related). While the suggest
   model is reported `hosted`, the form says "Suggestions use this page's
   URL and title only: this server's suggest model is hosted."
 - Decisions on chips are kept with the staged capture; the body does not
@@ -2443,37 +2467,6 @@ those staged for another server, which keep their own and are held. While
 that profile cannot be known (no pick in the side panel and the default
 profile setting unreadable), Capture N is refused and the captures stay
 pending, nothing counted.
-
-### Note to inbox
-
-The Note tab sends its text through the worker's `inbox` service
-(`src/services/inbox.ts`, extension pages only): `POST /api/v1/inbox` with
-`content` (the text), `source` (the shown tab's URL), `inbox_note` (the
-note field), `hints`, `mentions`, `profile` and `stance` when set.
-
-- The source URL is shown before sending: the Note tab has a section named
-  "Source" with the shown tab's title and URL (or "(no URL)"), with the line
-  "This page's URL is sent with the text." under it. With no URL or on a
-  page that is not http(s) that line is gone and it says "Notes can only be
-  sent from an http or https page." instead. Send stays off until the tab
-  can be captured and there is text.
-- Under the text: "Saved as the inbox item; people it is shared with can
-  read it." The text becomes the inbox object's content and follows its
-  sharing; only the note field is private.
-- The form passes the id of the tab it shows, never a URL. The worker reads
-  that tab from the browser (`tabs.get`) and refuses it as a capture
-  refuses a tab (`CaptureRefused`: incognito, the configured server, not
-  http(s) or withheld), then by the domain lists (`CaptureOff`), before
-  anything is stored or sent. A tab closed before the send is refused with
-  "The tab was closed, so nothing was sent.", nothing staged.
-- Each of content, note and hints is capped at 512 KiB of UTF-8, the page
-  markdown cap; over it the note is refused whole
-  ("Too long to send. Shorten the text, note or hints."), before the tab is
-  read.
-- The note is stored as a `note` capture and submitted at once: it counts
-  against the daily limit before any server call (`LimitReached`, nothing
-  sent, nothing kept), and the `capture.submit` job redacts it and posts it
-  with the token, keeping one idempotency key across retries.
 
 ## Capture status
 
