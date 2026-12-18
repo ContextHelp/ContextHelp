@@ -131,7 +131,10 @@ carries a secret reference instead of the token, so `POST /importers/dropbox/run
 owner waiver, admitted by `RunImporter` like the others. A Dropbox run with `since` is refused: the Dropbox
 fetcher has no time filter, and a cursor resumes a sync.
 
-**Batch import.** `CreateBatch` admits records in order and stops at the first refusal. The result gains
+**Batch import.** `CreateBatch` stores the batch row (status `processing`) before it enqueues any record,
+and writes the counts and final status once the records are settled: if the row cannot be stored, nothing
+is enqueued. A batch refused at its first record answers the refusal and its row is removed.
+`CreateBatch` admits records in order and stops at the first refusal. The result gains
 `not_admitted_from` (the index of the first record not enqueued), `not_admitted_code` and `retry_after_s`,
 and its status is `partial`. `ctxt import batch` sends at most 100 records per request. It waits out
 Retry-After and resumes from that index. It stops after 3 rounds in a row that admit nothing, with exit 64
@@ -218,7 +221,11 @@ D1 is also off for unresolved principals, which share one recorded principal, an
   also carries `deduplicated` and `duplicate_age_s`. `ctxt capture`, `ctxt analyze` and the capture
   subcommands exit non-zero, name the job and say how to run the content again: `ctxt job retry` for a
   failed job, `--no-dedup` where the command has it, otherwise a resend after the window. A re-run also
-  goes through the idempotency key. Plain `ctxt capture` prints the dedup note on a dedup answer, as
+  goes through the idempotency key. The commands that send many items report such an answer on its item
+  with the same message, and keep sending the rest: `ctxt capture tabs` and `ctxt capture history` mark
+  the item `failed` with the job's ID and exit non-zero (`capture history` keeps its position before that
+  visit), `ctxt import github --star-lists` fails that repository, and `ctxt watch` records it as the
+  watch's last error. Plain `ctxt capture` prints the dedup note on a dedup answer, as
   `ctxt analyze` does.
 
 **How D1 relates to `duplicates.policy` and keyed repeat.** `duplicates.policy` and keyed repeat decide what
@@ -322,7 +329,9 @@ window has passed. Object delete and source-key erasure blank all three.
   job is deferred to the end of the cooldown (`run_after`) without spending a retry. A run that passes the
   check while a breaker is half-open keeps that breaker's probe: its first call to the provider is the
   probe, and the workers starting alongside defer instead of starting and having their calls refused. A run
-  put off, or ending without calling the provider, gives the probe back. During an outage, queued jobs wait
+  put off, or ending without calling the provider, gives the probe back. The probe is kept for at most one
+  cooldown (30 s): a run that has not called the provider by then no longer holds the others back, the next
+  run to start may take the probe, and the first run's later call is then refused like any other. During an outage, queued jobs wait
   for the provider instead of completing without enrichment.
 - **R2, what is a failure.** Transport errors, timeouts, 5xx, 408 and 429 count, and so do the answers
   that fail every call until the operator acts: a refused key (401, 403, kit's auth and permission errors)
