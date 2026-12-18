@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/projection"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -106,24 +107,39 @@ func reindexRowTx(ctx context.Context, tx *sql.Tx, id string) error {
 		}
 		return fmt.Errorf("load: %w", err)
 	}
+	cols := storage.MaskedPIIColumns()
+	storedPII := make([]string, len(cols))
 	var stored, storedMasked string
+	dest := make([]any, 0, 2+len(cols))
+	dest = append(dest, &stored, &storedMasked)
+	for i := range storedPII {
+		dest = append(dest, &storedPII[i])
+	}
+	// #nosec G202 -- cols are storage.MaskedPIIColumns, fixed names.
 	if err := tx.QueryRowContext(ctx,
-		`SELECT projected_fts_body, projected_fts_body_masked FROM objects WHERE id = ?`, id).Scan(&stored, &storedMasked); err != nil {
+		`SELECT projected_fts_body, projected_fts_body_masked, `+strings.Join(cols, ", ")+` FROM objects WHERE id = ?`, id).Scan(dest...); err != nil {
 		return fmt.Errorf("load body: %w", err)
 	}
 
 	index := projection.ProjectIndex(obj)
 	body := index.FTSBody
-	if body != stored || index.MaskedFTSBody != storedMasked {
+	piiChanged := false
+	for i, v := range maskedPIIArgs(index) {
+		s, ok := v.(string)
+		piiChanged = piiChanged || !ok || s != storedPII[i]
+	}
+	if body != stored || index.MaskedFTSBody != storedMasked || piiChanged {
 		// Same order as Update: drop the entries while the row still holds
 		// the old bodies, rewrite, then index the new bodies.
 		if err := deleteObjectFTSTx(ctx, tx, id); err != nil {
 			return fmt.Errorf("drop fts entry: %w", err)
 		}
+		args := append([]any{body, index.MaskedFTSBody}, maskedPIIArgs(index)...)
+		// #nosec G202 -- maskedPIISets names storage.MaskedPIIColumns, fixed names.
 		if _, err := tx.ExecContext(ctx,
-			`UPDATE objects SET projected_fts_body = ?, projected_fts_body_masked = ?,
+			`UPDATE objects SET projected_fts_body = ?, projected_fts_body_masked = ?, `+maskedPIISets+`,
 			        fts_indexed = CASE WHEN ? != '' THEN 1 ELSE fts_indexed END
-			  WHERE id = ?`, body, index.MaskedFTSBody, body, id); err != nil {
+			  WHERE id = ?`, append(args, body, id)...); err != nil {
 			return fmt.Errorf("write body: %w", err)
 		}
 		if err := insertObjectFTSTx(ctx, tx, id, index); err != nil {

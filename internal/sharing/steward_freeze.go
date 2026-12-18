@@ -21,11 +21,9 @@ import (
 // The policies are ordered by name and a repeat counts once, so equal
 // audiences freeze to equal scopes and digests.
 //
-// A policy's redact is frozen unchanged into its spec. Masking is inert
-// today for the members and the steward alike; once it lands it masks
-// for the steward exactly as for the members, so the elevated view
-// never shows more than a member sees (the scope Redacts, and the
-// approvers are told the masking is not applied yet).
+// A policy's redact is frozen unchanged into its spec and masks for the
+// steward exactly as for the members, so the elevated view never shows
+// more than a member sees.
 //
 // What a steward scope never opens is dropped, and the capabilities
 // dropped are returned, sorted, for the approvers to see: mcp and

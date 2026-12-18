@@ -55,7 +55,12 @@ const FTSSignatureID = "objects_fts"
 // carries projected_fts_body_masked, the body with classed parts removed
 // (a structured type's searchable minimum). Rows stamped v4 have an empty
 // masked body, so the re-projection fills it.
-const ProjectionVersion = "v5"
+// v6 = v5 with PII masked in the masked projection (ADR-080 §7): every
+// email, phone number and IP address in projected_fts_body_masked is
+// replaced by its category, and the values move to the per-category
+// projected_fts_pii_* columns. Rows stamped v5 still hold the values
+// in their masked body, so the re-projection rewrites it.
+const ProjectionVersion = "v6"
 
 // SQLiteFTSTokenizer is the tokenizer in use for objects_fts. The DDL does
 // not specify `tokenize=`, so FTS5 falls back to its default ("unicode61"

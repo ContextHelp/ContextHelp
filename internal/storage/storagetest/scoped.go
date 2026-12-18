@@ -12,13 +12,15 @@ import (
 
 // scopedViewer is a storage.Viewer with a fixed answer: unrestricted,
 // or restricted to predicate (? placeholders) as principal with every
-// capability unless entities is false.
+// capability unless entities is false, matching the masked index's
+// values of the PII categories in searchablePII alone.
 type scopedViewer struct {
-	unrestricted bool
-	predicate    string
-	args         []any
-	principal    string
-	noEntities   bool
+	unrestricted  bool
+	predicate     string
+	args          []any
+	principal     string
+	noEntities    bool
+	searchablePII []string
 }
 
 func (v scopedViewer) IsUnrestricted() bool                   { return v.unrestricted }
@@ -27,6 +29,7 @@ func (v scopedViewer) ObjectPredicate(string) (string, []any) { return v.predica
 func (v scopedViewer) Allows(c string) bool {
 	return c != storage.CapabilityEntities || !v.noEntities
 }
+func (v scopedViewer) SearchablePII() []string { return v.searchablePII }
 
 // Viewers the suites use: the owner, a restricted viewer no grant
 // applies to (every read answers nothing) and one that sees objects of

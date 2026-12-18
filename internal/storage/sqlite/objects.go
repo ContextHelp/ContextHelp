@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
+	"github.com/ideacrafterslabs/ctxt/internal/pii"
 	"github.com/ideacrafterslabs/ctxt/internal/projection"
 	"github.com/ideacrafterslabs/ctxt/internal/search/ftsq"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -84,16 +85,17 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
 		remind_at, reminded_at, profile_id, graph_json, projected_fts_body, source_key,
-		projection_version, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys, stance, highlight_color
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		obj.ID, obj.Type, obj.Subtype, obj.RawContent, obj.ContentType, obj.TextContent,
-		f.metadata, f.summaries, f.sections, f.tags, f.mentions,
-		f.decisions, f.tasks, obj.Pipeline, obj.Source,
-		f.influences, obj.ContentHash, obj.ReinforcementCount, f.lastReinforcedAt,
-		obj.CreatedAt.Format(time.RFC3339), obj.UpdatedAt.Format(time.RFC3339),
-		boolToInt(obj.FTSIndexed), obj.Status, obj.InboxNote,
-		f.remindAt, f.remindedAt, obj.ProfileID, graphJSON, projectedFTSBody, obj.SourceKey,
-		indexsig.ProjectionVersion, f.classes, index.MaskedFTSBody, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, boolToInt(obj.Encrypted), obj.EncryptScope, obj.DerivationSig, f.tagKeys, stanceArg(obj.Stance), highlightColorArg(obj.HighlightColor),
+		projection_version, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys, stance, highlight_color, `+maskedPIIColumnList+`
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`+maskedPIIPlaceholders+`)`,
+		append([]any{obj.ID, obj.Type, obj.Subtype, obj.RawContent, obj.ContentType, obj.TextContent,
+			f.metadata, f.summaries, f.sections, f.tags, f.mentions,
+			f.decisions, f.tasks, obj.Pipeline, obj.Source,
+			f.influences, obj.ContentHash, obj.ReinforcementCount, f.lastReinforcedAt,
+			obj.CreatedAt.Format(time.RFC3339), obj.UpdatedAt.Format(time.RFC3339),
+			boolToInt(obj.FTSIndexed), obj.Status, obj.InboxNote,
+			f.remindAt, f.remindedAt, obj.ProfileID, graphJSON, projectedFTSBody, obj.SourceKey,
+			indexsig.ProjectionVersion, f.classes, index.MaskedFTSBody, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, boolToInt(obj.Encrypted), obj.EncryptScope, obj.DerivationSig, f.tagKeys, stanceArg(obj.Stance), highlightColorArg(obj.HighlightColor),
+		}, maskedPIIArgs(index)...)...,
 	)
 	if err != nil {
 		if errors.Is(constraintErr(err), storage.ErrAlreadyExists) {
@@ -117,8 +119,10 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 }
 
 // insertObjectFTSTx indexes the object's projected bodies: the raw one
-// in objects_fts and the masked one in objects_fts_masked (ADR-080 §7).
-// An empty body is not indexed (see deleteObjectFTSTx).
+// in objects_fts and the masked one, with its PII values per category,
+// in objects_fts_masked (ADR-080 §7). An empty body is not indexed (see
+// deleteObjectFTSTx). The objects row must already hold what is
+// indexed: the FTS tables read their content there.
 func insertObjectFTSTx(ctx context.Context, tx *sql.Tx, id string, index storage.IndexProjection) error {
 	if index.FTSBody != "" {
 		if _, err := tx.ExecContext(ctx,
@@ -128,14 +132,39 @@ func insertObjectFTSTx(ctx context.Context, tx *sql.Tx, id string, index storage
 		}
 	}
 	if index.MaskedFTSBody != "" {
+		cols := storage.MaskedPIIColumns()
+		args := append([]any{id, id, index.MaskedFTSBody}, maskedPIIArgs(index)...)
+		// #nosec G202 -- cols are storage.MaskedPIIColumns, fixed names.
 		if _, err := tx.ExecContext(ctx,
-			`INSERT INTO objects_fts_masked(rowid, id, projected_fts_body_masked) VALUES ((SELECT rowid FROM objects WHERE id = ?), ?, ?)`,
-			id, id, index.MaskedFTSBody); err != nil {
+			`INSERT INTO objects_fts_masked(rowid, id, projected_fts_body_masked, `+strings.Join(cols, ", ")+`)
+			 VALUES ((SELECT rowid FROM objects WHERE id = ?), ?, ?`+strings.Repeat(", ?", len(cols))+`)`,
+			args...); err != nil {
 			return fmt.Errorf("masked: %w", err)
 		}
 	}
 	return nil
 }
+
+// maskedPIIArgs returns index's PII values in storage.MaskedPIIColumns
+// order.
+func maskedPIIArgs(index storage.IndexProjection) []any {
+	out := make([]any, len(pii.Categories))
+	for i, c := range pii.Categories {
+		out[i] = index.MaskedPII[c]
+	}
+	return out
+}
+
+// The masked PII columns as the object writes name them: the column
+// list, its placeholders (each after a comma) and the SET list, in
+// storage.MaskedPIIColumns order (maskedPIIArgs). They are written in
+// the row's own INSERT or UPDATE, never a second statement: an UPDATE
+// moves the row's change_seq.
+var (
+	maskedPIIColumnList   = strings.Join(storage.MaskedPIIColumns(), ", ")
+	maskedPIIPlaceholders = strings.Repeat(", ?", len(storage.MaskedPIIColumns()))
+	maskedPIISets         = strings.Join(storage.MaskedPIIColumns(), " = ?, ") + " = ?"
+)
 
 func (s *ObjectStore) Get(ctx context.Context, id string) (*storage.KnowledgeObject, error) {
 	// #nosec G202 -- andScope is the viewer's compiled predicate; its values are bound in scopeArgs.
@@ -515,16 +544,17 @@ func (s *ObjectStore) updateTx(ctx context.Context, tx *sql.Tx, obj *storage.Kno
 		registry_influences=?, content_hash=?, reinforcement_count=?, last_reinforced_at=?,
 		updated_at=?, fts_indexed=?, status=?, inbox_note=?,
 		remind_at=?, reminded_at=?, profile_id=?, graph_json=?, projected_fts_body=?, source_key=?,
-		projection_version=?, classes=?, projected_fts_body_masked=?, session_id=?, expires_at=?, expiry_scope=?, encrypted=?, encrypt_scope=?, tag_keys=?
+		projection_version=?, classes=?, projected_fts_body_masked=?, session_id=?, expires_at=?, expiry_scope=?, encrypted=?, encrypt_scope=?, tag_keys=?, `+maskedPIISets+`
 	WHERE id=?`,
-		obj.Type, obj.Subtype, obj.RawContent, obj.ContentType, obj.TextContent,
-		f.metadata, f.summaries, f.sections, f.tags, f.mentions,
-		f.decisions, f.tasks, obj.Pipeline, obj.Source,
-		f.influences, obj.ContentHash, obj.ReinforcementCount, f.lastReinforcedAt,
-		obj.UpdatedAt.Format(time.RFC3339),
-		boolToInt(obj.FTSIndexed), obj.Status, obj.InboxNote,
-		f.remindAt, f.remindedAt, obj.ProfileID, graphJSON, projectedFTSBody, obj.SourceKey,
-		indexsig.ProjectionVersion, f.classes, index.MaskedFTSBody, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, boolToInt(obj.Encrypted), obj.EncryptScope, f.tagKeys, obj.ID,
+		append([]any{obj.Type, obj.Subtype, obj.RawContent, obj.ContentType, obj.TextContent,
+			f.metadata, f.summaries, f.sections, f.tags, f.mentions,
+			f.decisions, f.tasks, obj.Pipeline, obj.Source,
+			f.influences, obj.ContentHash, obj.ReinforcementCount, f.lastReinforcedAt,
+			obj.UpdatedAt.Format(time.RFC3339),
+			boolToInt(obj.FTSIndexed), obj.Status, obj.InboxNote,
+			f.remindAt, f.remindedAt, obj.ProfileID, graphJSON, projectedFTSBody, obj.SourceKey,
+			indexsig.ProjectionVersion, f.classes, index.MaskedFTSBody, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, boolToInt(obj.Encrypted), obj.EncryptScope, f.tagKeys,
+		}, append(maskedPIIArgs(index), obj.ID)...)...,
 	)
 	if err != nil {
 		return fmt.Errorf("update object: %w", err)
@@ -1288,10 +1318,13 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 	}
 
 	// A restricted viewer searches the masked shadow index (ADR-080
-	// §7): terms a viewer may not see never match, rank or count.
+	// §7): terms a viewer may not see never match, rank or count. The
+	// column filter keeps the match to the masked body and the PII
+	// values of the categories the viewer's policies leave unmasked.
 	fts := "objects_fts"
 	if s.scope != nil {
 		fts = "objects_fts_masked"
+		query = s.scope.MaskedFTS5Filter() + " : (" + query + ")"
 	}
 	// #nosec G201 -- fts is one of two literal table names.
 	q := fmt.Sprintf(`

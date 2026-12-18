@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
+	"github.com/ideacrafterslabs/ctxt/internal/pii"
 	"github.com/ideacrafterslabs/ctxt/internal/projection"
 	"github.com/ideacrafterslabs/ctxt/internal/search/ftsq"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -77,7 +78,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
 		remind_at, reminded_at, graph_json, source_key, projected_fts_body,
-		projection_version, profile_id, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys, stance, highlight_color
+		projection_version, profile_id, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys, stance, highlight_color, `+maskedPIIColumnList+`
 	) VALUES (
 		$1, $2, $3, $4, $5, $6,
 		$7, $8, $9, $10, $11,
@@ -85,15 +86,16 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		$16, $17, $18, $19,
 		$20, $21, $22, $23, $24,
 		$25, $26, $27, $28, $29,
-		$30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42
+		$30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42`+maskedPIIPlaceholders(43)+`
 	)`,
-		obj.ID, obj.Type, obj.Subtype, w.rawContent, obj.ContentType, w.textContent,
-		w.metadata, w.summaries, f.sections, f.tags, f.mentions,
-		f.decisions, f.tasks, obj.Pipeline, obj.Source,
-		f.influences, obj.ContentHash, obj.ReinforcementCount, f.lastReinforcedAt,
-		obj.CreatedAt.UTC(), obj.UpdatedAt.UTC(), w.ftsIndexed, obj.Status, obj.InboxNote,
-		f.remindAt, f.remindedAt, w.graphJSON, obj.SourceKey, w.ftsBody,
-		indexsig.ProjectionVersion, obj.ProfileID, f.classes, w.maskedFTS, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, obj.Encrypted, obj.EncryptScope, obj.DerivationSig, f.tagKeys, stanceArg(obj.Stance), highlightColorArg(obj.HighlightColor),
+		append([]any{obj.ID, obj.Type, obj.Subtype, w.rawContent, obj.ContentType, w.textContent,
+			w.metadata, w.summaries, f.sections, f.tags, f.mentions,
+			f.decisions, f.tasks, obj.Pipeline, obj.Source,
+			f.influences, obj.ContentHash, obj.ReinforcementCount, f.lastReinforcedAt,
+			obj.CreatedAt.UTC(), obj.UpdatedAt.UTC(), w.ftsIndexed, obj.Status, obj.InboxNote,
+			f.remindAt, f.remindedAt, w.graphJSON, obj.SourceKey, w.ftsBody,
+			indexsig.ProjectionVersion, obj.ProfileID, f.classes, w.maskedFTS, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, obj.Encrypted, obj.EncryptScope, obj.DerivationSig, f.tagKeys, stanceArg(obj.Stance), highlightColorArg(obj.HighlightColor),
+		}, w.maskedPII(index)...)...,
 	)
 	if err != nil {
 		if errors.Is(constraintErr(err), storage.ErrAlreadyExists) {
@@ -413,16 +415,17 @@ func (s *ObjectStore) updateTx(ctx context.Context, tx *sql.Tx, obj *storage.Kno
 		reinforcement_count=$17, last_reinforced_at=$18,
 		updated_at=$19, fts_indexed=$20, status=$21, inbox_note=$22,
 		remind_at=$23, reminded_at=$24, graph_json=$25, projected_fts_body=$26,
-		projection_version=$27, profile_id=$28, classes=$29, projected_fts_body_masked=$30, session_id=$31, expires_at=$32, expiry_scope=$33, encrypted=$34, encrypt_scope=$35, tag_keys=$37
+		projection_version=$27, profile_id=$28, classes=$29, projected_fts_body_masked=$30, session_id=$31, expires_at=$32, expiry_scope=$33, encrypted=$34, encrypt_scope=$35, tag_keys=$37, `+maskedPIISets(38)+`
 	WHERE id=$36`,
-		obj.Type, obj.Subtype, w.rawContent, obj.ContentType, w.textContent,
-		w.metadata, w.summaries, f.sections, f.tags, f.mentions,
-		f.decisions, f.tasks, obj.Pipeline, obj.Source,
-		f.influences, obj.ContentHash,
-		obj.ReinforcementCount, f.lastReinforcedAt,
-		obj.UpdatedAt.UTC(), w.ftsIndexed, obj.Status, obj.InboxNote,
-		f.remindAt, f.remindedAt, w.graphJSON, w.ftsBody,
-		indexsig.ProjectionVersion, obj.ProfileID, f.classes, w.maskedFTS, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, obj.Encrypted, obj.EncryptScope, obj.ID, f.tagKeys,
+		append([]any{obj.Type, obj.Subtype, w.rawContent, obj.ContentType, w.textContent,
+			w.metadata, w.summaries, f.sections, f.tags, f.mentions,
+			f.decisions, f.tasks, obj.Pipeline, obj.Source,
+			f.influences, obj.ContentHash,
+			obj.ReinforcementCount, f.lastReinforcedAt,
+			obj.UpdatedAt.UTC(), w.ftsIndexed, obj.Status, obj.InboxNote,
+			f.remindAt, f.remindedAt, w.graphJSON, w.ftsBody,
+			indexsig.ProjectionVersion, obj.ProfileID, f.classes, w.maskedFTS, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, obj.Encrypted, obj.EncryptScope, obj.ID, f.tagKeys,
+		}, w.maskedPII(index)...)...,
 	)
 	if err != nil {
 		return fmt.Errorf("update object: %w", err)
@@ -765,12 +768,14 @@ func (s *ObjectStore) VectorSearch(ctx context.Context, q storage.VectorQuery, f
 	args = append(args, ma...)
 
 	// The owner ranks the raw variant. A restricted viewer ranks the
-	// masked variant where an object has one and its raw row otherwise
-	// (ADR-080 §7), over the objects its scope selects, filtered before
-	// ranking: the predicate sits in the KNN query.
+	// masked variant where an object has one and otherwise its raw row,
+	// only when the object's index row lets the raw vector stand in
+	// (storage.RawVectorStandsIn), over the objects its scope selects,
+	// filtered before ranking: the predicate sits in the KNN query.
 	conditions = append(conditions, "e.variant = '"+storage.EmbeddingVariantRaw+"'")
 	if s.scope != nil {
 		conditions[len(conditions)-1] = `(e.variant = '` + storage.EmbeddingVariantMasked + `' OR (e.variant = '` + storage.EmbeddingVariantRaw + `'
+			AND ` + storage.RawVectorStandsIn("objects") + `
 			AND NOT EXISTS (SELECT 1 FROM embeddings m WHERE m.object_id = e.object_id AND m.model_id = e.model_id
 				AND m.chunk_idx = e.chunk_idx AND m.variant = '` + storage.EmbeddingVariantMasked + `')))`
 		clause, sargs := andObjectIn("objects.id", s.scope, &idx)
@@ -889,10 +894,12 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 	// Filter placeholders number themselves from $2, mirroring the SQLite
 	// filter shape (status + type + profile + metadata facets).
 	// A restricted viewer searches the masked shadow tsvector (ADR-080
-	// §7): terms a viewer may not see never match, rank or count.
+	// §7): terms a viewer may not see never match, rank or count. The
+	// PII values of the categories its policies leave unmasked are
+	// concatenated to it, so they match as SQLite's column filter does.
 	fts := "fts"
 	if s.scope != nil {
-		fts = "fts_masked"
+		fts = s.scope.MaskedTSVector()
 	}
 	conditions := []string{fts + " @@ q"}
 	args := []any{query}
@@ -1631,4 +1638,39 @@ func (s *ObjectStore) graphWithStoredMark(ctx context.Context, tx *sql.Tx, obj *
 		return nil, err
 	}
 	return storage.KeepStoredMark(obj.Graph, storage.GraphJSONMarked(stored)), nil
+}
+
+// maskedPIIArgs returns index's PII values in storage.MaskedPIIColumns
+// order.
+func maskedPIIArgs(index storage.IndexProjection) []any {
+	out := make([]any, len(pii.Categories))
+	for i, c := range pii.Categories {
+		out[i] = index.MaskedPII[c]
+	}
+	return out
+}
+
+// maskedPIIColumnList names the masked PII columns, in
+// storage.MaskedPIIColumns order (maskedPIIArgs). They are written in
+// the row's own INSERT or UPDATE, never a second statement.
+var maskedPIIColumnList = strings.Join(storage.MaskedPIIColumns(), ", ")
+
+// maskedPIIPlaceholders is ", $from, $from+1, ..." for the masked PII
+// columns.
+func maskedPIIPlaceholders(from int) string {
+	var b strings.Builder
+	for i := range storage.MaskedPIIColumns() {
+		fmt.Fprintf(&b, ", $%d", from+i)
+	}
+	return b.String()
+}
+
+// maskedPIISets is "col = $from, ..." for the masked PII columns.
+func maskedPIISets(from int) string {
+	cols := storage.MaskedPIIColumns()
+	sets := make([]string, len(cols))
+	for i, c := range cols {
+		sets[i] = fmt.Sprintf("%s = $%d", c, from+i)
+	}
+	return strings.Join(sets, ", ")
 }

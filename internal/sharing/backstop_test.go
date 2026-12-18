@@ -36,7 +36,7 @@ func run(t *testing.T, body string, paths []sharing.IDPath, l *sharing.Ledger) s
 // others stay as they were.
 func TestBackstopStripsUnreleasedListElements(t *testing.T) {
 	l := ledgerWith([]string{"a", "b"}, nil, nil)
-	res := run(t, `{"data":[{"id":"a","x":1},{"id":"hidden","x":2},{"id":"b"}],"total":3}`, sharing.HTTPPaths(sharing.ShapeObjects), l)
+	res := run(t, `{"data":[{"id":"a","x":1},{"id":"hidden","x":2},{"id":"b"}],"total":3}`, sharing.HTTPPaths(sharing.ShapeObjects, ""), l)
 	assert.JSONEq(t, `{"data":[{"id":"a","x":1},{"id":"b"}],"total":3}`, string(res.Body))
 	assert.Equal(t, []string{"data[].id=hidden"}, res.Hits)
 	assert.False(t, res.Absent)
@@ -45,10 +45,10 @@ func TestBackstopStripsUnreleasedListElements(t *testing.T) {
 // A root id not in the ledger marks the body absent.
 func TestBackstopRootIDMarksAbsent(t *testing.T) {
 	l := ledgerWith([]string{"a"}, nil, nil)
-	res := run(t, `{"id":"hidden","type":"note"}`, sharing.HTTPPaths(sharing.ShapeObjects), l)
+	res := run(t, `{"id":"hidden","type":"note"}`, sharing.HTTPPaths(sharing.ShapeObjects, ""), l)
 	assert.True(t, res.Absent)
 	assert.Contains(t, res.Hits, "id=hidden")
-	ok := run(t, `{"id":"a","type":"note"}`, sharing.HTTPPaths(sharing.ShapeObjects), l)
+	ok := run(t, `{"id":"a","type":"note"}`, sharing.HTTPPaths(sharing.ShapeObjects, ""), l)
 	assert.False(t, ok.Absent)
 	assert.Empty(t, ok.Hits)
 }
@@ -63,7 +63,7 @@ func TestBackstopLinkHops(t *testing.T) {
 		{"from":"a","object_id":"a","edge":{"id":"e2","from_id":"a","to_id":"ctxt://entity/person.sarah"}},
 		{"from":"a","object_id":"a","edge":{"id":"e3","from_id":"a","to_id":"ctxt://entity/person.secret"}}
 	]}`
-	res := run(t, body, sharing.HTTPPaths(sharing.ShapeObjects), l)
+	res := run(t, body, sharing.HTTPPaths(sharing.ShapeObjects, ""), l)
 	var out struct {
 		Data []struct {
 			Edge struct{ ID string } `json:"edge"`
@@ -82,7 +82,7 @@ func TestBackstopLinkHops(t *testing.T) {
 func TestBackstopNodeIDsAndSourceIDs(t *testing.T) {
 	l := ledgerWith([]string{"a"}, nil, nil)
 	body := `{"id":"a","graph":{"nodes":[{"id":"a/section/0"},{"id":"hidden/section/0"}]},"metadata":{"source_ids":["a","hidden"]}}`
-	res := run(t, body, sharing.HTTPPaths(sharing.ShapeObjects), l)
+	res := run(t, body, sharing.HTTPPaths(sharing.ShapeObjects, ""), l)
 	assert.JSONEq(t, `{"id":"a","graph":{"nodes":[{"id":"a/section/0"}]},"metadata":{"source_ids":["a"]}}`, string(res.Body))
 	assert.Len(t, res.Hits, 2)
 }
@@ -91,9 +91,9 @@ func TestBackstopNodeIDsAndSourceIDs(t *testing.T) {
 // route declared; an object route's walker never looks at slugs.
 func TestBackstopEntities(t *testing.T) {
 	l := ledgerWith(nil, []string{"person.sarah"}, nil)
-	res := run(t, `{"data":[{"slug":"person.sarah"},{"slug":"person.secret"}]}`, sharing.HTTPPaths(sharing.ShapeEntities), l)
+	res := run(t, `{"data":[{"slug":"person.sarah"},{"slug":"person.secret"}]}`, sharing.HTTPPaths(sharing.ShapeEntities, ""), l)
 	assert.JSONEq(t, `{"data":[{"slug":"person.sarah"}]}`, string(res.Body))
-	root := run(t, `{"slug":"person.secret","title":"Secret"}`, sharing.HTTPPaths(sharing.ShapeEntities), l)
+	root := run(t, `{"slug":"person.secret","title":"Secret"}`, sharing.HTTPPaths(sharing.ShapeEntities, ""), l)
 	assert.True(t, root.Absent)
 }
 
@@ -103,7 +103,7 @@ func TestBackstopSearchGraph(t *testing.T) {
 	l := ledgerWith([]string{"a"}, []string{"person.sarah"}, nil)
 	body := `{"nodes":{"query":{},"obj:a":{},"obj:hidden":{},"ent:person.sarah":{},"ent:person.secret":{}},
 		"edges":[{"source":"query","target":"obj:a"},{"source":"query","target":"obj:hidden"},{"source":"obj:a","target":"ent:person.secret"}]}`
-	res := run(t, body, sharing.HTTPPaths(sharing.ShapeMixed), l)
+	res := run(t, body, sharing.HTTPPaths(sharing.ShapeMixed, ""), l)
 	assert.JSONEq(t, `{"nodes":{"query":{},"obj:a":{},"ent:person.sarah":{}},"edges":[{"source":"query","target":"obj:a"}]}`, string(res.Body))
 	assert.Len(t, res.Hits, 4)
 }
@@ -116,7 +116,7 @@ func TestBackstopMCPNestedResults(t *testing.T) {
 	body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{
 		"content": []map[string]any{{"type": "text", "text": inner}},
 	}})
-	res := run(t, string(body), sharing.HTTPPaths(sharing.ShapeObjects), l)
+	res := run(t, string(body), sharing.HTTPPaths(sharing.ShapeObjects, ""), l)
 	var out struct {
 		Result struct {
 			Content []struct{ Text string } `json:"content"`
@@ -150,11 +150,11 @@ func TestBackstopCanary(t *testing.T) {
 // are paths; with none the canary still runs on the text.
 func TestBackstopNotJSON(t *testing.T) {
 	l := ledgerWith(nil, nil, nil, sharing.Withheld{Category: "note", Value: "prefers mornings"})
-	_, err := sharing.Backstop([]byte("plain text"), sharing.HTTPPaths(sharing.ShapeObjects), l)
+	_, err := sharing.Backstop([]byte("plain text"), sharing.HTTPPaths(sharing.ShapeObjects, ""), l)
 	assert.ErrorIs(t, err, sharing.ErrNotJSON)
 	res := run(t, "she prefers mornings", nil, l)
 	assert.Equal(t, "she [note]", string(res.Body))
-	empty := run(t, "", sharing.HTTPPaths(sharing.ShapeObjects), l)
+	empty := run(t, "", sharing.HTTPPaths(sharing.ShapeObjects, ""), l)
 	assert.Empty(t, empty.Hits)
 }
 
@@ -162,11 +162,11 @@ func TestBackstopNotJSON(t *testing.T) {
 func TestBackstopLeavesOtherBodiesAlone(t *testing.T) {
 	l := ledgerWith([]string{"a"}, nil, nil)
 	env := `{"error":{"code":"NOT_FOUND","message":"object not found","details":{}}}`
-	res := run(t, env, sharing.HTTPPaths(sharing.ShapeObjects), l)
+	res := run(t, env, sharing.HTTPPaths(sharing.ShapeObjects, ""), l)
 	assert.JSONEq(t, env, string(res.Body))
 	assert.Empty(t, res.Hits)
 	whoami := `{"principal":"prn_x","roles":["reader"],"shared":{"owner":"Owner","policies":["colleagues-network"]}}`
-	res = run(t, whoami, sharing.HTTPPaths(sharing.ShapeNone), l)
+	res = run(t, whoami, sharing.HTTPPaths(sharing.ShapeNone, ""), l)
 	assert.JSONEq(t, whoami, string(res.Body))
 }
 
@@ -184,7 +184,7 @@ func TestBackstopGRPCPaths(t *testing.T) {
 
 func TestBackstopHitsCount(t *testing.T) {
 	before := sharing.BackstopHits()
-	run(t, `{"data":[{"id":"hidden"}]}`, sharing.HTTPPaths(sharing.ShapeObjects), ledgerWith(nil, nil, nil))
+	run(t, `{"data":[{"id":"hidden"}]}`, sharing.HTTPPaths(sharing.ShapeObjects, ""), ledgerWith(nil, nil, nil))
 	assert.Equal(t, before+1, sharing.BackstopHits())
 }
 
@@ -200,13 +200,13 @@ func TestBackstopScopedCanary(t *testing.T) {
 	body := `{"data":[{"id":"a","metadata":{"title":"Introduction to main > article"}},
 		{"id":"b","raw_content":"Introduction: main > article"}],
 		"explain":[{"object_id":"a","why":"Introduction"}],"note":"Introduction"}`
-	res := run(t, body, sharing.HTTPPaths(sharing.ShapeObjects), l)
+	res := run(t, body, sharing.HTTPPaths(sharing.ShapeObjects, ""), l)
 	assert.JSONEq(t, `{"data":[{"id":"a","metadata":{"title":"[content] to [content]"}},
 		{"id":"b","raw_content":"Introduction: main > article"}],
 		"explain":[{"object_id":"a","why":"[content]"}],"note":"Introduction"}`, string(res.Body))
 	assert.ElementsMatch(t, []string{"canary:content", "canary:content", "canary:content"}, res.Hits)
 
-	other := run(t, `{"id":"b","raw_content":"Introduction"}`, sharing.HTTPPaths(sharing.ShapeObjects), l)
+	other := run(t, `{"id":"b","raw_content":"Introduction"}`, sharing.HTTPPaths(sharing.ShapeObjects, ""), l)
 	assert.Empty(t, other.Hits)
 	assert.JSONEq(t, `{"id":"b","raw_content":"Introduction"}`, string(other.Body))
 }
@@ -224,4 +224,61 @@ func TestBackstopScopedCanaryInText(t *testing.T) {
 	res := run(t, body, nil, l)
 	assert.Equal(t, "## [content]\n\nFrom `[content]`; she [note].\n", string(res.Body))
 	assert.ElementsMatch(t, []string{"canary:note", "canary:content", "canary:content"}, res.Hits)
+}
+
+// The request's own query comes back as sent: the canary passes the
+// echo by, so a guessed value answers alike whether or not a released
+// object holds it, and still replaces the value anywhere else.
+func TestBackstopEchoedQuery(t *testing.T) {
+	const email = "sarah.lee@acme.example"
+	l := ledgerWith([]string{"a"}, nil, nil, sharing.Withheld{Category: "email", Value: email})
+
+	t.Run("find", func(t *testing.T) {
+		body := `{"query":"` + email + `","objects":[{"id":"a","text_content":"write ` + email + `"}]}`
+		res := run(t, body, sharing.HTTPPaths(sharing.ShapeObjects, sharing.FindRoute), l)
+		assert.JSONEq(t, `{"query":"`+email+`","objects":[{"id":"a","text_content":"write [email]"}]}`, string(res.Body))
+		assert.Equal(t, []string{"canary:email"}, res.Hits, "the snippet is a hit, the echo is not")
+
+		echoOnly := run(t, `{"query":"x`+email+`x","objects":[{"id":"a","text_content":"write [email]"}]}`, sharing.HTTPPaths(sharing.ShapeObjects, sharing.FindRoute), l)
+		assert.Empty(t, echoOnly.Hits)
+		assert.Contains(t, string(echoOnly.Body), `"query":"x`+email+`x"`)
+	})
+
+	t.Run("mcp search", func(t *testing.T) {
+		inner := `{"query":"` + email + `","results":[{"id":"a","snippet":"write ` + email + `"},{"id":"hidden","snippet":"x"}]}`
+		body, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "result": map[string]any{
+			"content": []map[string]any{{"type": "text", "text": inner}},
+		}})
+		res := run(t, string(body), sharing.HTTPPaths(sharing.ShapeObjects, ""), l)
+		var out struct {
+			Result struct {
+				Content []struct{ Text string } `json:"content"`
+			} `json:"result"`
+		}
+		require.NoError(t, json.Unmarshal(res.Body, &out))
+		require.Len(t, out.Result.Content, 1)
+		assert.JSONEq(t, `{"query":"`+email+`","results":[{"id":"a","snippet":"write [email]"}]}`, out.Result.Content[0].Text)
+		assert.ElementsMatch(t, []string{"result.content[].text!json.results[].id=hidden", "canary:email"}, res.Hits)
+	})
+
+	t.Run("search graph", func(t *testing.T) {
+		body := `{"graph":{"metadata":{"query":"` + email + `","fts_query":"` + email + `"},"nodes":{"query":{"label":"` + email + `"},"obj:a":{"label":"write ` + email + `"}}}}`
+		res := run(t, body, sharing.HTTPPaths(sharing.ShapeMixed, ""), l)
+		assert.JSONEq(t, `{"graph":{"metadata":{"query":"`+email+`","fts_query":"`+email+`"},"nodes":{"query":{"label":"`+email+`"},"obj:a":{"label":"write [email]"}}}}`, string(res.Body))
+		assert.Equal(t, []string{"canary:email"}, res.Hits)
+	})
+
+	t.Run("not an echo on other routes", func(t *testing.T) {
+		res := run(t, `{"query":"`+email+`"}`, sharing.HTTPPaths(sharing.ShapeEntities, ""), l)
+		assert.Equal(t, []string{"canary:email"}, res.Hits, "a shape without the echo path checks the field")
+	})
+
+	t.Run("a query key of another objects route is checked", func(t *testing.T) {
+		// A saved search, say, returns a stored query: not the
+		// request's own input, so the canary checks it.
+		body := `{"query":"` + email + `","objects":[{"id":"a","text_content":"write [email]"}]}`
+		res := run(t, body, sharing.HTTPPaths(sharing.ShapeObjects, "GET /searches/{id}"), l)
+		assert.Equal(t, []string{"canary:email"}, res.Hits)
+		assert.NotContains(t, string(res.Body), email)
+	})
 }

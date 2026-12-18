@@ -144,9 +144,9 @@ func (c compiler) comparison(n ComparisonNode) (string, []any, error) {
 		return c.related(n)
 	}
 
-	// Similar field: FTS5 MATCH (SQLite only).
+	// Similar field: the dialect's full-text index.
 	if n.Field == "similar" {
-		return compileSimilar(d, n)
+		return c.similar(n)
 	}
 
 	// Class field: JSON array membership over objects.classes.
@@ -393,16 +393,37 @@ func (c compiler) related(n ComparisonNode) (string, []any, error) {
 // from, so compiled predicates and the column can never disagree.
 const PostgresFTSRegconfig = ftsq.PostgresRegconfig
 
-// compileSimilar emits a full-text predicate against the dialect's FTS
-// index: FTS5 MATCH on SQLite, websearch_to_tsquery over the generated
-// tsvector column on Postgres.
-func compileSimilar(d Dialect, n ComparisonNode) (string, []any, error) {
+// similar emits a full-text predicate against the dialect's FTS index:
+// FTS5 MATCH on SQLite, websearch_to_tsquery over the generated tsvector
+// column on Postgres. Under a scope it matches the masked index as the
+// drivers' full-text search does (ADR-080 §7): the masked body and the
+// PII values of the categories the viewer's policies leave unmasked,
+// with the value quoted as that search quotes it, so a masked value or
+// a withheld part is never a term.
+func (c compiler) similar(n ComparisonNode) (string, []any, error) {
 	if n.Operator != OpEq {
 		return "", nil, fmt.Errorf("similar field only supports == operator")
 	}
-	if d == DialectPostgres {
-		return "id IN (SELECT id FROM objects WHERE fts @@ websearch_to_tsquery(?, ?))",
+	if c.dialect == DialectPostgres {
+		vector := "fts"
+		if c.scope != nil {
+			vector = c.scope.MaskedTSVector()
+		}
+		// #nosec G202 -- vector is a fixed column expression.
+		return "id IN (SELECT id FROM objects WHERE " + vector + " @@ websearch_to_tsquery(?, ?))",
 			[]any{PostgresFTSRegconfig, n.Value}, nil
+	}
+	if c.scope != nil {
+		v, ok := n.Value.(string)
+		if !ok {
+			return "", nil, fmt.Errorf("similar field needs a single value")
+		}
+		q := ftsq.ForSQLite(v)
+		if q == "" {
+			return "1 = 0", nil, nil
+		}
+		return "id IN (SELECT id FROM objects_fts_masked WHERE objects_fts_masked MATCH ?)",
+			[]any{c.scope.MaskedFTS5Filter() + " : (" + q + ")"}, nil
 	}
 	return "id IN (SELECT id FROM objects_fts WHERE objects_fts MATCH ?)",
 		[]any{n.Value}, nil

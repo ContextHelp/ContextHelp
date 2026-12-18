@@ -210,7 +210,7 @@ func TestCompile_RenderPlanNarrowing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := v.Plan().Masked; strings.Join(got, ",") != "address,email,phone" {
+	if got := v.Plan().Masked; strings.Join(got, ",") != "email,phone" {
 		t.Errorf("masked = %v", got)
 	}
 

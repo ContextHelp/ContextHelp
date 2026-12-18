@@ -287,6 +287,19 @@ func (c EncryptionConfig) prepareObjectWrite(
 	return out, nil
 }
 
+// maskedPII returns index's masked PII values (storage.MaskedPIIColumns
+// order) as w stores them: none when w stores no masked body (nothing
+// masked, or an encrypted row whose plaintext index is omitted).
+func (w encryptedObjectWrite) maskedPII(index storage.IndexProjection) []any {
+	values := maskedPIIArgs(index)
+	if w.maskedFTS == "" {
+		for i := range values {
+			values[i] = ""
+		}
+	}
+	return values
+}
+
 // decryptObjectRaw decrypts any encrypted text/JSON columns on a scanned object
 // row before JSON unmarshaling.
 func (c EncryptionConfig) decryptRawColumns(

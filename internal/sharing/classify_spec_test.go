@@ -108,7 +108,7 @@ func TestCompareSpecs_Components(t *testing.T) {
 		{"redact: mask added", func(p *sharing.Policy) { p.Redact.Mask = []string{"email", "phone"} }, sharing.SpecNarrower, ""},
 		{"redact: mask removed", func(p *sharing.Policy) { p.Redact.Mask = nil }, sharing.SpecWider, "redact"},
 		{"redact: reveal removed", func(p *sharing.Policy) { p.Redact.Reveal = nil }, sharing.SpecNarrower, ""},
-		{"redact: reveal added", func(p *sharing.Policy) { p.Redact.Reveal = []string{"phone", "address"} }, sharing.SpecWider, "redact"},
+		{"redact: reveal added", func(p *sharing.Policy) { p.Redact.Reveal = []string{"phone", "ip"} }, sharing.SpecWider, "redact"},
 		{"redact: empty style is category", func(p *sharing.Policy) { p.Redact.Style = "" }, sharing.SpecEqual, ""},
 		{"redact: style changed", func(p *sharing.Policy) { p.Redact.Style = sharing.RedactPartial }, sharing.SpecWider, "redact"},
 		// mixed

@@ -20,7 +20,8 @@ func Templates() []Policy {
 				"contact": {"title", "org", "role", "tags", "city"},
 				"*":       {"title", "summary", "tags", "created_at"},
 			},
-			Redact: Redact{Mask: []string{"email", "phone", "address"}, Style: RedactCategory},
+			// No "address": no rule detects a postal address reliably.
+			Redact: Redact{Mask: []string{"email", "phone"}, Style: RedactCategory},
 			Capabilities: Capabilities{
 				Search:   []string{SearchFTS, SearchVector},
 				Entities: true,

@@ -521,10 +521,11 @@ func (s *EmbeddingStore) knn(ctx context.Context, query string, blob []byte, k i
 
 // selectVariant keeps the hits of q's variant, in order. For the raw
 // variant that is the raw rows. For the masked variant it is every
-// masked row plus the raw rows of chunks that have no masked row
-// (ADR-080 §7: one vector serves both variants when nothing is
-// withheld), decided by one lookup over the raw candidates so a raw row
-// whose masked twin ranks outside the fetched window is still dropped.
+// masked row plus the raw rows of chunks that have no masked row, of
+// objects whose index row lets the raw vector stand in
+// (storage.RawVectorStandsIn: nothing masked or withheld). Both are
+// decided by lookups over the raw candidates, so a raw row whose masked
+// twin ranks outside the fetched window is still dropped.
 func (s *EmbeddingStore) selectVariant(ctx context.Context, q storage.VectorQuery, hits []variantHit) ([]storage.EmbeddingHit, error) {
 	want := q.EffectiveVariant()
 	out := make([]storage.EmbeddingHit, 0, len(hits))
@@ -542,12 +543,13 @@ func (s *EmbeddingStore) selectVariant(ctx context.Context, q storage.VectorQuer
 			rawObjects = append(rawObjects, h.ObjectID)
 		}
 	}
-	masked, err := s.maskedChunks(ctx, q.ModelID, rawObjects)
+	masked, standIn, err := s.rawStandIns(ctx, q.ModelID, rawObjects)
 	if err != nil {
 		return nil, err
 	}
 	for _, h := range hits {
-		if h.variant == want || (h.variant == storage.EmbeddingVariantRaw && !masked[chunkKey{h.ObjectID, h.ChunkIdx}]) {
+		if h.variant == want ||
+			(h.variant == storage.EmbeddingVariantRaw && standIn[h.ObjectID] && !masked[chunkKey{h.ObjectID, h.ChunkIdx}]) {
 			out = append(out, h.EmbeddingHit)
 		}
 	}
@@ -560,23 +562,24 @@ type chunkKey struct {
 	chunkIdx int
 }
 
-// maskedChunks returns the chunks of objectIDs that have a masked row
-// under modelID.
-func (s *EmbeddingStore) maskedChunks(ctx context.Context, modelID string, objectIDs []string) (map[chunkKey]bool, error) {
-	out := map[chunkKey]bool{}
-	if len(objectIDs) == 0 {
-		return out, nil
-	}
+// rawStandIns returns, for objectIDs, the chunks that have a masked row
+// under modelID and the objects whose raw rows may stand in for masked
+// ones (storage.RawVectorStandsIn).
+func (s *EmbeddingStore) rawStandIns(ctx context.Context, modelID string, objectIDs []string) (map[chunkKey]bool, map[string]bool, error) {
+	masked, standIn := map[chunkKey]bool{}, map[string]bool{}
 	for start := 0; start < len(objectIDs); start += embeddingsByIDChunk {
 		chunk := objectIDs[start:min(start+embeddingsByIDChunk, len(objectIDs))]
-		if err := s.maskedChunksOf(ctx, modelID, chunk, out); err != nil {
-			return nil, err
+		if err := s.maskedChunksOf(ctx, modelID, chunk, masked); err != nil {
+			return nil, nil, err
+		}
+		if err := s.standInsOf(ctx, chunk, standIn); err != nil {
+			return nil, nil, err
 		}
 	}
-	return out, nil
+	return masked, standIn, nil
 }
 
-// maskedChunksOf is one IN-list query of maskedChunks.
+// maskedChunksOf is one IN-list query of the masked chunks.
 func (s *EmbeddingStore) maskedChunksOf(ctx context.Context, modelID string, chunk []string, out map[chunkKey]bool) error {
 	args := make([]any, 0, len(chunk)+2)
 	args = append(args, modelID, storage.EmbeddingVariantMasked)
@@ -597,6 +600,32 @@ func (s *EmbeddingStore) maskedChunksOf(ctx context.Context, modelID string, chu
 			return err
 		}
 		out[k] = true
+	}
+	return rows.Err()
+}
+
+// standInsOf is one IN-list query of the objects whose raw rows may
+// stand in for masked ones.
+func (s *EmbeddingStore) standInsOf(ctx context.Context, chunk []string, out map[string]bool) error {
+	args := make([]any, 0, len(chunk))
+	for _, id := range chunk {
+		args = append(args, id)
+	}
+	placeholders := strings.TrimSuffix(strings.Repeat("?,", len(chunk)), ",")
+	// #nosec G202 -- placeholders are literal "?" markers and the stand-in
+	// predicate names fixed columns; every value is bound.
+	rows, err := s.db.QueryContext(ctx, `SELECT o.id FROM objects o
+		 WHERE o.id IN (`+placeholders+`) AND `+storage.RawVectorStandsIn("o"), args...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return err
+		}
+		out[id] = true
 	}
 	return rows.Err()
 }

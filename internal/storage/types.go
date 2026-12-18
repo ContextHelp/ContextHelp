@@ -197,10 +197,16 @@ type IndexProjection struct {
 	// MaskedFTSBody and MaskedEmbeddingText are the shadow projection
 	// restricted viewers search (ADR-080 §7): a structured type's
 	// searchable minimum, otherwise the body with every classed part
-	// removed. Equal to FTSBody and EmbeddingText when nothing is
-	// withheld.
+	// removed, and in either every email, phone number and IP address
+	// replaced by its category ("[email]"). Equal to FTSBody and
+	// EmbeddingText when nothing is withheld or replaced.
 	MaskedFTSBody       string `json:"masked_fts_body,omitempty"`
 	MaskedEmbeddingText string `json:"masked_embedding_text,omitempty"`
+	// MaskedPII holds the values replaced in MaskedFTSBody, per category
+	// (internal/pii), space-joined: the masked index carries them apart,
+	// and a restricted viewer matches only the categories its policies
+	// leave unmasked (Scope.SearchablePII).
+	MaskedPII map[string]string `json:"masked_pii,omitempty"`
 }
 
 // BlobMeta describes metadata for a stored blob.

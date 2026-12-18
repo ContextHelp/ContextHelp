@@ -125,10 +125,9 @@ func payloadKeys(t *testing.T, raw json.RawMessage) map[string]any {
 
 // An audience granted a policy that redacts (the colleagues-network
 // template) files and freezes: the spec keeps the policy's redact as
-// the members have it, and the payload says the masking is asked for
-// but not applied, under the digest the approvers bind to. Masking is
-// inert for members and steward alike; the elevated plan masks what
-// the policy masks.
+// the members have it, and the payload says the masking applies
+// (masking_inert false), under the digest the approvers bind to. The
+// elevated plan masks what the policy masks, as the members' does.
 func TestAsAudienceFreezesARedactingPolicy(t *testing.T) {
 	f := newFixture(t)
 	f.seedCorpus()
@@ -141,13 +140,13 @@ func TestAsAudienceFreezesARedactingPolicy(t *testing.T) {
 	scope, err := sharing.ParseStewardScope(p.Scope)
 	require.NoError(t, err)
 	require.Len(t, scope.Specs, 1)
-	assert.Equal(t, sharing.Redact{Mask: []string{"email", "phone", "address"}, Style: sharing.RedactCategory}, scope.Specs[0].Redact, "the template's redact, unchanged")
-	assert.True(t, p.MaskingInert, "the approvers see that masking is asked for but not applied")
+	assert.Equal(t, sharing.Redact{Mask: []string{"email", "phone"}, Style: sharing.RedactCategory}, scope.Specs[0].Redact, "the template's redact, unchanged")
+	assert.False(t, p.MaskingInert, "the approvers see that the masking applies")
 	assert.Equal(t, []string{"mcp"}, p.DroppedCapabilities)
 
 	// The marker is under the payload digest, as the rest of it is.
 	m := payloadKeys(t, r.Payload)
-	assert.Equal(t, true, m["masking_inert"])
+	assert.Equal(t, false, m["masking_inert"])
 	canon, err := approval.Canonicalize(r.Payload)
 	require.NoError(t, err)
 	assert.Equal(t, r.PayloadDigest, approval.Digest(canon))
@@ -165,41 +164,39 @@ func TestAsAudienceFreezesARedactingPolicy(t *testing.T) {
 	v, err := f.elevated(g)
 	require.NoError(t, err)
 	assert.Equal(t, want("c1", "c4"), f.visible(v), "what colleagues see: work and client contacts, not the personal one")
-	assert.Equal(t, []string{"address", "email", "phone"}, v.Plan().Masked, "the elevated plan carries the policy's mask")
+	assert.Equal(t, []string{"email", "phone"}, v.Plan().Masked, "the elevated plan carries the policy's mask")
 }
 
-// The payload marks masking as not applied exactly when a frozen spec
-// carries a redact: an audience policy that masks, alone or beside one
-// that does not. An audience that masks nothing, and an explicit scope,
-// carry no marker.
-func TestPayloadMarksMaskingInertWhenASpecRedacts(t *testing.T) {
-	for name, c := range map[string]struct {
-		policies map[string]string
-		want     bool
-	}{
-		"no policy redacts":  {map[string]string{"partners-policy": partnerPolicy}, false},
-		"the policy redacts": {map[string]string{sharing.TemplateColleagues: colleaguesSpec(t)}, true},
-		"one of two redacts": {map[string]string{sharing.TemplateColleagues: colleaguesSpec(t), "partners-policy": partnerPolicy}, true},
+// The payload reports masking as applied (masking_inert false, the key
+// present) whatever the scope: an audience policy that masks, alone or
+// beside one that does not, an audience that masks nothing, and an
+// explicit scope.
+func TestPayloadReportsMaskingApplied(t *testing.T) {
+	for name, policies := range map[string]map[string]string{
+		"no policy redacts":  {"partners-policy": partnerPolicy},
+		"the policy redacts": {sharing.TemplateColleagues: colleaguesSpec(t)},
+		"one of two redacts": {sharing.TemplateColleagues: colleaguesSpec(t), "partners-policy": partnerPolicy},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newFixture(t)
-			f.grantAudience("audience", c.policies)
+			f.grantAudience("audience", policies)
 			req := f.request()
 			req.Scope, req.AsAudience = nil, "audience"
 			r := f.mustFile(req)
 			p, err := steward.DecodePayload(r.Payload)
 			require.NoError(t, err)
-			assert.Equal(t, c.want, p.MaskingInert)
-			_, has := payloadKeys(t, r.Payload)["masking_inert"]
-			assert.Equal(t, c.want, has, "the key is present only when set")
+			assert.False(t, p.MaskingInert)
+			v, has := payloadKeys(t, r.Payload)["masking_inert"]
+			assert.True(t, has, "the payload states it")
+			assert.Equal(t, false, v)
 		})
 	}
 	f := newFixture(t)
 	r := f.mustFile(f.request())
 	p, err := steward.DecodePayload(r.Payload)
 	require.NoError(t, err)
-	assert.False(t, p.MaskingInert, "an explicit scope carries no redact")
-	assert.NotContains(t, payloadKeys(t, r.Payload), "masking_inert")
+	assert.False(t, p.MaskingInert)
+	assert.Equal(t, false, payloadKeys(t, r.Payload)["masking_inert"])
 }
 
 // An explicit scope that names redact is still refused, whatever its

@@ -14,6 +14,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/ideacrafterslabs/ctxt/internal/pii"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -36,14 +37,17 @@ type Policy struct {
 	// covers every type without its own entry, and the "*" field, alone
 	// in a list, renders every field of the type (FieldAll).
 	Fields map[string][]string `yaml:"fields,omitempty" json:"fields,omitempty"`
-	// Redact is accepted and stored but inert until span masking lands
-	// (plan Phase 4).
+	// Redact masks PII categories in the visible text of what the
+	// policy releases, and in the search index its viewers match.
 	Redact       Redact       `yaml:"redact,omitempty" json:"redact,omitempty"`
 	Capabilities Capabilities `yaml:"capabilities,omitempty" json:"capabilities,omitempty"`
 }
 
 // Redact names the PII categories masked or revealed in visible text,
-// and how a masked value is shown.
+// and how a masked value is shown. The categories are those
+// internal/pii detects (email, ip, phone); a category without a
+// detection rule (a postal address) is refused, never accepted and
+// left unmasked. Reveal overrides Mask for its categories.
 type Redact struct {
 	Mask   []string `yaml:"mask,omitempty" json:"mask,omitempty"`
 	Reveal []string `yaml:"reveal,omitempty" json:"reveal,omitempty"`
@@ -101,7 +105,6 @@ const metadataFieldPrefix = "metadata."
 var (
 	fieldNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 	typeNamePattern  = regexp.MustCompile(`^(\*|[a-z][a-z0-9_.-]*)$`)
-	categoryPattern  = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
 )
 
 // ParsePolicy decodes one policy from its YAML form and validates it.
@@ -255,14 +258,29 @@ func (r Redact) validate() []error {
 	default:
 		errs = append(errs, fmt.Errorf("redact.style %q: want %s or %s", r.Style, RedactCategory, RedactPartial))
 	}
-	for name, cats := range map[string][]string{"mask": r.Mask, "reveal": r.Reveal} {
-		for _, c := range cats {
-			if !categoryPattern.MatchString(c) {
-				errs = append(errs, fmt.Errorf("redact.%s: category %q: want a lowercase name", name, c))
+	for _, part := range []struct {
+		name string
+		cats []string
+	}{{"mask", r.Mask}, {"reveal", r.Reveal}} {
+		for _, c := range part.cats {
+			if err := pii.CheckCategory(c); err != nil {
+				errs = append(errs, fmt.Errorf("redact.%s: %w", part.name, err))
 			}
 		}
 	}
 	return errs
+}
+
+// Effective returns the categories r masks: Mask without Reveal,
+// sorted and deduplicated.
+func (r Redact) Effective() []string {
+	var out []string
+	for _, c := range r.Mask {
+		if !slices.Contains(r.Reveal, c) {
+			out = append(out, c)
+		}
+	}
+	return storage.NormalizeClasses(out)
 }
 
 func (c Capabilities) validate() []error {

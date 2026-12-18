@@ -23,6 +23,7 @@ func (v fakeViewer) PrincipalID() string {
 }
 func (v fakeViewer) ObjectPredicate(string) (string, []any) { return "type = ?", []any{"note"} }
 func (v fakeViewer) Allows(string) bool                     { return true }
+func (v fakeViewer) SearchablePII() []string                { return nil }
 
 // nilDriver is a StorageDriver whose every accessor returns a nil store,
 // so a wrapper method that reaches the store panics on the nil

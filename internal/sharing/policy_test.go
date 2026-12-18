@@ -24,8 +24,8 @@ fields:
   contact: [title, org, role, tags, city]      # per-type allowlist of rendered fields
   "*": [title, summary, tags, created_at]      # every other visible type
 redact:
-  mask: [email, phone, address]                # PII categories masked in visible text
-  reveal: []                                   # categories or value patterns shown anyway
+  mask: [email, phone]                         # PII categories masked in visible text: email | phone | ip
+  reveal: []                                   # categories shown anyway
   style: category                              # category ("[email]") | partial ("s…@acme.com")
 capabilities:
   search: [fts, vector]                        # graph | fts | vector | rsql
@@ -61,7 +61,7 @@ func TestParsePolicies_ADRDocument(t *testing.T) {
 	if got := c.FieldsFor("note"); strings.Join(got, ",") != "title,summary,tags,created_at" {
 		t.Errorf("colleagues * fields = %v", got)
 	}
-	if c.Redact.Style != sharing.RedactCategory || len(c.Redact.Mask) != 3 {
+	if c.Redact.Style != sharing.RedactCategory || len(c.Redact.Mask) != 2 {
 		t.Errorf("colleagues redact = %+v", c.Redact)
 	}
 	if !c.Capabilities.Entities || !c.Capabilities.MCP || c.Capabilities.Export || c.Capabilities.Events || len(c.Capabilities.Search) != 2 {
@@ -181,7 +181,7 @@ func TestPolicyValidate_ReportsEveryProblem(t *testing.T) {
 }
 
 // The accepted forms: every policy field, metadata keys, dates, and the
-// inert redact block.
+// redact block.
 func TestPolicyValidate_Accepted(t *testing.T) {
 	for _, data := range []string{
 		"type==contact",
@@ -224,8 +224,8 @@ func TestPolicySpecRoundTrip(t *testing.T) {
 	if strings.Contains(string(spec), `"version"`) {
 		t.Errorf("Spec carries a version: %s", spec)
 	}
-	if !strings.Contains(string(spec), `"mask":["email","phone","address"]`) {
-		t.Errorf("Spec dropped the inert redact block: %s", spec)
+	if !strings.Contains(string(spec), `"mask":["email","phone"]`) {
+		t.Errorf("Spec dropped the redact block: %s", spec)
 	}
 	row := &storage.SharePolicy{ID: "pol_x", Name: "renamed", Version: 7, Spec: spec}
 	got, err := sharing.PolicyFromSpec(row)

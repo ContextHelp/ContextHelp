@@ -56,9 +56,16 @@ const (
 	// KindGraphNodeKey is a search graph node key: "query", obj:<id>
 	// or ent:<slug>.
 	KindGraphNodeKey
+	// KindEcho is the request's own input sent back (a search's query):
+	// never stripped, and the withheld-value canary skips it. It holds
+	// only what the client sent; checking it would answer differently
+	// when a released object holds a value the client guessed, and so
+	// confirm the guess.
+	KindEcho
 )
 
-// IDPath is one ID-bearing path of a response shape, in the transport's
+// IDPath is one ID-bearing path of a response shape (or, of KindEcho,
+// one path the request's own input comes back at), in the transport's
 // JSON: keys separated by dots, "[]" after a key (or alone, at the
 // root) for every element of an array, "{}" after a key for every key
 // of a map, and "!json" after a key whose string value holds a JSON
@@ -92,6 +99,18 @@ var httpObjectPaths = []IDPath{
 	{"data[].metadata.source_ids[]", KindObject},
 	{"objects[].metadata.source_ids[]", KindObject},
 	{"result.content[].text!json.results[].id", KindObject},
+	// The MCP search tool's query, as sent.
+	{"result.content[].text!json.query", KindEcho},
+}
+
+// FindRoute is the find route's key (method and pattern).
+const FindRoute = "POST /find"
+
+// httpRouteEchoPaths are the KindEcho paths only one route's response
+// has: find sends its query back at the top level. Another objects
+// route with a top-level "query" (a stored one) stays checked.
+var httpRouteEchoPaths = map[string][]IDPath{
+	FindRoute: {{"query", KindEcho}},
 }
 
 // httpEntityPaths are the entity-bearing paths of the REST API.
@@ -107,6 +126,11 @@ var httpGraphPaths = []IDPath{
 	{"nodes{}", KindGraphNodeKey},
 	{"edges[].source", KindGraphNodeKey},
 	{"edges[].target", KindGraphNodeKey},
+	// The search graph's query, as sent and as its full-text terms, and
+	// its query node's label.
+	{"graph.metadata.query", KindEcho},
+	{"graph.metadata.fts_query", KindEcho},
+	{"graph.nodes.query.label", KindEcho},
 }
 
 // grpcObjectPaths are the object-bearing paths of the gRPC API's
@@ -129,15 +153,16 @@ var grpcEntityPaths = []IDPath{
 }
 
 // HTTPPaths returns the ID paths the backstop walks for shape on the
-// REST API; nil for ShapeNone.
-func HTTPPaths(shape Shape) []IDPath {
+// REST API, with the echo paths of route (method and pattern) when
+// shape carries objects; nil for ShapeNone.
+func HTTPPaths(shape Shape, route string) []IDPath {
 	switch shape {
 	case ShapeObjects:
-		return httpObjectPaths
+		return concat(httpObjectPaths, httpRouteEchoPaths[route])
 	case ShapeEntities:
 		return httpEntityPaths
 	case ShapeMixed:
-		return concat(httpObjectPaths, httpEntityPaths, httpGraphPaths)
+		return concat(httpObjectPaths, httpRouteEchoPaths[route], httpEntityPaths, httpGraphPaths)
 	}
 	return nil
 }
@@ -314,6 +339,9 @@ func (b *backstopRun) allowed(value string, kind IDKind) bool {
 func (b *backstopRun) apply(node any, segs []segment, kind IDKind, path string) (any, bool) {
 	if len(segs) == 0 {
 		s, ok := node.(string)
+		if ok && kind == KindEcho {
+			return echoed(s), false
+		}
 		if !ok || b.allowed(s, kind) {
 			return node, false
 		}
@@ -350,21 +378,22 @@ func (b *backstopRun) apply(node any, segs []segment, kind IDKind, path string) 
 		}
 		return m, false
 	case seg.json:
-		s, ok := child.(string)
+		doc, ok := child.(*embeddedJSON)
 		if !ok {
-			return m, false
+			s, ok := child.(string)
+			if !ok {
+				return m, false
+			}
+			var inner any
+			dec := json.NewDecoder(strings.NewReader(s))
+			dec.UseNumber()
+			if dec.Decode(&inner) != nil {
+				return m, false
+			}
+			doc = &embeddedJSON{doc: inner}
 		}
-		var inner any
-		dec := json.NewDecoder(strings.NewReader(s))
-		dec.UseNumber()
-		if dec.Decode(&inner) != nil {
-			return m, false
-		}
-		inner, _ = b.apply(inner, segs[1:], kind, path)
-		inner = b.canaryTree(inner)
-		if enc, err := json.Marshal(inner); err == nil {
-			m[seg.key] = string(enc)
-		}
+		doc.doc, _ = b.apply(doc.doc, segs[1:], kind, path)
+		m[seg.key] = doc
 		return m, false
 	default:
 		res, strip := b.apply(child, segs[1:], kind, path)
@@ -394,6 +423,26 @@ func (b *backstopRun) applyArray(node any, segs []segment, kind IDKind, path str
 	return out, false
 }
 
+// embeddedJSON is a string holding a JSON document, decoded for the
+// paths that continue into it: the canary walks it as part of the tree,
+// and it encodes back to a string.
+type embeddedJSON struct{ doc any }
+
+// MarshalJSON encodes the document, then that text as a JSON string.
+func (e *embeddedJSON) MarshalJSON() ([]byte, error) {
+	enc, err := json.Marshal(e.doc)
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(string(enc))
+}
+
+// echoed is a string at a KindEcho path: the canary passes it by.
+type echoed string
+
+// MarshalJSON encodes the string as it was.
+func (e echoed) MarshalJSON() ([]byte, error) { return json.Marshal(string(e)) }
+
 // canaryTree replaces withheld values in every string of a decoded
 // document: the response-wide ones everywhere, an object's scoped ones
 // inside that object's own JSON object.
@@ -419,6 +468,9 @@ func (b *backstopRun) canaryIn(node any, active []Withheld) any {
 		for i, v := range x {
 			x[i] = b.canaryIn(v, active)
 		}
+		return x
+	case *embeddedJSON:
+		x.doc = b.canaryIn(x.doc, active)
 		return x
 	}
 	return node

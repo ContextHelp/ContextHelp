@@ -130,9 +130,11 @@ func (s *EmbeddingGenerator) Run(ctx context.Context, draft *storage.KnowledgeOb
 		}
 		mvec, err := embedWith(ctx, p, m, masked)
 		if err != nil {
-			// As at ingest: the raw vector stands, restricted search falls
-			// back to it. The object does not fail for the masked one.
-			slog.Warn("embedding: model produced no masked vector; restricted search falls back to the raw one", "model_id", m.ModelID, "err", err)
+			// The raw vector stands for the owner; the object does not fail
+			// for the masked one. Restricted vector search leaves the
+			// object out (its index row is masked, so the raw vector may
+			// not stand in): it stays findable by the masked full-text index.
+			slog.Warn("embedding: model produced no masked vector; restricted vector search leaves the object out", "model_id", m.ModelID, "err", err)
 			continue
 		}
 		draft.Vectors = append(draft.Vectors, storage.ObjectVector{

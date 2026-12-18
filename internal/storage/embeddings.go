@@ -63,7 +63,9 @@ type VectorQuery struct {
 	TopK int
 	// Variant selects the rows ranked: EmbeddingVariantRaw (the default
 	// when empty) ranks raw rows only; EmbeddingVariantMasked ranks each
-	// object's masked row where one exists and its raw row otherwise.
+	// object's masked row where one exists and otherwise its raw row,
+	// only when the object's index row lets it stand in
+	// (RawVectorStandsIn).
 	Variant string
 }
 

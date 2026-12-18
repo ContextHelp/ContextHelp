@@ -204,7 +204,7 @@ func (k *kind) validate(ctx context.Context, f approval.Filing) (json.RawMessage
 	}
 	return json.Marshal(Payload{
 		StewardID: req.StewardID, MatterRef: req.MatterRef, Scope: scope, ScopeDigest: digest, AsAudience: req.AsAudience,
-		DroppedCapabilities: dropped, MaskingInert: frozen.Redacts(), NotBefore: notBefore, ExpiresAt: expires, RenewsID: req.RenewsID,
+		DroppedCapabilities: dropped, MaskingInert: false, NotBefore: notBefore, ExpiresAt: expires, RenewsID: req.RenewsID,
 	})
 }
 

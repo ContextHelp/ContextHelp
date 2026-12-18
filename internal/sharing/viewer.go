@@ -9,7 +9,9 @@ package sharing
 
 import (
 	"context"
+	"slices"
 
+	"github.com/ideacrafterslabs/ctxt/internal/pii"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -152,6 +154,25 @@ func (v Viewer) PredicateNode() search.Node {
 		return nil
 	}
 	return v.view.node
+}
+
+// SearchablePII returns the PII categories v's full-text search may
+// match in the masked index: every category for Unrestricted, none for
+// the zero viewer, otherwise those none of its policies masks.
+func (v Viewer) SearchablePII() []string {
+	if v.unrestricted {
+		return slices.Clone(pii.Categories)
+	}
+	if v.view == nil {
+		return nil
+	}
+	var out []string
+	for _, c := range pii.Categories {
+		if !slices.Contains(v.view.plan.SearchMasked, c) {
+			out = append(out, c)
+		}
+	}
+	return out
 }
 
 // Plan returns v's render plan; the zero plan for the zero viewer and

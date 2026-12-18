@@ -46,9 +46,9 @@ type StewardSpec struct {
 	Fields       map[string][]string
 	Capabilities Capabilities
 	// Redact is only ever an as_audience spec's: the policy's redact,
-	// as the audience's members have it. It is inert until masking
-	// lands, then masks for the steward exactly as for the members. An
-	// explicit scope never carries one (ParseStewardRequestScope).
+	// as the audience's members have it. It masks for the steward
+	// exactly as for the members. An explicit scope never carries one
+	// (ParseStewardRequestScope).
 	Redact Redact
 }
 
@@ -70,8 +70,8 @@ type StewardScope struct {
 	IncludeClasses []string
 }
 
-// Redacts reports whether a spec of the scope carries a redact: the
-// masking it asks for is not applied yet, which the approvers are told.
+// Redacts reports whether a spec of the scope carries a redact, which
+// the elevated plan applies.
 func (s StewardScope) Redacts() bool {
 	for _, sp := range s.Specs {
 		if !redactEmpty(sp.Redact) {
@@ -136,9 +136,10 @@ func ParseStewardScope(raw json.RawMessage) (StewardScope, error) {
 // ParseStewardRequestScope decodes an explicit scope as a request files
 // it, one spec with include_classes beside its keys ({"data": ...,
 // "include_classes": [...]}), strictly, and validates it as
-// ParseStewardScope does. A redact is refused: masking is not applied,
-// and an approver must not read it as applied. The scope it returns is
-// a list of one.
+// ParseStewardScope does. A redact is refused: an explicit scope
+// selects with data, exclude_classes and fields; masking reaches a
+// steward only through as_audience, as the members have it. The scope
+// it returns is a list of one.
 func ParseStewardRequestScope(raw json.RawMessage) (StewardScope, error) {
 	var w stewardRequestWire
 	if err := decodeStewardScope(raw, &w); err != nil {

@@ -3,6 +3,7 @@ package projection
 import (
 	"strings"
 
+	"github.com/ideacrafterslabs/ctxt/internal/pii"
 	"github.com/ideacrafterslabs/ctxt/internal/representation"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -45,24 +46,57 @@ func maskedParts(ko *storage.KnowledgeObject) (parts segments, withheld bool) {
 // nodes when a node was withheld; otherwise the raw projection, since
 // nothing was withheld. A graph whose only indexed parts are classed
 // yields an empty masked projection, never the flat body: that body may
-// repeat what the class withholds.
+// repeat what the class withholds. Then every PII value (internal/pii)
+// in it is replaced by its category (maskPII).
 func masked(ko *storage.KnowledgeObject, p *storage.IndexProjection) {
+	p.MaskedFTSBody, p.MaskedEmbeddingText = maskedText(ko, p)
+	maskPII(p)
+}
+
+// maskedText returns the masked FTS body and embedding text of ko
+// before PII masking.
+func maskedText(ko *storage.KnowledgeObject, p *storage.IndexProjection) (string, string) {
 	if fn, ok := searchableTexts[ko.Type]; ok {
 		if text, ok := fn(ko); ok {
-			p.MaskedFTSBody = text
-			p.MaskedEmbeddingText = text
-			return
+			return text, text
 		}
 	}
 	if ko.Graph != nil && len(ko.Graph.Nodes) > 0 {
 		if parts, withheld := maskedParts(ko); withheld {
-			p.MaskedFTSBody = strings.Join(parts.list, " ")
-			p.MaskedEmbeddingText = strings.Join(parts.list, "\n")
-			return
+			return strings.Join(parts.list, " "), strings.Join(parts.list, "\n")
 		}
 	}
-	p.MaskedFTSBody = p.FTSBody
-	p.MaskedEmbeddingText = p.EmbeddingText
+	return p.FTSBody, p.EmbeddingText
+}
+
+// RemaskIndex returns the masked fields of an index whose masked FTS
+// body is body, as stored before PII masking: the body with every PII
+// value replaced by its category and the values in MaskedPII. A body
+// already masked comes back unchanged. The storage migrations use it to
+// bring stored masked bodies to the current projection without the
+// objects themselves.
+func RemaskIndex(body string) storage.IndexProjection {
+	p := storage.IndexProjection{MaskedFTSBody: body}
+	maskPII(&p)
+	return p
+}
+
+// maskPII replaces every email, phone number and IP address in p's
+// masked FTS body and embedding text by its category ("[email]"), so a
+// masked value is no search term of the masked index (ADR-080 §7), and
+// keeps the FTS body's values in MaskedPII, per category: a viewer whose
+// policy leaves a category unmasked matches them there.
+func maskPII(p *storage.IndexProjection) {
+	body, values := pii.Split(p.MaskedFTSBody)
+	p.MaskedFTSBody = body
+	p.MaskedEmbeddingText, _ = pii.Split(p.MaskedEmbeddingText)
+	p.MaskedPII = nil
+	for c, vs := range values {
+		if p.MaskedPII == nil {
+			p.MaskedPII = make(map[string]string, len(values))
+		}
+		p.MaskedPII[c] = strings.Join(vs, " ")
+	}
 }
 
 // MaskedEmbeddingText returns the text ingest embeds as the masked

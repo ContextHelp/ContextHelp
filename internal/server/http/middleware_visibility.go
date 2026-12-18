@@ -210,7 +210,7 @@ type backstopRun struct {
 // ran (reached false) is still checked, but the check is not recorded,
 // since the trail ended at the refusal.
 func answer(w http.ResponseWriter, r *http.Request, rec *recorder, run backstopRun, cfg VisibilityConfig, rcpt *sharing.Receipt) {
-	res, err := sharing.Backstop(rec.body.Bytes(), sharing.HTTPPaths(run.shape), run.ledger)
+	res, err := sharing.Backstop(rec.body.Bytes(), sharing.HTTPPaths(run.shape, run.route), run.ledger)
 	if err != nil {
 		logFailure(r.Context(), slog.LevelError, "visibility: backstop cannot check the response", "INTERNAL_ERROR", logRoute(r), err)
 		if run.reached {

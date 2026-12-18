@@ -56,12 +56,13 @@ type Payload struct {
 	// events, and export unless steward.allow_export is on), so the
 	// approvers see what the grant will not carry.
 	DroppedCapabilities []string `json:"dropped_capabilities,omitempty"`
-	// MaskingInert is set when a spec of the scope carries a redact (an
-	// as_audience policy that masks): the masking is asked for but not
-	// applied yet, to the audience's members or the steward, so the
-	// approvers do not read the scope as masking. Like the rest of the
-	// payload it is under the digest the approvers bind to.
-	MaskingInert bool      `json:"masking_inert,omitempty"`
+	// MaskingInert is always false and always present: share-policy
+	// masking applies (ADR-080 span masking), so a spec's redact (an
+	// as_audience policy that masks) masks for the steward exactly as
+	// for the audience's members, and the approvers read the scope as
+	// masking. Like the rest of the payload it is under the digest the
+	// approvers bind to.
+	MaskingInert bool      `json:"masking_inert"`
 	NotBefore    time.Time `json:"not_before"`
 	ExpiresAt    time.Time `json:"expires_at"`
 	RenewsID     string    `json:"renews_id,omitempty"`

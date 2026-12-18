@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ideacrafterslabs/ctxt/internal/projection"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/indexsig"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/rowscan"
@@ -116,7 +117,9 @@ var migration078 string
 
 type migration struct {
 	Version int
-	SQL     string
+	// Name is optional; MigrationVersion finds a named migration by it.
+	Name string
+	SQL  string
 	// fn is an optional Go-level migration for cases where SQL alone is
 	// insufficient (e.g. idempotent ALTER TABLE on upgraded DBs).
 	fn func(ctx context.Context, d *Driver) error
@@ -457,6 +460,33 @@ var migrations = []migration{
 	// content hash key of encrypted objects), and the unkeyed content
 	// hash of every encrypted object blanked.
 	{Version: 89, fn: migrate089SealedContentHash},
+	// Migration 090: the masked index's PII values (ADR-080 §7). The
+	// masked body replaces every email, phone number and IP address by
+	// its category; the values move to one objects column per category
+	// (storage.MaskedPIIColumns), indexed as columns of
+	// objects_fts_masked. The migration re-masks every stored masked
+	// body in place and rebuilds objects_fts_masked from the result, so
+	// no masked value stays a search term until the re-projection
+	// reaches its row. The projection version is bumped with it
+	// (indexsig.ProjectionVersion v6); the re-projection then finds the
+	// masked bodies current and only stamps the rows.
+	{Version: 90, Name: MaskedPIIMigration, fn: migrate090MaskedPII},
+}
+
+// MaskedPIIMigration names the migration that moves the masked index's
+// PII values to their own columns and re-masks stored masked bodies.
+const MaskedPIIMigration = "masked index pii columns"
+
+// MigrationVersion returns the version of the migration named name,
+// false when none has that name. Tests that rewind a database to just
+// before a migration find it by name, whatever its number.
+func MigrationVersion(name string) (int, bool) {
+	for _, m := range migrations {
+		if m.Name == name {
+			return m.Version, true
+		}
+	}
+	return 0, false
 }
 
 // jobsPrincipalIdempotencyStatements replace the global idempotency key
@@ -1896,6 +1926,145 @@ func migrate087JobResubmit(ctx context.Context, d *Driver) error {
 	if _, err := d.db.ExecContext(ctx,
 		`CREATE INDEX IF NOT EXISTS idx_jobs_resubmit_key ON jobs(user_principal, resubmit_key, created_at) WHERE resubmit_key IS NOT NULL`); err != nil {
 		return fmt.Errorf("job resubmit index: %w", err)
+	}
+	return nil
+}
+
+// migrate090MaskedPII adds the per-category PII columns to objects,
+// re-masks the stored masked bodies (projection.RemaskIndex: every
+// detected value replaced by its category, the values kept per
+// category), drops the vectors of every object re-masked
+// (dropMaskedPIIVectors) and rebuilds objects_fts_masked with them (see
+// migration 090). The re-mask is not a change of the object: the change-order
+// trigger is set aside for it, so no object moves in the change order
+// or is pushed again. Each step is guarded, so a replay is a no-op.
+func migrate090MaskedPII(ctx context.Context, d *Driver) error {
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+
+	cols := storage.MaskedPIIColumns()
+	for _, c := range cols {
+		has, err := txTableHasColumn(ctx, tx, "objects", c)
+		if err != nil {
+			return fmt.Errorf("inspect objects.%s: %w", c, err)
+		}
+		if has {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE objects ADD COLUMN `+c+` TEXT NOT NULL DEFAULT ''`); err != nil {
+			return fmt.Errorf("add objects.%s: %w", c, err)
+		}
+	}
+	var ddl string
+	if err := tx.QueryRowContext(ctx,
+		`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'objects_fts_masked'`).Scan(&ddl); err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("inspect objects_fts_masked: %w", err)
+	}
+	if strings.Contains(ddl, cols[0]) {
+		return tx.Commit()
+	}
+	if err := remaskStoredBodiesTx(ctx, tx); err != nil {
+		return err
+	}
+	list := strings.Join(cols, ", ")
+	for _, stmt := range []string{
+		`DROP TABLE IF EXISTS objects_fts_masked`,
+		`CREATE VIRTUAL TABLE objects_fts_masked USING fts5(
+			id UNINDEXED,
+			projected_fts_body_masked,
+			` + strings.Join(cols, ",\n\t\t\t") + `,
+			content='objects',
+			content_rowid='rowid'
+		)`,
+		// The entries objects.go keeps: a row with a masked body.
+		`INSERT INTO objects_fts_masked(rowid, id, projected_fts_body_masked, ` + list + `)
+		 SELECT rowid, id, projected_fts_body_masked, ` + list + ` FROM objects WHERE projected_fts_body_masked != ''`,
+	} {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("rebuild objects_fts_masked: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+
+// dropMaskedPIIVectors deletes every vector of an object whose stored
+// masked text held a PII value. Its masked vector, if any, was embedded
+// from that text, values included; without one, restricted search
+// ranks its raw vector instead. Either ranks the object by a value a
+// restricted viewer's policy masks, so both go: the object has no
+// vector until the embeddings backfill, which lists it as missing,
+// embeds both variants from the current projection.
+const dropMaskedPIIVectors = `DELETE FROM embeddings WHERE object_id = ?`
+
+// remask is a stored masked body to rewrite: the re-masked body and the
+// per-category values it carries.
+type remask struct {
+	id   string
+	body string
+	pii  []any
+}
+
+// readRemasks lists the stored masked bodies that re-masking changes.
+// The rows are closed when it returns, before the rewrite runs on the
+// same transaction.
+func readRemasks(ctx context.Context, tx *sql.Tx) ([]remask, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, projected_fts_body_masked FROM objects WHERE projected_fts_body_masked != ''`)
+	if err != nil {
+		return nil, fmt.Errorf("read masked bodies: %w", err)
+	}
+	defer rows.Close()
+	var todo []remask
+	for rows.Next() {
+		var id, body string
+		if err := rows.Scan(&id, &body); err != nil {
+			return nil, fmt.Errorf("read masked bodies: %w", err)
+		}
+		index := projection.RemaskIndex(body)
+		if index.MaskedFTSBody != body {
+			todo = append(todo, remask{id: id, body: index.MaskedFTSBody, pii: maskedPIIArgs(index)})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read masked bodies: %w", err)
+	}
+	return todo, nil
+}
+
+// remaskStoredBodiesTx rewrites every stored masked body that carries a
+// PII value with the value replaced by its category, and stores the
+// values in the per-category columns, with the change-order trigger
+// dropped for the rewrite and put back as migration 079 left it. It
+// drops every vector of such an object (dropMaskedPIIVectors).
+func remaskStoredBodiesTx(ctx context.Context, tx *sql.Tx) error {
+	todo, err := readRemasks(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if len(todo) == 0 {
+		return nil
+	}
+	if _, err := tx.ExecContext(ctx, `DROP TRIGGER IF EXISTS objects_change_seq_update`); err != nil {
+		return fmt.Errorf("set the change-order trigger aside: %w", err)
+	}
+	// #nosec G202 -- maskedPIISets names storage.MaskedPIIColumns, fixed names.
+	stmt := `UPDATE objects SET projected_fts_body_masked = ?, ` + maskedPIISets + ` WHERE id = ?`
+	for _, r := range todo {
+		if _, err := tx.ExecContext(ctx, stmt, append(append([]any{r.body}, r.pii...), r.id)...); err != nil {
+			return fmt.Errorf("re-mask %s: %w", r.id, err)
+		}
+		// The per-model vec0 tables follow through their delete triggers.
+		if _, err := tx.ExecContext(ctx, dropMaskedPIIVectors, r.id); err != nil {
+			return fmt.Errorf("drop the vectors of %s: %w", r.id, err)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, objectChangeSeqUpdateTriggerVersion); err != nil {
+		return fmt.Errorf("restore the change-order trigger: %w", err)
 	}
 	return nil
 }

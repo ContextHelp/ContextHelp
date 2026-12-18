@@ -132,7 +132,7 @@ func (p *secondCallFails) Name() string    { return "flaky" }
 
 // A model whose provider cannot be built is unusable, not a failed call:
 // it is skipped at reanalysis as at ingest, and reports nothing. A failed
-// masked vector falls back to the raw one, as at ingest.
+// masked vector leaves the raw one alone and fails nothing.
 func TestEmbeddingGenerator_OnlyAFailedCallOfABuiltProviderIsReported(t *testing.T) {
 	ctx, calls := providers.WithCallRecorder(context.Background())
 	step := NewEmbeddingGenerator(maskedModels(), failResolver{}, WithMaskedVariant(true))

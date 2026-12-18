@@ -86,8 +86,94 @@ func RestrictedViewerConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Run("per-principal rows", func(t *testing.T) { restrictedConfPrincipalRows(t, scoped, drv) })
 	if edrv, ok := drv.(EmbeddingConformanceDriver); ok {
 		t.Run("vectors over visible objects", func(t *testing.T) { restrictedConfVectors(t, scoped, edrv, dialect, f) })
+		// After the vectors case: it writes objects of its own under the
+		// model that case registers.
+		t.Run("raw vector stands in only where nothing is masked", func(t *testing.T) { restrictedConfRawStandIn(t, scoped, edrv) })
 	}
 	t.Run("writes keep the owner's note", func(t *testing.T) { restrictedConfOwnerNote(t, scoped, drv) })
+	// Last: it writes an object of its own.
+	t.Run("masked PII is no search term", func(t *testing.T) { restrictedConfMaskedPII(t, drv, viewer) })
+}
+
+// restrictedConfMaskedPII pins the masked index's PII handling
+// (ADR-080 §7): an email, phone number or IP address in a visible
+// object is no full-text term for a viewer whose policies mask its
+// category, the rest of the text still is, and a viewer whose policies
+// leave a category unmasked matches that category's values. An update
+// keeps the index in step.
+func restrictedConfMaskedPII(t *testing.T, drv storage.StorageDriver, viewer scopedViewer) {
+	ctx := context.Background()
+	const (
+		email = "sam.rivera@acme.com"
+		phone = "+1 415 555 0134"
+		ip    = "203.0.113.7"
+	)
+	o := searchFixtureObject("rv-pii", restrictedVisibleType, "quokka kickoff: write "+email+", call "+phone+", host "+ip+".")
+	o.ContentHash = "sha256:rv-pii"
+	if err := drv.Objects().Create(ctx, o); err != nil {
+		t.Fatalf("seed rv-pii: %v", err)
+	}
+	search := func(v scopedViewer, query string) []string {
+		t.Helper()
+		objs, err := storage.ScopedDriver(v, drv).Objects().FTSSearch(ctx, query, storage.ObjectFilter{Limit: 10})
+		if err != nil {
+			t.Fatalf("FTSSearch(%q): %v", query, err)
+		}
+		return rvObjectIDs(objs)
+	}
+	nodeAware := func(v scopedViewer, query string) int {
+		t.Helper()
+		res, err := storage.ScopedDriver(v, drv).Objects().FTSSearchNodeAware(ctx, query, storage.ObjectFilter{Limit: 10}, storage.NodeAwareFilter{})
+		if err != nil {
+			t.Fatalf("FTSSearchNodeAware(%q): %v", query, err)
+		}
+		return len(res)
+	}
+	want := []string{o.ID}
+
+	masked := viewer // masks every category
+	if got := search(masked, "quokka"); !slices.Equal(got, want) {
+		t.Errorf("FTSSearch(quokka) = %v, want %v: the text around a masked value is searchable", got, want)
+	}
+	for _, q := range []string{email, "rivera", phone, "0134", ip} {
+		if got := search(masked, q); len(got) != 0 {
+			t.Errorf("FTSSearch(%q) = %v for a viewer masking it, want nothing", q, got)
+		}
+		if n := nodeAware(masked, q); n != 0 {
+			t.Errorf("FTSSearchNodeAware(%q) = %d results for a viewer masking it, want none", q, n)
+		}
+	}
+
+	emailOnly := viewer
+	emailOnly.searchablePII = []string{"email"}
+	if got := search(emailOnly, email); !slices.Equal(got, want) {
+		t.Errorf("FTSSearch(email) = %v for a viewer revealing email, want %v", got, want)
+	}
+	if n := nodeAware(emailOnly, email); n != 1 {
+		t.Errorf("FTSSearchNodeAware(email) = %d results for a viewer revealing email, want 1", n)
+	}
+	if got := search(emailOnly, phone); len(got) != 0 {
+		t.Errorf("FTSSearch(phone) = %v for a viewer revealing email only, want nothing", got)
+	}
+	all := viewer
+	all.searchablePII = []string{"email", "ip", "phone"}
+	for _, q := range []string{phone, ip} {
+		if got := search(all, q); !slices.Equal(got, want) {
+			t.Errorf("FTSSearch(%q) = %v for a viewer masking nothing, want %v", q, got, want)
+		}
+	}
+
+	// The update drops the email: the index forgets it.
+	o.Graph.Nodes[0].Content = "quokka kickoff: call " + phone + "."
+	if err := drv.Objects().Update(ctx, o); err != nil {
+		t.Fatalf("update rv-pii: %v", err)
+	}
+	if got := search(emailOnly, email); len(got) != 0 {
+		t.Errorf("FTSSearch(email) after the update = %v, want nothing", got)
+	}
+	if got := search(all, phone); !slices.Equal(got, want) {
+		t.Errorf("FTSSearch(phone) after the update = %v, want %v", got, want)
+	}
 }
 
 // restrictedConfOwnerNote pins that a restricted viewer's object writes
@@ -741,4 +827,61 @@ func restrictedConfVectors(t *testing.T, scoped storage.StorageDriver, drv Embed
 		t.Errorf("scoped VectorSearch = %v, want the two visible objects", got)
 	}
 	_ = time.Now
+}
+
+// restrictedConfRawStandIn seeds two visible objects with a raw vector
+// and no masked one: one whose text holds an email, its raw vector at
+// the query, and its twin without the email, further away. The raw
+// vector stands in for the masked one only when the object's masked
+// index equals its raw one (ADR-080 §7): the twin ranks, the object
+// holding the email is left out of restricted vector ranking, whatever
+// left it without a masked vector (a failed masked embed, or an ingest
+// while sharing was off).
+func restrictedConfRawStandIn(t *testing.T, scoped storage.StorageDriver, drv EmbeddingConformanceDriver) {
+	ctx := context.Background()
+	const withEmail, plain = "rv-vec-standin-email", "rv-vec-standin-plain"
+	for id, text := range map[string]string{
+		withEmail: "standin venue questions to kim.ortiz@globex.example before friday",
+		plain:     "standin venue questions to sam before friday",
+	} {
+		if err := drv.Objects().Create(ctx, searchFixtureObject(id, restrictedVisibleType, text)); err != nil {
+			t.Fatalf("create %s: %v", id, err)
+		}
+	}
+	for id, v := range map[string][]float32{withEmail: {1, 0, 0}, plain: {0.6, 0.8, 0}} {
+		if err := drv.Embeddings().Put(ctx, id, []storage.ObjectVector{{ModelID: restrictedModel, ChunkIdx: 0, Vector: v}}); err != nil {
+			t.Fatalf("Put(%s): %v", id, err)
+		}
+	}
+	query := []float32{1, 0, 0}
+	hits, err := scoped.Embeddings().Search(ctx, storage.VectorQuery{ModelID: restrictedModel, Vector: query, TopK: 50})
+	if err != nil {
+		t.Fatalf("scoped Search: %v", err)
+	}
+	got := make([]string, 0, len(hits))
+	for _, h := range hits {
+		got = append(got, h.ObjectID)
+	}
+	if slices.Contains(got, withEmail) || !slices.Contains(got, plain) {
+		t.Errorf("scoped Search = %v, want %s ranked through its raw row and %s left out: its raw row embeds the email", got, plain, withEmail)
+	}
+	objs, err := scoped.Objects().VectorSearch(ctx, storage.VectorQuery{ModelID: restrictedModel, Vector: query}, storage.ObjectFilter{Limit: 50})
+	if err != nil {
+		t.Fatalf("scoped VectorSearch: %v", err)
+	}
+	if got := rvObjectIDs(objs); slices.Contains(got, withEmail) || !slices.Contains(got, plain) {
+		t.Errorf("scoped VectorSearch = %v, want %s ranked and %s left out", got, plain, withEmail)
+	}
+	// The owner ranks raw rows as stored.
+	all, err := drv.Embeddings().Search(ctx, storage.VectorQuery{ModelID: restrictedModel, Vector: query, TopK: 50})
+	if err != nil {
+		t.Fatalf("owner Search: %v", err)
+	}
+	owner := make([]string, 0, len(all))
+	for _, h := range all {
+		owner = append(owner, h.ObjectID)
+	}
+	if !slices.Contains(owner, withEmail) {
+		t.Errorf("owner Search = %v, want %s ranked", owner, withEmail)
+	}
 }

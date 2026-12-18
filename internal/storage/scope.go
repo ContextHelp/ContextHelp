@@ -1,6 +1,12 @@
 package storage
 
-import "errors"
+import (
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/ideacrafterslabs/ctxt/internal/pii"
+)
 
 // The SQL dialect names a driver reports through SQLDialect(); a driver
 // that reports none is SQLite.
@@ -57,6 +63,9 @@ type Viewer interface {
 	// Allows reports whether the viewer holds capability c
 	// (CapabilityEntities, "search:fts", ...).
 	Allows(c string) bool
+	// SearchablePII lists the PII categories (internal/pii) the viewer
+	// may match in the masked index: those none of its policies masks.
+	SearchablePII() []string
 }
 
 // Scope is a restricted viewer's visibility as the drivers apply it
@@ -77,6 +86,89 @@ type Scope struct {
 	// Principal is the viewer's principal: per-principal rows are kept
 	// to it.
 	Principal string
+	// SearchablePII lists the PII categories whose values the viewer's
+	// full-text search matches in the masked index (IndexProjection.
+	// MaskedPII); every other category's values are no search term.
+	SearchablePII []string
+}
+
+// MaskedPIIColumn is the objects column, and the masked FTS column,
+// holding the masked index's values of PII category c.
+func MaskedPIIColumn(c string) string { return "projected_fts_pii_" + c }
+
+// MaskedPIIVector is the Postgres generated tsvector column over
+// MaskedPIIColumn(c).
+func MaskedPIIVector(c string) string { return "fts_pii_" + c }
+
+// MaskedFTS5Filter is the SQLite FTS5 column filter of sc's masked
+// full-text match (objects_fts_masked): the masked body and the PII
+// columns of sc.SearchablePII. A nil scope filters to the body alone.
+func (sc *Scope) MaskedFTS5Filter() string {
+	cats := sc.searchablePII()
+	cols := make([]string, 0, 1+len(cats))
+	cols = append(cols, "projected_fts_body_masked")
+	for _, c := range cats {
+		cols = append(cols, MaskedPIIColumn(c))
+	}
+	return "{" + strings.Join(cols, " ") + "}"
+}
+
+// MaskedTSVector is the Postgres tsvector expression of sc's masked
+// full-text match: fts_masked concatenated with the PII vectors of
+// sc.SearchablePII. A nil scope matches fts_masked alone.
+func (sc *Scope) MaskedTSVector() string {
+	cats := sc.searchablePII()
+	if len(cats) == 0 {
+		return "fts_masked"
+	}
+	v := "fts_masked"
+	for _, c := range cats {
+		v += " || " + MaskedPIIVector(c)
+	}
+	return "(" + v + ")"
+}
+
+// searchablePII is sc.SearchablePII kept to the PII categories, in
+// pii.Categories order; none for a nil scope.
+func (sc *Scope) searchablePII() []string {
+	if sc == nil {
+		return nil
+	}
+	return intersectPII(sc.SearchablePII)
+}
+
+// MaskedPIIColumns lists MaskedPIIColumn for every PII category, in
+// pii.Categories order.
+func MaskedPIIColumns() []string {
+	out := make([]string, len(pii.Categories))
+	for i, c := range pii.Categories {
+		out[i] = MaskedPIIColumn(c)
+	}
+	return out
+}
+
+// RawVectorStandsIn is the predicate, over the objects row named
+// alias, under which an object's raw vector stands in for its masked
+// one in restricted vector ranking (ADR-080 §7): its masked index body
+// equals its raw one and holds no PII value, so the raw vector embeds
+// nothing a restricted viewer may not match. It is read from the index
+// row, not from whether a masked vector exists: an object whose masked
+// embed failed, or that was embedded while the instance did not share,
+// has no masked vector and a raw one built from the values. An object
+// with an empty index body (an encrypted row whose plaintext index is
+// omitted) does not qualify: nothing there shows what its raw vector
+// holds. Valid SQL on both dialects.
+func RawVectorStandsIn(alias string) string {
+	cols := MaskedPIIColumns()
+	conds := make([]string, 0, 2+len(cols))
+	conds = append(conds,
+		alias+".projected_fts_body != ''",
+		alias+".projected_fts_body_masked = "+alias+".projected_fts_body",
+	)
+	for _, c := range cols {
+		conds = append(conds, alias+"."+c+" = ''")
+	}
+	return "(" + strings.Join(conds, " AND ") + ")"
 }
 
 // matchNothing is the predicate of a viewer no grant applies to: valid
@@ -103,6 +195,9 @@ func ViewerScope(v Viewer, dialect string) (Scope, bool) {
 		Args:      append([]any{ObjectStatusActive}, args...),
 		Entities:  v.Allows(CapabilityEntities),
 		Principal: v.PrincipalID(),
+		// Only the categories pii knows: a column per category exists
+		// for those alone.
+		SearchablePII: intersectPII(v.SearchablePII()),
 	}
 	return sc, true
 }
@@ -159,4 +254,16 @@ type ProximityScoper interface {
 // lists only when its object is visible.
 type AliasScoper interface {
 	Scoped(sc Scope) AliasStore
+}
+
+// intersectPII keeps the entries of cats that are PII categories, in
+// pii.Categories order.
+func intersectPII(cats []string) []string {
+	var out []string
+	for _, c := range pii.Categories {
+		if slices.Contains(cats, c) {
+			out = append(out, c)
+		}
+	}
+	return out
 }

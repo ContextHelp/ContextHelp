@@ -69,12 +69,14 @@ func (s *ObjectStore) Reproject(ctx context.Context, id string) (bool, error) {
 	}
 
 	index := projection.ProjectIndex(obj)
+	// #nosec G202 -- maskedPIISets names storage.MaskedPIIColumns, fixed names.
 	if _, err := tx.ExecContext(ctx, `UPDATE objects
 		SET projected_fts_body = $1,
 		    projected_fts_body_masked = $4,
+		    `+maskedPIISets(5)+`,
 		    fts_indexed = CASE WHEN $1 <> '' THEN TRUE ELSE fts_indexed END,
 		    projection_version = $2
-		WHERE id = $3`, index.FTSBody, indexsig.ProjectionVersion, id, index.MaskedFTSBody); err != nil {
+		WHERE id = $3`, append([]any{index.FTSBody, indexsig.ProjectionVersion, id, index.MaskedFTSBody}, maskedPIIArgs(index)...)...); err != nil {
 		return false, fmt.Errorf("reproject %s: write body: %w", id, err)
 	}
 	if err := tx.Commit(); err != nil {

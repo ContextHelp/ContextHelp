@@ -86,7 +86,7 @@ type SpecComparison struct {
 //     dropped is judged by what the type renders after it.
 //   - capabilities: search modes a subset; each of entities, export,
 //     mcp and events on only if it was on.
-//   - redact (inert today): mask a superset, reveal a subset, style
+//   - redact: mask a superset, reveal a subset, style
 //     unchanged ("" is RedactCategory).
 //
 // Name and version are not compared.

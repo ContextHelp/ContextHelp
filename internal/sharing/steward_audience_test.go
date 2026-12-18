@@ -18,7 +18,7 @@ import (
 //	p1 contacts, not financial; contact titles only; entities and fts;
 //	   masks email and phone
 //	p2 work-tagged objects of any class; every field; rsql; masks email
-//	   and address
+//	   and ip
 //
 // Over the corpus: c1 is covered by both, c2 and c3 by p1 alone, c4
 // (financial) and n1 by p2 alone.
@@ -33,7 +33,7 @@ func auditorPolicies() []sharing.Policy {
 		{
 			Name: "p2-work", Version: 1, Data: "tag==work",
 			Fields:       map[string][]string{"*": {sharing.FieldAll}},
-			Redact:       sharing.Redact{Mask: []string{"email", "address"}, Style: sharing.RedactPartial},
+			Redact:       sharing.Redact{Mask: []string{"email", "ip"}, Style: sharing.RedactPartial},
 			Capabilities: sharing.Capabilities{Search: []string{sharing.SearchRSQL}},
 		},
 	}
@@ -101,13 +101,12 @@ func TestAsAudienceElevationSeesWhatAMemberSees(t *testing.T) {
 	}
 	assert.Nil(t, rendered(t, f.drv, member, "obj-nothing"))
 
-	// Masking is inert today, but the plan carries it. Per object the
-	// steward's mask is a member's, what every policy covering the
-	// object masks, so once masking lands the elevated view never shows
-	// more than a member sees.
+	// Per object the steward's mask is a member's, what every policy
+	// covering the object masks, so the elevated view never shows more
+	// than a member sees.
 	for name, mask := range map[string][]string{
 		"c1": {"email"}, "c2": {"email", "phone"}, "c3": {"email", "phone"},
-		"c4": {"address", "email"}, "n1": {"address", "email"},
+		"c4": {"email", "ip"}, "n1": {"email", "ip"},
 	} {
 		id := "obj-" + name
 		assert.Equal(t, mask, objectPlan(t, f.drv, member, id).Masked, "%s: what a member's plan masks", name)

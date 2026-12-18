@@ -513,10 +513,11 @@ type chunkKey struct {
 
 // selectVariant keeps the hits of q's variant, in order. For the raw
 // variant that is the raw rows. For the masked variant it is every
-// masked row plus the raw rows of chunks that have no masked row
-// (ADR-080 §7: one vector serves both variants when nothing is
-// withheld), decided by one lookup over the raw candidates so a raw row
-// whose masked twin ranks outside the fetched window is still dropped.
+// masked row plus the raw rows of chunks that have no masked row, of
+// objects whose index row lets the raw vector stand in
+// (storage.RawVectorStandsIn: nothing masked or withheld), decided by
+// one lookup over the raw candidates so a raw row whose masked twin
+// ranks outside the fetched window is still dropped.
 func (s *EmbeddingStore) selectVariant(ctx context.Context, q storage.VectorQuery, hits []variantHit) ([]storage.EmbeddingHit, error) {
 	want := q.EffectiveVariant()
 	out := make([]storage.EmbeddingHit, 0, len(hits))
@@ -534,11 +535,16 @@ func (s *EmbeddingStore) selectVariant(ctx context.Context, q storage.VectorQuer
 			rawObjects = append(rawObjects, h.ObjectID)
 		}
 	}
-	masked := map[chunkKey]bool{}
+	standIn := map[chunkKey]bool{}
 	if len(rawObjects) > 0 {
-		rows, err := s.db.QueryContext(ctx, `SELECT object_id, chunk_idx FROM embeddings
-			 WHERE model_id = $1 AND variant = $2 AND object_id = ANY($3)`,
-			q.ModelID, storage.EmbeddingVariantMasked, pq.Array(rawObjects))
+		// #nosec G202 -- the stand-in predicate names fixed columns; every value is bound.
+		rows, err := s.db.QueryContext(ctx, `SELECT e.object_id, e.chunk_idx FROM embeddings e
+			 JOIN objects o ON o.id = e.object_id
+			 WHERE e.model_id = $1 AND e.variant = $2 AND e.object_id = ANY($3)
+			   AND `+storage.RawVectorStandsIn("o")+`
+			   AND NOT EXISTS (SELECT 1 FROM embeddings m WHERE m.object_id = e.object_id AND m.model_id = e.model_id
+				AND m.chunk_idx = e.chunk_idx AND m.variant = $4)`,
+			q.ModelID, storage.EmbeddingVariantRaw, pq.Array(rawObjects), storage.EmbeddingVariantMasked)
 		if err != nil {
 			return nil, err
 		}
@@ -548,14 +554,14 @@ func (s *EmbeddingStore) selectVariant(ctx context.Context, q storage.VectorQuer
 			if err := rows.Scan(&k.objectID, &k.chunkIdx); err != nil {
 				return nil, err
 			}
-			masked[k] = true
+			standIn[k] = true
 		}
 		if err := rows.Err(); err != nil {
 			return nil, err
 		}
 	}
 	for _, h := range hits {
-		if h.variant == want || (h.variant == storage.EmbeddingVariantRaw && !masked[chunkKey{h.ObjectID, h.ChunkIdx}]) {
+		if h.variant == want || (h.variant == storage.EmbeddingVariantRaw && standIn[chunkKey{h.ObjectID, h.ChunkIdx}]) {
 			out = append(out, h.EmbeddingHit)
 		}
 	}

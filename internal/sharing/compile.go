@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ideacrafterslabs/ctxt/internal/pii"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -88,8 +89,10 @@ type GrantPlan struct {
 	Data           search.Node
 	ExcludeClasses []string
 	Fields         map[string][]string
-	Mask           []string
-	Capabilities   Capabilities
+	// Mask is the categories the grant's policy masks and does not
+	// reveal (Redact.Effective).
+	Mask         []string
+	Capabilities Capabilities
 }
 
 // RenderPlan is what the render layer (ADR-080 §5) applies to the rows
@@ -114,10 +117,21 @@ type RenderPlan struct {
 	// surface a capability opens answers only the objects a grant
 	// holding it covers (Viewer.ForCapability).
 	Capabilities Capabilities
-	// Masked lists the categories every grant the plan is over masks (a
-	// category stays masked only if every covering grant masks it).
-	// Inert until span masking lands.
+	// Masked lists the PII categories (internal/pii) the render layer
+	// masks in visible text: those every grant the plan is over masks
+	// and does not reveal (a category stays masked only if every
+	// covering grant masks it), plus those the key policy masks.
 	Masked []string
+	// MaskPartial shows a masked value in the partial style
+	// (RedactPartial): only when every policy masking here asks for it;
+	// any one asking for the category style wins (fail closed).
+	MaskPartial bool
+	// SearchMasked lists the categories the viewer may not search for:
+	// those any of its grants or its key policy masks. It is wider than
+	// Masked on purpose: search runs over the viewer's whole view, not
+	// one object's covering grants, so a value one grant reveals stays
+	// no search term while another grant masks it.
+	SearchMasked []string
 	// PartExclusions are the classes the render layer drops parts
 	// (graph nodes, classed fields) for: the ceiling, every applying
 	// grant's exclusions and the key policy's, whichever grants cover
@@ -230,12 +244,12 @@ func Compile(in Input) (Viewer, error) {
 		v.plan.Grants = append(v.plan.Grants, GrantPlan{
 			ID: g.ID, Audience: g.Audience, Policy: g.Policy.Name, Version: g.Policy.Version,
 			Data: node, ExcludeClasses: storage.NormalizeClasses(g.Policy.ExcludeClasses),
-			Fields: g.Policy.Fields, Mask: g.Policy.Redact.Mask, Capabilities: g.Policy.Capabilities,
+			Fields: g.Policy.Fields, Mask: g.Policy.Redact.Effective(), Capabilities: g.Policy.Capabilities,
 		})
 	}
 	v.grantNodes = union
 	v.plan.DenyClasses = storage.NormalizeClasses(in.DenyClasses)
-	v.plan.Fields, v.plan.Capabilities, v.plan.Masked = unionPlan(grants)
+	v.plan.Fields, v.plan.Capabilities = unionPlan(grants)
 	exclusions := slices.Clone(in.DenyClasses)
 	for _, g := range grants {
 		exclusions = append(exclusions, g.Policy.ExcludeClasses...)
@@ -252,6 +266,8 @@ func Compile(in Input) (Viewer, error) {
 		v.plan.Capabilities = intersectCapabilities(v.plan.Capabilities, in.KeyPolicy.Capabilities)
 		exclusions = append(exclusions, in.KeyPolicy.ExcludeClasses...)
 	}
+	v.plan.Masked, v.plan.MaskPartial = maskPlan(grants, v.keyPolicy)
+	v.plan.SearchMasked = searchMasked(grants, v.keyPolicy)
 	v.plan.PartExclusions = storage.NormalizeClasses(exclusions)
 
 	if err := v.compilePredicate(union); err != nil {
@@ -325,19 +341,55 @@ func classOut(classes []string) search.Node {
 }
 
 // unionPlan unions grants' fields per type (mergeFields) and their
-// capabilities, and intersects their mask lists.
-func unionPlan(grants []Grant) (map[string][]string, Capabilities, []string) {
+// capabilities.
+func unionPlan(grants []Grant) (map[string][]string, Capabilities) {
 	var caps Capabilities
-	var masked []string
-	for i, g := range grants {
+	for _, g := range grants {
 		caps = unionCapabilities(caps, g.Policy.Capabilities)
-		if i == 0 {
-			masked = slices.Clone(g.Policy.Redact.Mask)
-		} else {
-			masked = intersect(masked, g.Policy.Redact.Mask)
+	}
+	return mergeFields(grants), caps
+}
+
+// maskPlan returns the categories an object rendered through grants
+// masks, and whether in the partial style: the categories every grant
+// masks without revealing, plus those the key policy masks. No grant
+// masks every category: such an object renders only what every object
+// keeps, and nothing of it shows unmasked (fail closed). The partial
+// style holds only when every policy that masks anything asks for it.
+func maskPlan(grants []Grant, key *Policy) ([]string, bool) {
+	masked := slices.Clone(pii.Categories)
+	partial := true
+	masking := false
+	for _, g := range grants {
+		eff := g.Policy.Redact.Effective()
+		masked = intersect(masked, eff)
+		if len(eff) > 0 {
+			masking = true
+			partial = partial && g.Policy.Redact.Style == RedactPartial
 		}
 	}
-	return mergeFields(grants), caps, storage.NormalizeClasses(masked)
+	if key != nil {
+		if eff := key.Redact.Effective(); len(eff) > 0 {
+			masked = append(masked, eff...)
+			masking = true
+			partial = partial && key.Redact.Style == RedactPartial
+		}
+	}
+	masked = storage.NormalizeClasses(masked)
+	return masked, masking && partial && len(masked) > 0
+}
+
+// searchMasked returns the categories any of grants or the key policy
+// masks without revealing.
+func searchMasked(grants []Grant, key *Policy) []string {
+	var out []string
+	for _, g := range grants {
+		out = append(out, g.Policy.Redact.Effective()...)
+	}
+	if key != nil {
+		out = append(out, key.Redact.Effective()...)
+	}
+	return storage.NormalizeClasses(out)
 }
 
 // mergeFields unions, for every type any of grants names (the "*"

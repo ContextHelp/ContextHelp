@@ -31,7 +31,8 @@ func (noteViewer) PrincipalID() string  { return "prn_test" }
 func (noteViewer) ObjectPredicate(string) (string, []any) {
 	return "type = ?", []any{"note"}
 }
-func (noteViewer) Allows(string) bool { return true }
+func (noteViewer) Allows(string) bool      { return true }
+func (noteViewer) SearchablePII() []string { return nil }
 
 var pgPlaceholder = regexp.MustCompile(`\$(\d+)`)
 

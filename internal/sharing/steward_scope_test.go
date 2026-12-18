@@ -290,17 +290,15 @@ func TestFreezeAudienceScopeDropsWhatAStewardNeverOpens(t *testing.T) {
 }
 
 // A policy that redacts freezes with its redact unchanged, as its
-// members have it: masking is inert for members and steward alike, and
-// once it lands it applies to the steward as to the members. The scope
-// says it redacts, so the approvers can be told the masking is asked
-// for but not applied.
+// members have it: the masking applies to the steward as to the
+// members. The scope says it redacts, so the approvers can be told.
 func TestFreezeAudienceScopeKeepsEachPolicysRedact(t *testing.T) {
 	col, par := colleagues(), partners()
 	set := sharing.StewardSettings{Enabled: true}
 	scope, _, err := sharing.FreezeAudienceScope([]sharing.Policy{par, col}, set)
 	require.NoError(t, err, "the colleagues template masks contact details, and freezes")
 	require.Len(t, scope.Specs, 2)
-	assert.Equal(t, sharing.Redact{Mask: []string{"email", "phone", "address"}, Style: sharing.RedactCategory}, scope.Specs[0].Redact, "colleagues-network keeps its redact unchanged")
+	assert.Equal(t, sharing.Redact{Mask: []string{"email", "phone"}, Style: sharing.RedactCategory}, scope.Specs[0].Redact, "colleagues-network keeps its redact unchanged")
 	assert.Empty(t, scope.Specs[1].Redact, "partners-network masks nothing")
 	assert.True(t, scope.Redacts())
 

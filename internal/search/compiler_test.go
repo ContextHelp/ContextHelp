@@ -396,3 +396,28 @@ func TestCompileTagKeysLiterals(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []any{"client data", "client data", "écriture"}, args)
 }
+
+// Under a scope, similar== matches the masked index (ADR-080 §7): the
+// masked body plus the PII values of the categories the scope may
+// search, the value quoted as full-text search quotes it.
+func TestCompileScoped_SimilarMatchesTheMaskedIndex(t *testing.T) {
+	scope := &storage.Scope{SQL: "type = ?", Args: []any{"note"}, SearchablePII: []string{"email"}}
+	sql, args, err := CompileScoped(DialectSQLite, mustParse(t, "similar==rivera"), scope)
+	require.NoError(t, err)
+	assert.Equal(t, "id IN (SELECT id FROM objects_fts_masked WHERE objects_fts_masked MATCH ?)", sql)
+	require.Len(t, args, 1)
+	assert.Equal(t, `{projected_fts_body_masked projected_fts_pii_email} : ("rivera")`, args[0])
+
+	sql, args, err = CompileScoped(DialectPostgres, mustParse(t, "similar==rivera"), scope)
+	require.NoError(t, err)
+	assert.Equal(t, "id IN (SELECT id FROM objects WHERE (fts_masked || fts_pii_email) @@ websearch_to_tsquery($1, $2))", sql)
+	assert.Equal(t, []any{PostgresFTSRegconfig, "rivera"}, args)
+
+	masked := &storage.Scope{SQL: "type = ?", Args: []any{"note"}}
+	_, args, err = CompileScoped(DialectSQLite, mustParse(t, "similar==rivera"), masked)
+	require.NoError(t, err)
+	assert.Equal(t, `{projected_fts_body_masked} : ("rivera")`, args[0])
+	sql, _, err = CompileScoped(DialectPostgres, mustParse(t, "similar==rivera"), masked)
+	require.NoError(t, err)
+	assert.Contains(t, sql, "WHERE fts_masked @@")
+}

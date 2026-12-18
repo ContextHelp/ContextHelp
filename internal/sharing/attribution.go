@@ -23,7 +23,7 @@ const attributionChunk = 500
 
 // ObjectPlan returns the plan an object renders under when covering
 // says which of v's grants cover it (covering[i] for Plan().Grants[i];
-// a grant past its end covers nothing): Fields and Masked merged across
+// a grant past its end covers nothing): Fields, Masked and MaskPartial merged across
 // the covering grants alone and narrowed by the key policy, the ceiling,
 // capabilities and part exclusions as in Plan. When every grant covers
 // it, it is Plan itself; when none does, it renders only what every
@@ -43,11 +43,12 @@ func (v Viewer) ObjectPlan(covering []bool) RenderPlan {
 	if len(cover) == len(w.grants) {
 		return plan
 	}
-	fields, _, masked := unionPlan(cover)
+	fields, _ := unionPlan(cover)
 	if w.keyPolicy != nil {
 		fields = intersectFields(fields, *w.keyPolicy)
 	}
-	plan.Fields, plan.Masked = fields, masked
+	plan.Fields = fields
+	plan.Masked, plan.MaskPartial = maskPlan(cover, w.keyPolicy)
 	return plan
 }
 

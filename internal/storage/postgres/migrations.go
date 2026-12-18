@@ -11,6 +11,8 @@ import (
 
 	sqldriver "database/sql/driver"
 
+	"github.com/ideacrafterslabs/ctxt/internal/pii"
+	"github.com/ideacrafterslabs/ctxt/internal/projection"
 	"github.com/ideacrafterslabs/ctxt/internal/search/ftsq"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/indexsig"
@@ -850,6 +852,121 @@ var pgMigrations = []pgMigration{
 		)`,
 		`UPDATE objects SET content_hash = '' WHERE encrypted AND content_hash != ''`,
 	}},
+	// Migration 71 (mirrors SQLite 090): the masked index's PII values
+	// (ADR-080 §7), one objects column per category
+	// (storage.MaskedPIIColumns) with its generated tsvector
+	// (storage.MaskedPIIVector). The masked body replaces each value by its
+	// category; a restricted viewer's search adds the vectors of the
+	// categories its policies leave unmasked. The stored masked bodies
+	// are re-masked in place (migrateMaskedPII), so no masked value stays
+	// a search term until the re-projection reaches its row. The
+	// projection version is bumped with it (indexsig.ProjectionVersion
+	// v6); the re-projection then only stamps the rows.
+	{Version: 71, Name: "masked index pii columns", fn: migrateMaskedPII},
+}
+
+// dropMaskedPIIVectors deletes every vector of an object whose stored
+// masked text held a PII value. Its masked vector, if any, was embedded
+// from that text, values included; without one, restricted search
+// ranks its raw vector instead. Either ranks the object by a value a
+// restricted viewer's policy masks, so both go: the object has no
+// vector until the embeddings backfill, which lists it as missing,
+// embeds both variants from the current projection.
+const dropMaskedPIIVectors = `DELETE FROM embeddings WHERE object_id = $1`
+
+// migrateMaskedPII adds the masked PII columns (maskedPIIStatements)
+// and re-masks every stored masked body that carries a PII value, in
+// one transaction, with the change-order trigger disabled for the
+// rewrite: it is not a change of the object, so none moves in the
+// change order or is pushed again. Every vector of a re-masked object
+// is dropped (dropMaskedPIIVectors). A replay finds nothing to re-mask.
+func migrateMaskedPII(ctx context.Context, d *Driver) error {
+	tx, err := d.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	for _, stmt := range maskedPIIStatements() {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("add masked pii columns: %w", err)
+		}
+	}
+	todo, err := readRemasks(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if len(todo) > 0 {
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE objects DISABLE TRIGGER objects_change_seq`); err != nil {
+			return fmt.Errorf("disable the change-order trigger: %w", err)
+		}
+		// #nosec G202 -- maskedPIISets names storage.MaskedPIIColumns, fixed names.
+		stmt := `UPDATE objects SET projected_fts_body_masked = $1, ` + maskedPIISets(2) + fmt.Sprintf(` WHERE id = $%d`, 2+len(pii.Categories))
+		for _, r := range todo {
+			if _, err := tx.ExecContext(ctx, stmt, append(append([]any{r.body}, r.pii...), r.id)...); err != nil {
+				return fmt.Errorf("re-mask %s: %w", r.id, err)
+			}
+			if _, err := tx.ExecContext(ctx, dropMaskedPIIVectors, r.id); err != nil {
+				return fmt.Errorf("drop the vectors of %s: %w", r.id, err)
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE objects ENABLE TRIGGER objects_change_seq`); err != nil {
+			return fmt.Errorf("enable the change-order trigger: %w", err)
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit: %w", err)
+	}
+	return nil
+}
+
+// remask is a stored masked body to rewrite: the re-masked body and the
+// per-category values it carries.
+type remask struct {
+	id, body string
+	pii      []any
+}
+
+// readRemasks lists the stored masked bodies that re-masking changes.
+func readRemasks(ctx context.Context, tx *sql.Tx) ([]remask, error) {
+	rows, err := tx.QueryContext(ctx, `SELECT id, projected_fts_body_masked FROM objects WHERE projected_fts_body_masked <> ''`)
+	if err != nil {
+		return nil, fmt.Errorf("read masked bodies: %w", err)
+	}
+	defer rows.Close()
+	var todo []remask
+	for rows.Next() {
+		var id, body string
+		if err := rows.Scan(&id, &body); err != nil {
+			return nil, fmt.Errorf("read masked bodies: %w", err)
+		}
+		index := projection.RemaskIndex(body)
+		if index.MaskedFTSBody != body {
+			todo = append(todo, remask{id: id, body: index.MaskedFTSBody, pii: maskedPIIArgs(index)})
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read masked bodies: %w", err)
+	}
+	return todo, nil
+}
+
+// maskedPIIStatements add, per PII category, the values column and its
+// generated tsvector. IF NOT EXISTS makes a replay a no-op. The vector
+// splits the values as ftsq.Tokenize splits a query (letters, digits
+// and '.' make a token, anything else separates): Postgres's parser
+// would keep an email or a "+1" whole, and no query term would ever
+// equal it.
+func maskedPIIStatements() []string {
+	out := make([]string, 0, 2*len(pii.Categories))
+	for _, c := range pii.Categories {
+		col := storage.MaskedPIIColumn(c)
+		out = append(out,
+			`ALTER TABLE objects ADD COLUMN IF NOT EXISTS `+col+` TEXT NOT NULL DEFAULT ''`,
+			`ALTER TABLE objects ADD COLUMN IF NOT EXISTS `+storage.MaskedPIIVector(c)+` tsvector
+				GENERATED ALWAYS AS (to_tsvector('`+ftsRegconfig+`', regexp_replace(`+col+`, '[^[:alnum:].]+', ' ', 'g'))) STORED`,
+		)
+	}
+	return out
 }
 
 // sharingRegistryStatements create the sharing registry and add the

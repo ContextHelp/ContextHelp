@@ -1,11 +1,13 @@
 package sharing
 
 import (
+	"encoding/json"
 	"maps"
 	"slices"
 	"strings"
 	"unicode/utf8"
 
+	"github.com/ideacrafterslabs/ctxt/internal/pii"
 	"github.com/ideacrafterslabs/ctxt/internal/projection"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
@@ -107,6 +109,7 @@ func Render(v Viewer, obj *storage.KnowledgeObject, covering []bool, prov Proven
 	} else {
 		r.generic(out)
 	}
+	r.mask(out)
 	return Rendered{Object: out, Withheld: r.finish(out)}
 }
 
@@ -530,4 +533,125 @@ func metadataStrings(v any) []string {
 		return out
 	}
 	return nil
+}
+
+// mask applies the plan's redaction (ADR-080 §2 "redact", §5.4) to the
+// visible text of out, after field projection: every value of a masked
+// category (internal/pii) in the text, the summaries, sections (their
+// metadata too), decisions, tasks, source, metadata (a title, a
+// highlight's quote), graph nodes and graph edge metadata is replaced
+// by its masked form, and the raw value is withheld, so the backstop
+// catches it should another path repeat it.
+// Tags and mentions are labels and references, left as they are.
+// out is a copy; values it shares with the stored object (metadata
+// maps, slices) are replaced, never written through.
+func (r *renderer) mask(out *storage.KnowledgeObject) {
+	if len(r.plan.Masked) == 0 {
+		return
+	}
+	m := func(s string) string {
+		if s == "" {
+			return s
+		}
+		masked, values := pii.Mask(s, r.plan.Masked, r.plan.MaskPartial)
+		for _, v := range values {
+			r.withhold(v.Category, v.Text)
+		}
+		return masked
+	}
+	out.RawContent, out.TextContent = m(out.RawContent), m(out.TextContent)
+	out.Source, out.SourceKey = m(out.Source), m(out.SourceKey)
+	if out.Summaries != nil {
+		summaries := make([]string, len(out.Summaries))
+		for i, s := range out.Summaries {
+			summaries[i] = m(s)
+		}
+		out.Summaries = summaries
+	}
+	if out.Sections != nil {
+		sections := slices.Clone(out.Sections)
+		for i := range sections {
+			sections[i].Title, sections[i].Content = m(sections[i].Title), m(sections[i].Content)
+			if sections[i].Metadata != nil {
+				sections[i].Metadata, _ = maskValue(sections[i].Metadata, m).(map[string]any)
+			}
+		}
+		out.Sections = sections
+	}
+	if out.Decisions != nil {
+		decisions := slices.Clone(out.Decisions)
+		for i := range decisions {
+			decisions[i].Title, decisions[i].Impact = m(decisions[i].Title), m(decisions[i].Impact)
+		}
+		out.Decisions = decisions
+	}
+	if out.Tasks != nil {
+		tasks := slices.Clone(out.Tasks)
+		for i := range tasks {
+			tasks[i].Title = m(tasks[i].Title)
+		}
+		out.Tasks = tasks
+	}
+	if out.Metadata != nil {
+		out.Metadata, _ = maskValue(out.Metadata, m).(map[string]any)
+	}
+	if out.Graph != nil {
+		g := *out.Graph
+		g.Nodes, g.Edges = slices.Clone(g.Nodes), slices.Clone(g.Edges)
+		for i := range g.Nodes {
+			g.Nodes[i].Label, g.Nodes[i].Content = m(g.Nodes[i].Label), m(g.Nodes[i].Content)
+			if g.Nodes[i].Metadata != nil {
+				g.Nodes[i].Metadata, _ = maskValue(g.Nodes[i].Metadata, m).(map[string]any)
+			}
+		}
+		for i := range g.Edges {
+			if g.Edges[i].Metadata != nil {
+				g.Edges[i].Metadata, _ = maskValue(g.Edges[i].Metadata, m).(map[string]any)
+			}
+		}
+		out.Graph = &g
+	}
+}
+
+// maskValue returns a copy of a metadata value with every string leaf
+// passed through m; maps and slices are rebuilt, never modified. A
+// value of any other type that may hold strings (a typed map or slice,
+// a struct, built in-process) is walked as its JSON form, which is what
+// the viewer receives; one that does not encode is dropped. Numbers,
+// booleans and nil pass as they are.
+func maskValue(v any, m func(string) string) any {
+	switch x := v.(type) {
+	case string:
+		return m(x)
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = maskValue(e, m)
+		}
+		return out
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = maskValue(e, m)
+		}
+		return out
+	case []string:
+		out := make([]string, len(x))
+		for i, e := range x {
+			out[i] = m(e)
+		}
+		return out
+	case nil, bool, json.Number, float64, float32, int, int64, int32, int16, int8,
+		uint, uint64, uint32, uint16, uint8:
+		return v
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return nil
+	}
+	var generic any
+	if err := json.Unmarshal(b, &generic); err != nil {
+		return nil
+	}
+	return maskValue(generic, m)
 }
