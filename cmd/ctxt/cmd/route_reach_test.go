@@ -249,3 +249,18 @@ func TestImportSlackServerDir_AgainstInstance(t *testing.T) {
 	assert.Contains(t, job.Payload, `"slack_export_dir":"`+dir+`"`)
 	assert.Contains(t, job.Payload, `"slack_channel_filter":["general"]`)
 }
+
+// import discord --server-file starts one importer run on the server.
+func TestImportDiscordServerFile_AgainstInstance(t *testing.T) {
+	db := setupTestDB(t)
+	file := writeDiscordExport(t)
+	out, err := db.exec("import", "discord", "--server-file", file, "--max-items", "5")
+	require.NoError(t, err, out)
+	require.Contains(t, out, "Import run: ")
+	runID := strings.Fields(strings.SplitN(out[strings.Index(out, "Import run: ")+len("Import run: "):], "\n", 2)[0])[0]
+	job, err := db.Driver.Jobs().Get(context.Background(), runID)
+	require.NoError(t, err)
+	assert.Equal(t, "importer:discord", job.Type)
+	assert.Equal(t, "owner", job.AdmissionScope)
+	assert.Contains(t, job.Payload, `"discord_max_items":5`)
+}

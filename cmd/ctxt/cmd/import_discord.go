@@ -24,7 +24,9 @@ JSON file per channel with this top-level structure:
   }
 
 Required from user:
-  1) --file path to the Discord JSON export file
+  1) --file path to the Discord JSON export file, or
+     --server-file path to it on the server: the server reads the export
+     and imports it as one run (no parsing here)
 
 Selective import scope:
   --since RFC3339 or YYYY-MM-DD     only import messages on or after this time
@@ -36,6 +38,9 @@ Examples:
 
   # Import only recent messages
   ctxt import discord --file ./export.json --since 2026-01-01
+
+  # Run the import on the server, over an export already there
+  ctxt import discord --server-file /srv/exports/discord.json
 
   # Import into a specific server (overrides server.urls)
   ctxt import discord --file ./export.json --server https://dpkms.example.net`,
@@ -49,8 +54,11 @@ func init() {
 	importDiscordCmd.Flags().String("since", "", "only import messages on or after this time (RFC3339 or YYYY-MM-DD)")
 	importDiscordCmd.Flags().Int("max-items", 0, "maximum messages to import (0 = all)")
 	importDiscordCmd.Flags().String("pipeline", "", "pipeline override for enqueued jobs")
+	importDiscordCmd.Flags().String("server-file", "", "path to the export file on the server: run the import there")
 
-	markFlagsRequired(importDiscordCmd, "file")
+	importDiscordCmd.MarkFlagsOneRequired("file", "server-file")
+	importDiscordCmd.MarkFlagsMutuallyExclusive("file", "server-file")
+	importDiscordCmd.MarkFlagsMutuallyExclusive("pipeline", "server-file")
 
 	markImportCmd(importDiscordCmd, "ctxt import discord --file ./export.json")
 }
@@ -59,6 +67,13 @@ func runImportDiscord(cmd *cobra.Command, args []string) error {
 	file, _ := cmd.Flags().GetString("file")
 	sinceRaw, _ := cmd.Flags().GetString("since")
 	maxItems, _ := cmd.Flags().GetInt("max-items")
+	if serverFile, _ := cmd.Flags().GetString("server-file"); serverFile != "" {
+		since, err := parseSinceValue(sinceRaw)
+		if err != nil {
+			return err
+		}
+		return runImporterOnServer(cmd, "discord", importerRunBody{ExportFile: serverFile, Since: since, MaxItems: maxItems})
+	}
 	dc, err := newDpkmsClient(cmd, 0)
 	if err != nil {
 		return err
