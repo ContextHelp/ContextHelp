@@ -117,6 +117,32 @@ test('Privacy: lookups, domains as chips, the four presets, review of queued cap
   await expect(rows(options).nth(3)).toHaveAccessibleDescription('Page lookups off · redaction strict · domains');
 });
 
+test('Privacy: "What it covers" opens and closes from the keyboard; hidden while Off is chosen', async ({ extension }) => {
+  const options = await optionsPage(extension);
+  await settingsPage(options, 'Privacy');
+  const presets = options.getByRole('radiogroup', { name: 'Redact before sending' });
+  const covers = options.getByRole('button', { name: 'What it covers' });
+  const scope = options.getByText(/^Secrets are text shaped like API keys/);
+  await expect(covers).toHaveAttribute('aria-expanded', 'false');
+  await expect(scope).toHaveCount(0);
+
+  // From the checked preset, Tab lands on the disclosure next.
+  await presets.getByRole('radio', { name: 'Default' }).focus();
+  await options.keyboard.press('Tab');
+  await expect(covers).toBeFocused();
+  await options.keyboard.press('Enter');
+  await expect(covers).toHaveAttribute('aria-expanded', 'true');
+  await expect(scope).toBeVisible();
+  await options.keyboard.press('Space');
+  await expect(covers).toHaveAttribute('aria-expanded', 'false');
+  await expect(scope).toHaveCount(0);
+
+  await presets.getByRole('radio', { name: 'Off' }).click();
+  await expect(covers).toHaveCount(0);
+  await presets.getByRole('radio', { name: 'Default' }).click();
+  await expect(covers).toBeVisible();
+});
+
 test.describe('against the server', () => {
   test.use({ exoGrants: grants() });
   test.describe.configure({ timeout: GRANTED_TIMEOUT_MS });
