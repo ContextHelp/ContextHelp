@@ -64,9 +64,10 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
         // 12/16, regular; the selected one semibold; 7px above and below.
         'group-data-[variant=default]/tabs-list:py-[7px] group-data-[variant=default]/tabs-list:text-label group-data-[variant=default]/tabs-list:font-normal group-data-[variant=default]/tabs-list:data-[state=active]:font-semibold',
         'group-data-[variant=default]/tabs-list:border-b-2 group-data-[variant=default]/tabs-list:data-[state=active]:border-b-primary-strong',
-        // Nav tabs (line): no fill, 40px tall, regular weight; the selected
-        // one semibold and underlined in ink on the bar's line.
-        'group-data-[variant=line]/tabs-list:h-10 group-data-[variant=line]/tabs-list:flex-none group-data-[variant=line]/tabs-list:rounded-none group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:px-0 group-data-[variant=line]/tabs-list:text-body/[18px] group-data-[variant=line]/tabs-list:font-normal group-data-[variant=line]/tabs-list:data-[state=active]:font-semibold group-data-[variant=line]/tabs-list:after:bottom-0',
+        // Nav tabs (line): no fill or edge, 40px tall, the label 10px from
+        // the top, regular weight; the selected one semibold and underlined
+        // in ink on the bar's line.
+        'group-data-[variant=line]/tabs-list:h-10 group-data-[variant=line]/tabs-list:items-start group-data-[variant=line]/tabs-list:border-0 group-data-[variant=line]/tabs-list:pt-2.5 group-data-[variant=line]/tabs-list:pb-0 group-data-[variant=line]/tabs-list:flex-none group-data-[variant=line]/tabs-list:rounded-none group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:px-0 group-data-[variant=line]/tabs-list:text-body/[18px] group-data-[variant=line]/tabs-list:font-normal group-data-[variant=line]/tabs-list:data-[state=active]:font-semibold group-data-[variant=line]/tabs-list:after:bottom-0',
         'data-[state=active]:text-foreground',
         'after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-[orientation=horizontal]/tabs:after:inset-x-0 group-data-[orientation=horizontal]/tabs:after:bottom-[-5px] group-data-[orientation=horizontal]/tabs:after:h-0.5 group-data-[orientation=vertical]/tabs:after:inset-y-0 group-data-[orientation=vertical]/tabs:after:-right-1 group-data-[orientation=vertical]/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-[state=active]:after:opacity-100',
         className,
