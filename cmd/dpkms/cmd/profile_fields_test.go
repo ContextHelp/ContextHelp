@@ -166,9 +166,8 @@ func TestDpkmsProfileEditUnsetDefault(t *testing.T) {
 // edit refuses, writing nothing: no change asked (exit 2), --tags with
 // --tag or --untag (exit 2), a --tag naming no tag or two (exit 2), one
 // tag both added and removed (exit 2), a description holding a line
-// break (exit 2), a bad name (exit 2), a missing profile (exit 3), and
-// removing a tag the profile does not have (exit 3). The tag rule's
-// own refusals are in profile_tags_test.go.
+// break (exit 2), a bad name (exit 2) and a missing profile (exit 3).
+// The tag rule's own refusals are in profile_tags_test.go.
 func TestDpkmsProfileEditRefusals(t *testing.T) {
 	path := profileConfig(t, "profile:\n  profiles:\n    ada:\n      tags: [one]\n")
 	before := readConfig(t, path)
@@ -190,7 +189,6 @@ func TestDpkmsProfileEditRefusals(t *testing.T) {
 		{[]string{"Ada", "--description", "x"}, output.ExitUsage, config.ProfileNameRule},
 		{[]string{"acme::x", "--description", "x"}, output.ExitUsage, "more than one ':'"},
 		{[]string{"absent", "--description", "x"}, output.ExitNotFound, "profile not found: absent"},
-		{[]string{"ada", "--untag", "two"}, output.ExitNotFound, `"two"`},
 	} {
 		_, err := runProfile(t, path, append([]string{"profile", "edit"}, c.args...)...)
 		var oe *output.Error
@@ -292,8 +290,8 @@ func TestDpkmsProfileList(t *testing.T) {
 }
 
 // --default=false on a profile that is not the default changes nothing:
-// it reports no updated field, writes nothing and asks no instance to
-// reload (no "applies").
+// it reports no updated field, writes nothing, asks no instance to
+// reload and says so ("applies": "unchanged").
 func TestDpkmsProfileEditNoChange(t *testing.T) {
 	path := profileConfig(t, "profile:\n  default: ops\n  profiles:\n    ops: {}\n    ada:\n      description: Ada\n")
 	before := readConfig(t, path)
@@ -309,8 +307,8 @@ func TestDpkmsProfileEditNoChange(t *testing.T) {
 	if u, ok := got["updated"].([]any); !ok || len(u) != 0 {
 		t.Errorf("updated = %v; want []", got["updated"])
 	}
-	if _, ok := got["applies"]; ok {
-		t.Errorf("json = %v; a no-op edit must not reach an instance", got)
+	if got["applies"] != "unchanged" {
+		t.Errorf("applies = %v; want unchanged", got["applies"])
 	}
 	if readConfig(t, path) != before {
 		t.Error("a no-op edit changed the file")
@@ -362,5 +360,43 @@ func TestDpkmsProfileCreateRefusals(t *testing.T) {
 	}
 	if readConfig(t, path) != before {
 		t.Fatal("a refused create changed the file")
+	}
+}
+
+// --untag of a tag the profile does not hold changes nothing: exit 0,
+// no updated field, the file as it was, "applies": "unchanged". Beside
+// another change, only that change is made. The help says so.
+func TestDpkmsProfileUntagAbsent(t *testing.T) {
+	if !strings.Contains(strings.Join(strings.Fields(dpkmsProfileEditCmd.Long), " "), "one not there changes nothing") {
+		t.Errorf("edit help does not say --untag of an absent tag changes nothing:\n%s", dpkmsProfileEditCmd.Long)
+	}
+	path := profileConfig(t, "profile:\n  profiles:\n    ada:\n      tags: [one]\n")
+	before := readConfig(t, path)
+
+	out, err := runProfile(t, path, "--format", "json", "profile", "edit", "ada", "--untag", "two")
+	if err != nil {
+		t.Fatalf("edit --untag two: %v\n%s", err, out)
+	}
+	var got map[string]any
+	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &got); err != nil {
+		t.Fatalf("decode %q: %v", out, err)
+	}
+	if u, ok := got["updated"].([]any); !ok || len(u) != 0 || got["applies"] != "unchanged" {
+		t.Errorf("json = %v; want no updated field and applies unchanged", got)
+	}
+	if readConfig(t, path) != before {
+		t.Error("--untag of an absent tag changed the file")
+	}
+
+	out, err = runProfile(t, path, "profile", "edit", "ada", "--untag", "two")
+	if err != nil || !strings.Contains(out, "No change to profile: ada") {
+		t.Errorf("edit --untag two: %v\n%s", err, out)
+	}
+
+	if _, err := runProfile(t, path, "profile", "edit", "ada", "--untag", "two", "--tag", "three"); err != nil {
+		t.Fatal(err)
+	}
+	if got := profileTagsOf(t, path, "ada"); got != "one,three" {
+		t.Errorf("tags = %q; want one,three", got)
 	}
 }

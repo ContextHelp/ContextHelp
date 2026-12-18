@@ -25,11 +25,13 @@ var (
 )
 
 // How an edit reached the running instance, as reported under
-// "applies" in --format json.
+// "applies" in --format json; unchanged is an edit that wrote nothing,
+// so no instance was asked to reload.
 const (
 	appliesNow         = "applied"
 	appliesNextStart   = "next_start"
 	appliesUnconfirmed = "unconfirmed"
+	appliesUnchanged   = "unchanged"
 )
 
 // profileApply is the outcome of applying an edit: state is one of the

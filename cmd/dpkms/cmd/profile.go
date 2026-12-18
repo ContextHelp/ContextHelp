@@ -120,7 +120,7 @@ are edited in the file.
   --description <text>  replace the description ("" removes it)
   --tag <tag>           add a tag (repeatable; one already there is kept)
   --untag <tag>         remove a tag (repeatable; matched ignoring case
-                        and joiners; one not there exits 3)
+                        and joiners; one not there changes nothing)
   --tags <a,b>          replace the whole tag set ("" removes every tag);
                         not with --tag or --untag
   --default             make it the instance default
@@ -137,8 +137,11 @@ The edit is checked against every config file the instance loads, not
 only the one written: when another file (or the environment) sets the
 default so that --default or --default=false would not take effect, or
 the merged config would have two defaults, the edit is refused (exit 4)
-naming that file. An edit that changes no value writes nothing and
-reports no updated field.
+naming that file.
+
+An edit that changes no value writes nothing, asks no instance to
+reload and reports no updated field ("applies": "unchanged" in
+--format json).
 
 At least one flag is needed (exit 2 otherwise). A profile the instance
 does not define exits 3.
@@ -570,9 +573,9 @@ func sameTag(t string) func(string) bool {
 
 // apply changes p as e asks and returns the fields it named. Tags match
 // under taglabel.MatchKey: a removed tag takes every tag equal to it, an
-// added one equal to a tag already there keeps that spelling. Refused:
-// a tag to remove that p lacks (exit 3), and adding past
-// taglabel.MaxTags tags (exit 2).
+// added one equal to a tag already there keeps that spelling, and
+// removing a tag p lacks changes nothing (edit stays idempotent).
+// Refused (exit 2): adding past taglabel.MaxTags tags.
 func (e profileEdit) apply(name string, p *config.FocusProfile) ([]string, error) {
 	var fields []string
 	if e.description != nil {
@@ -585,10 +588,7 @@ func (e profileEdit) apply(name string, p *config.FocusProfile) ([]string, error
 			tags = slices.Clone(*e.replace)
 		}
 		for _, t := range e.remove {
-			n := len(tags)
-			if tags = slices.DeleteFunc(tags, sameTag(t)); len(tags) == n {
-				return nil, output.NotFoundError(fmt.Sprintf("tag %s not found in profile %q", taglabel.Quote(t), name))
-			}
+			tags = slices.DeleteFunc(tags, sameTag(t))
 		}
 		for _, t := range e.add {
 			if !slices.ContainsFunc(tags, sameTag(t)) {
@@ -644,7 +644,7 @@ func runDpkmsProfileEdit(cmd *cobra.Command, args []string) error {
 	if len(changed) == 0 {
 		// Nothing written: no instance is asked to reload.
 		if isJSONOutput() {
-			return outputJSON(cmd.OutOrStdout(), map[string]any{"name": name, "updated": []string{}})
+			return outputJSON(cmd.OutOrStdout(), map[string]any{"name": name, "updated": []string{}, "applies": appliesUnchanged})
 		}
 		_, err := fmt.Fprintln(cmd.OutOrStdout(), "No change to profile: "+name)
 		return err
