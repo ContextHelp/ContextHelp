@@ -29,6 +29,7 @@ func PlaceholderProfile(name string) FocusProfile {
 
 // CreateProfile adds profile name, defined as p, to the config file at
 // path. Only the fields p sets are written. A missing file is created.
+// A p marked Default becomes the file's profile.default (setDefault).
 // Refused, nothing written, when the file already defines name or the
 // file's profile section would break a profile rule (ValidateProfiles).
 func CreateProfile(path, name string, p FocusProfile) error {
@@ -36,8 +37,120 @@ func CreateProfile(path, name string, p FocusProfile) error {
 		if l.Has("profile", "profiles", name) {
 			return fmt.Errorf("%w: %s in %s", ErrProfileExists, name, l.Path())
 		}
-		return setProfile(l, name, p)
+		isDefault := p.Default
+		p.Default = false
+		if err := setProfile(l, name, p); err != nil {
+			return err
+		}
+		if !isDefault {
+			return nil
+		}
+		return setDefault(l, name, true)
 	})
+}
+
+// Fields EditProfile writes: a profile's own label, its default tags
+// and whether it is the instance default. The schema has its own edit
+// (EditProfileSchema); search and ranking settings are edited in the
+// file.
+const (
+	ProfileFieldDescription = "description"
+	ProfileFieldTags        = "tags"
+	ProfileFieldDefault     = "default"
+)
+
+// EditProfile applies mutate to profile name as the config file at path
+// defines it, then writes only the fields mutate names (the
+// ProfileField constants). mutate sees Default true when the file makes
+// name its default, by profile.default or default: true. An empty
+// description or tag set removes the key; the default is written by
+// setDefault. On any error nothing is written: a profile the file does
+// not define (ErrProfileNotInLayer), a field outside the three, a
+// mutate error, or a section that would break a profile rule.
+func EditProfile(path, name string, mutate func(p *FocusProfile) (fields []string, err error)) error {
+	return EditLayer(path, func(l *Layer) error {
+		if !l.Has("profile", "profiles", name) {
+			return fmt.Errorf("%w: %s in %s", ErrProfileNotInLayer, name, l.Path())
+		}
+		var p FocusProfile
+		if _, err := l.Decode(&p, "profile", "profiles", name); err != nil {
+			return err
+		}
+		var def string
+		if _, err := l.Decode(&def, "profile", "default"); err != nil {
+			return err
+		}
+		p.Default = p.Default || def == name
+		fields, err := mutate(&p)
+		if err != nil {
+			return err
+		}
+		for _, f := range fields {
+			switch f {
+			case ProfileFieldDescription:
+				err = setOrDelete(l, p.Description, p.Description == "", "profile", "profiles", name, f)
+			case ProfileFieldTags:
+				err = setOrDelete(l, p.Tags, len(p.Tags) == 0, "profile", "profiles", name, f)
+			case ProfileFieldDefault:
+				err = setDefault(l, name, p.Default)
+			default:
+				err = fmt.Errorf("config: profile field %q is not editable here", f)
+			}
+			if err != nil {
+				return err
+			}
+		}
+		return validateLayerProfiles(l)
+	})
+}
+
+// setOrDelete writes value at keys, or removes the key when empty.
+func setOrDelete(l *Layer, value any, empty bool, keys ...string) error {
+	if empty {
+		l.Delete(keys...)
+		return nil
+	}
+	return l.Set(value, keys...)
+}
+
+// setDefault makes profile name the file's default (on) or stops it
+// being the default (off). On points profile.default at name and drops
+// the default: true mark from every profile in the file, so the
+// section keeps exactly one default. Off clears profile.default when it
+// names name and drops name's own mark, leaving the file no default
+// pointer; a profile that was not the default is left alone. Then the
+// section is checked.
+func setDefault(l *Layer, name string, on bool) error {
+	var def string
+	if _, err := l.Decode(&def, "profile", "default"); err != nil {
+		return err
+	}
+	if on {
+		for _, other := range l.Keys("profile", "profiles") {
+			l.Delete("profile", "profiles", other, "default")
+		}
+		if err := l.Set(name, "profile", "default"); err != nil {
+			return err
+		}
+		return validateLayerProfiles(l)
+	}
+	l.Delete("profile", "profiles", name, "default")
+	if def == name {
+		if err := l.Set("", "profile", "default"); err != nil {
+			return err
+		}
+	}
+	return validateLayerProfiles(l)
+}
+
+// validateLayerProfiles checks the file's profile section against the
+// profile rules (ValidateProfiles).
+func validateLayerProfiles(l *Layer) error {
+	var section ProfileConfig
+	if _, err := l.Decode(&section, "profile"); err != nil {
+		return err
+	}
+	return ValidateProfiles(section)
 }
 
 // ReplaceProfile replaces the definition of profile name in the config
@@ -65,11 +178,7 @@ func setProfile(l *Layer, name string, p FocusProfile) error {
 	if err := l.Set(entry, "profile", "profiles", name); err != nil {
 		return err
 	}
-	var section ProfileConfig
-	if _, err := l.Decode(&section, "profile"); err != nil {
-		return err
-	}
-	return ValidateProfiles(section)
+	return validateLayerProfiles(l)
 }
 
 // profileEntry is p as a mapping of the fields it sets: a field left at
