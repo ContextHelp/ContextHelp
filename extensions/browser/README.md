@@ -73,7 +73,7 @@ the harness can capture.
 ```
 exo.config.ts        browsers, firefox overlay, permissions, permission policy, justifications, raw manifest hatch
 catalog.json         contribution catalog entry (.github/catalog.schema.json)
-public/icon/         toolbar and store icons (16, 32, 48, 128)
+public/icon/         toolbar and store icons (16, 32, 48, 128): the accent "c" tile
 src/entrypoints/     background.ts, content.ts, sidepanel/, options/
 src/ui/              tokens, shadcn primitives, ctxt composites (any page)
 src/data/            DataProvider, hooks, event feed, worker RPC source (any page)
@@ -309,7 +309,8 @@ why, with Retry.
   a typed name and says why), the default stance for highlights (`neutral`)
   and for page and element captures (none; picking the chosen stance again
   saves none), and the stance style (how every stance picker draws the
-  five stances: Swatch, Emoji, Icon and label or Face; Face by default).
+  five stances: Thumbs and faces, Faces, Swatch, Emoji or Icon and label;
+  Thumbs and faces by default).
 - **Open ctxt in**: Side panel (Firefox: Sidebar) or Window (see Where
   ctxt opens).
 - **Privacy**: page lookups, redaction (a preset and your exact text; see
@@ -326,7 +327,7 @@ pages and its content scripts no access to it (`src/worker/settings-store.ts`,
 defaults and rules in `src/models/settings.ts`). The stance style is kept
 there too, by the shared rating control's preference, given that database
 instead of its `storage.sync` default; it is never seeded, and while none
-is saved, or the saved one is no longer offered, pickers draw faces. This relies on the browser
+is saved, or the saved one is no longer offered, pickers draw thumbs and faces. This relies on the browser
 keeping web content out of the extension's database; on Firefox, the
 browser-side checks this relies on, for this database and for the token's
 database, have not been independently verified (ADR-092 rule 10).
@@ -637,11 +638,22 @@ later full-tab page) and in-page UI. They never import from
   only boundary, so 3:1 on every surface. Hover (`--accent`), pressed
   (`--accent-pressed`, a 1.1:1 step past hover), `--raised` and
   `--disabled` are four different values in each scheme. `--success-border`
-  edges the Captured before banner; `--elevation-pop`, `-card` and `-bar`
+  edges the Captured before banner; `--border-dashed` frames an empty place
+  (the pick prompt, empty lists); `--picker-clear-edge` and `--picker-count`
+  are the picker bar's Clear edge and count line; `--elevation-pop`, `-card` and `-bar`
   are the shadows of a list over a field, the in-page card and the picker
   bar (`shadow-elevation-*`). The side panel paints no background of its
   own: the page body takes the browser's panel colour (`color-scheme:
-  light dark`), and only cards, fields and banners draw a fill. `src/ui/theme.css` maps them onto the
+  light dark`), and only cards, fields and banners draw a fill. The
+  contrast tests measure the tokens on the extension's own grounds; on the
+  browser's default panel colours every pair holds (light #ffffff, #f8f9fa,
+  #f9f9fb; dark #1f1f1f, #202124, #1c1b22, #2b2a33). A lighter dark panel,
+  such as an older dark toolbar grey or a custom theme, can fall short, and
+  no colour is painted to cover it: on #35363a and #3c3c3c, error text
+  `--destructive` #f0786b reads 4.37 and 3.99:1 (text needs 4.5), and the
+  field edge `--input` and the unset stance `--stance-none` (#6b7684) read
+  2.61 and 2.39:1 (an edge needs 3). Body, secondary, link, success and
+  warning text and the stance colours still hold there. `src/ui/theme.css` maps them onto the
   Tailwind theme (`bg-primary`, `bg-stance-agree`, `rounded-md`) and holds
   the faces and the type scale (`text-caption` 11, `text-label` 12,
   `text-small` 13, `text-body` 14, `text-title` 16, `text-h1` 20). Change a
@@ -690,9 +702,15 @@ later full-tab page) and in-page UI. They never import from
   and label; 34px tiles), `compact` (side panel: 36px tiles, 8px apart,
   "keys 1 to 5" beside them), `toolbar` (capture mode: large). Items sit
   at least 6px apart at every size, room for the focus ring. The size sets the scale only; what each stance draws is the
-  stance style from options (swatch, emoji, icon and label, or face), the
-  same at every size, read from `StanceStyleProvider` (face when none is
-  provided, or for a style not offered). Extension pages provide the saved
+  stance style from options (thumbs and faces, faces, swatch, emoji, or
+  icon and label), the same at every size, read from `StanceStyleProvider`
+  (thumbs and faces when none is provided, or for a style not offered).
+  Thumbs and faces is thumbs up at agree, a smile, a level mouth, a frown
+  and thumbs down at disagree, line icons in the stance colour (18px on the
+  panel's 36px tiles, 17px on the card's 34px ones); `src/ui/stance-thumbs.ts`
+  registers it with the control as its own appearance, under every rule the
+  five-face set has. A tile's hover tooltip names the stance and its key
+  ("Agree · key 1", `src/ui/theme.css`); the radio's name stays the stance. Extension pages provide the saved
   style (`LiveStanceStyle`, `src/data/stance-style.tsx`: read on open and
   again after every settings write, so a style saved in options redraws
   an open side panel); the in-page card and the capture-mode bar provide
@@ -806,7 +824,8 @@ later full-tab page) and in-page UI. They never import from
 
 The page view (`#/page`) shows the page in the window's active tab, with a
 search box above it; the capture form's Page tab shows the same page in its
-Captured before banner (see Capture form).
+Captured before banner (see Capture form). The Capture view has no search
+box: search is on Recent and the page view.
 
 - This page: the object first captured from the page, with its type,
   title, status, profile (or "Global"), tags and mentions. A mention opens
@@ -936,7 +955,10 @@ state is not painted again. A worker start repaints the error, queued and
 dash states without looking pages up again; until a tab is covered by one
 of those or looked up, it keeps the count the browser still shows. The colours are
 constants beside the tokens (`src/ui/badge-colors.ts`): the worker paints
-the badge and reads no CSS.
+the badge and reads no CSS. Red `#b42318`, green `#1b7c4a` and grey
+`#566070` carry white text (6.57, 5.21 and 6.36:1); the queued amber is
+`#e6a100` with dark text `#2b1b00` (7.51:1), the one badge whose text is not
+white.
 
 ### When a view fails
 
@@ -1333,6 +1355,9 @@ Open the extension options:
 - Default profile: optional; sent as `profile`.
 
 ## Hints
+
+The syntax below is the field's tooltip and its accessible description;
+no help line is shown under the field.
 
 Separate with commas or spaces. `#x` is hint `x`; `@a.b` is a mention
 (`^@[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)+$`); anything else is a plain hint.
