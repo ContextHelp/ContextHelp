@@ -2,10 +2,13 @@ package cmd
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"hop.top/kit/go/console/output"
 )
 
 // startMockFeedServer starts a mock server that handles feed API endpoints.
@@ -216,6 +219,48 @@ func TestE2EFeedSyncUsage(t *testing.T) {
 	} {
 		if got, out := runBuiltCtxt(t, args...); got != 2 {
 			t.Errorf("ctxt %v: exit %d, want 2\n%s", args, got, out)
+		}
+	}
+}
+
+// feed sync --all names no feed; a feed operand with it is a usage error.
+func TestFeedSyncAllTakesNoOperand(t *testing.T) {
+	srv := startMockFeedServer(t)
+	defer srv.Close()
+	if _, err := executeCommand("feed", "sync", "--all", "feed_001", "--server", srv.URL); err == nil {
+		t.Fatal("feed sync --all with an operand should fail")
+	}
+}
+
+// When the server stops admitting part way, feed sync --all prints the
+// jobs it started, then the feeds left and the wait, and exits 64 for
+// a rate limit or 6 for a busy server.
+func TestFeedSyncAllPartial(t *testing.T) {
+	for code, exit := range map[string]int{"RATE_LIMITED": 64, "OVERLOADED": 6} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method != http.MethodPost || r.URL.Path != "/api/v1/feeds/sync" {
+				http.NotFound(w, r)
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("Retry-After", "7")
+			w.WriteHeader(http.StatusAccepted)
+			json.NewEncoder(w).Encode(map[string]any{
+				"job_ids": []string{"job_a", "job_b"}, "count": 2,
+				"not_admitted": 10, "not_admitted_code": code, "retry_after_s": 7,
+			})
+		}))
+		out, err := executeCommand("feed", "sync", "--all", "--server", srv.URL)
+		srv.Close()
+		var oe *output.Error
+		if !errors.As(err, &oe) || oe.ExitCode != exit {
+			t.Fatalf("%s: err %v, want exit %d", code, err, exit)
+		}
+		if !strings.Contains(out, "Sync job: job_a") || !strings.Contains(out, "Sync job: job_b") {
+			t.Errorf("%s: output %q lacks the admitted jobs", code, out)
+		}
+		if !strings.Contains(oe.Message, "10 feeds not synced: server busy, retry after 7s") {
+			t.Errorf("%s: message %q", code, oe.Message)
 		}
 	}
 }

@@ -13,7 +13,7 @@ var (
 	waiverEntities = ExemptOwnerWaiver{Group: "W-ent", Until: day(2027, 2, 28),
 		FollowUp: "ctxt find --graph, ctxt entity pull, ctxt registry sync, pending, approve, reject over the entity routes"}
 	waiverImporters = ExemptOwnerWaiver{Group: "W-imp", Until: day(2027, 2, 28),
-		FollowUp: "ctxt feed sync --all, ctxt import dropbox, slack, discord --server, ctxt import status"}
+		FollowUp: "ctxt import slack, dropbox, discord server-run mode, ctxt import status"}
 	waiverReminders = ExemptOwnerWaiver{Group: "W-rem", Until: day(2027, 2, 28),
 		FollowUp: "ctxt remind system list, dismiss over the system reminder routes"}
 	waiverWatches = ExemptOwnerWaiver{Group: "W-watch", Until: day(2027, 3, 31),
@@ -53,7 +53,6 @@ var pinnedExemptions = func() []PinnedExemption {
 		{get, "/entities/registry-pending", waiverEntities},
 		{post, "/entities/registry-pending/approve", waiverEntities},
 		{post, "/entities/registry-pending/reject", waiverEntities},
-		{post, "/feeds/sync", waiverImporters},
 		{post, "/importers/dropbox/run", waiverImporters},
 		{post, "/importers/slack/run", waiverImporters},
 		{post, "/importers/discord/run", waiverImporters},
@@ -120,7 +119,6 @@ var messageTextWaiver = MessageTextWaiver{
 		{File: "handlers_feeds.go", Func: "CreateFeed"},
 		{File: "handlers_feeds.go", Func: "ListFeeds"},
 		{File: "handlers_feeds.go", Func: "SyncFeed"},
-		{File: "handlers_feeds.go", Func: "SyncAllFeeds"},
 		{File: "handlers_feeds.go", Func: "DeleteFeed"},
 		{File: "handlers_holds.go", Func: "ListHolds"},
 		{File: "handlers_holds.go", Func: "PlaceHold"},

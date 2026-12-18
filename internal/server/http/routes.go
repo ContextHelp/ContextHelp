@@ -195,7 +195,7 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		// Feeds
 		{Method: post, Pattern: "/feeds", Scope: authn.ScopeWriteFeeds, CLI: "feed add", Handler: CreateFeed(svc)},
 		{Method: get, Pattern: "/feeds", Scope: authn.ScopeReadFeeds, CLI: "feed list", Handler: ListFeeds(svc)},
-		{Method: post, Pattern: "/feeds/sync", Scope: authn.ScopeWriteFeeds, Exempt: waiverImporters, Handler: SyncAllFeeds(svc)},
+		{Method: post, Pattern: "/feeds/sync", Scope: authn.ScopeWriteFeeds, CLI: "feed sync", Handler: SyncAllFeeds(svc)},
 		{Method: post, Pattern: "/feeds/{id}/sync", Scope: authn.ScopeWriteFeeds, CLI: "feed sync", Handler: SyncFeed(svc)},
 		{Method: del, Pattern: "/feeds/{id}", Scope: authn.ScopeDeleteFeeds, CLI: "feed delete", Handler: DeleteFeed(svc)},
 

@@ -83,6 +83,10 @@ func TestFeedCommands_AgainstInstance(t *testing.T) {
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "Sync job: ")
 
+	out, err = db.exec("feed", "sync", "--all")
+	require.NoError(t, err, out)
+	assert.Contains(t, out, "Sync job: ")
+
 	out, err = db.exec("feed", "delete", feedID)
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "Feed "+feedID+" removed")
