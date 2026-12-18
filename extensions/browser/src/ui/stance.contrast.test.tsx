@@ -4,16 +4,16 @@
  * surfaces a picker is drawn on (page, card, popover), or the item's own
  * fill where the control paints one; as rendered by the shared rating
  * control, the unset and the picked state of every size included, and the
- * unpicked stances beside a pick. A mark
- * is a swatch's fill (swatch sizes) or the icon's stroke beside its label
- * (full). The picked state is also perceivable without colour. Each stance
+ * unpicked stances beside a pick, in the swatch style (the default) and the
+ * icon and label style. A mark is a swatch's fill or the icon's stroke
+ * beside its label. The picked state is also perceivable without colour. Each stance
  * carries a label and an icon. Values are read from tokens.css and the
  * control's stylesheet, never restated here; each token test title carries
  * the measured ratio. Hover grounds are transient: not measured.
  */
 import { render } from '@testing-library/react';
 import { ratingStyles } from '@exo/rating/styles';
-import { STANCE_APPEARANCE, StancePicker } from './composites/StancePicker';
+import { StancePicker, StanceStyleProvider } from './composites/StancePicker';
 import { STANCES, STANCE_ICON, STANCE_LABEL } from './stance';
 import { contrast, cssColor, customProps, over, ratio, resolveCustom, resting, rgb, type RGB } from './testing/contrast';
 import { classesIn, installDomShims } from './testing/dom';
@@ -32,6 +32,20 @@ const SCHEMES = ['light', 'dark'] as const;
 const GROUNDS = ['--background', '--card', '--popover'] as const;
 const SIZES = ['full', 'compact', 'toolbar'] as const;
 type Size = (typeof SIZES)[number];
+/**
+ * The styles measured here: swatch (the default) and icon and label, each
+ * at every size. A mark is a swatch's fill, or the icon's stroke.
+ */
+const STYLES = ['swatch', 'icon-label'] as const;
+type Style = (typeof STYLES)[number];
+const PICKERS = SIZES.flatMap((size) => STYLES.map((style) => [size, style] as const));
+
+/** A picker of `size` in `style`. */
+const picker = (size: Size, style: Style, value: (typeof STANCES)[number] | null) => (
+  <StanceStyleProvider value={style}>
+    <StancePicker value={value} onChange={() => {}} size={size} />
+  </StanceStyleProvider>
+);
 type Scheme = (typeof SCHEMES)[number];
 const MIN = 3;
 
@@ -72,9 +86,9 @@ interface Drawn {
   alpha: number;
 }
 
-/** How `radio` draws its stance in a picker of `size`, at rest. */
-function drawn(radio: Element, root: Element, size: Size, css: Rule[], seed: Map<string, string>): Drawn {
-  const icon = STANCE_APPEARANCE[size] === 'icon-label';
+/** How `radio` draws its stance in a picker of `style`, at rest. */
+function drawn(radio: Element, root: Element, style: Style, css: Rule[], seed: Map<string, string>): Drawn {
+  const icon = style === 'icon-label';
   const markEl = icon ? radio.querySelector('svg')! : radio;
   const mark = paintOn(markEl, icon ? 'color' : ['background', 'background-color'], css, seed);
   if (!mark) throw new Error(`no stance paint on ${radio.getAttribute('aria-label')}`);
@@ -85,15 +99,15 @@ function drawn(radio: Element, root: Element, size: Size, css: Rule[], seed: Map
   return { mark, ground, alpha: renderedAlpha(markEl, root, css, seed) };
 }
 
-/** Each stance picked in a `size` picker, as drawn in `scheme`. */
-async function measurePicked(size: Size, scheme: Scheme): Promise<Record<string, Drawn>> {
+/** Each stance picked in a `size` picker in `style`, as drawn in `scheme`. */
+async function measurePicked(size: Size, style: Style, scheme: Scheme): Promise<Record<string, Drawn>> {
   const out: Record<string, Drawn> = {};
   for (const s of STANCES) {
-    const { container, unmount } = render(<StancePicker value={s} onChange={() => {}} size={size} />);
+    const { container, unmount } = render(picker(size, style, s));
     const css = await sheetFor(container, scheme);
     const root = container.firstElementChild!;
     const radio = container.querySelector('[role="radio"][aria-checked="true"]')!;
-    out[s] = drawn(radio, root, size, css, schemeVars(TOKENS, scheme));
+    out[s] = drawn(radio, root, style, css, schemeVars(TOKENS, scheme));
     unmount();
   }
   return out;
@@ -134,8 +148,8 @@ describe('stance swatches', () => {
     expect(new Set(STANCES.map((s) => STANCE_LABEL[s])).size).toBe(STANCES.length);
   });
 
-  it.each([...SIZES])('a %s picker draws an icon in every stance', (size) => {
-    const { container, unmount } = render(<StancePicker value={null} onChange={() => {}} size={size} />);
+  it.each(PICKERS)('a %s picker in %s draws an icon in every stance', (size, style) => {
+    const { container, unmount } = render(picker(size, style, null));
     const radios = Array.from(container.querySelectorAll('[role="radio"]'));
     expect(radios).toHaveLength(STANCES.length);
     for (const r of radios) expect(r.querySelector('svg')).toBeTruthy();
@@ -143,12 +157,12 @@ describe('stance swatches', () => {
   });
 });
 
-describe.each([...SIZES])('stance marks as rendered: %s picker, unset', (size) => {
+describe.each(PICKERS)('stance marks as rendered: %s picker in %s, unset', (size, style) => {
   const table: string[] = [];
 
   afterAll(() => {
     // The measured ratios, printed with the run (stance x ground x theme).
-    console.log(`${size} picker, unset, as rendered:\n${table.join('\n')}`);
+    console.log(`${size} picker in ${style}, unset, as rendered:\n${table.join('\n')}`);
   });
 
   describe.each(SCHEMES)('%s theme', (scheme) => {
@@ -156,12 +170,12 @@ describe.each([...SIZES])('stance marks as rendered: %s picker, unset', (size) =
     let marks: Record<string, Drawn>;
 
     beforeAll(async () => {
-      const { container, unmount } = render(<StancePicker value={null} onChange={() => {}} size={size} />);
+      const { container, unmount } = render(picker(size, style, null));
       const css = await sheetFor(container, scheme);
       const root = container.firstElementChild!;
       marks = {};
       for (const radio of Array.from(container.querySelectorAll('[role="radio"]'))) {
-        marks[radio.getAttribute('aria-label')!] = drawn(radio, root, size, css, vars);
+        marks[radio.getAttribute('aria-label')!] = drawn(radio, root, style, css, vars);
       }
       unmount();
     });
@@ -196,11 +210,11 @@ function compositeRow(vars: Map<string, string>, scheme: string, s: string, surf
   return `  ${s.padEnd(13)} ${on.padEnd(26)} ${scheme.padEnd(5)} alpha ${d.alpha} -> ${ratio(r)}`;
 }
 
-describe.each([...SIZES])('stance marks as rendered: %s picker, picked', (size) => {
+describe.each(PICKERS)('stance marks as rendered: %s picker in %s, picked', (size, style) => {
   const table: string[] = [];
 
   afterAll(() => {
-    console.log(`${size} picker, picked stance as rendered:\n${table.join('\n')}`);
+    console.log(`${size} picker in ${style}, picked stance as rendered:\n${table.join('\n')}`);
   });
 
   describe.each(SCHEMES)('%s theme', (scheme) => {
@@ -208,7 +222,7 @@ describe.each([...SIZES])('stance marks as rendered: %s picker, picked', (size) 
     let marks: Record<string, Drawn>;
 
     beforeAll(async () => {
-      marks = await measurePicked(size, scheme);
+      marks = await measurePicked(size, style, scheme);
     });
 
     it('draws every picked stance at full strength', () => {
@@ -228,11 +242,11 @@ describe.each([...SIZES])('stance marks as rendered: %s picker, picked', (size) 
   });
 });
 
-describe.each([...SIZES])('stance marks as rendered: %s picker, beside a pick', (size) => {
+describe.each(PICKERS)('stance marks as rendered: %s picker in %s, beside a pick', (size, style) => {
   const table: string[] = [];
 
   afterAll(() => {
-    console.log(`${size} picker, unpicked stances beside a pick, as rendered:\n${table.join('\n')}`);
+    console.log(`${size} picker in ${style}, unpicked stances beside a pick, as rendered:\n${table.join('\n')}`);
   });
 
   describe.each(SCHEMES)('%s theme', (scheme) => {
@@ -240,12 +254,12 @@ describe.each([...SIZES])('stance marks as rendered: %s picker, beside a pick', 
     let marks: Record<string, Drawn>;
 
     beforeAll(async () => {
-      const { container, unmount } = render(<StancePicker value="neutral" onChange={() => {}} size={size} />);
+      const { container, unmount } = render(picker(size, style, 'neutral'));
       const css = await sheetFor(container, scheme);
       const root = container.firstElementChild!;
       marks = {};
       for (const radio of Array.from(container.querySelectorAll('[role="radio"][aria-checked="false"]'))) {
-        marks[radio.getAttribute('aria-label')!] = drawn(radio, root, size, css, vars);
+        marks[radio.getAttribute('aria-label')!] = drawn(radio, root, style, css, vars);
       }
       unmount();
     });
@@ -268,7 +282,7 @@ describe.each([...SIZES])('stance marks as rendered: %s picker, beside a pick', 
 const afterRules = (css: Rule[]): Rule[] =>
   css.filter((r) => r.selector.endsWith('::after')).map((r) => ({ ...r, selector: r.selector.slice(0, -'::after'.length) }));
 
-describe.each([...SIZES])('picked state without colour: %s picker', (size) => {
+describe.each(PICKERS)('picked state without colour: %s picker in %s', (size, style) => {
   describe.each(SCHEMES)('%s theme', (scheme) => {
     const vars = schemeVars(TOKENS, scheme);
     let checked: string[];
@@ -276,7 +290,7 @@ describe.each([...SIZES])('picked state without colour: %s picker', (size) => {
     let barOnRest: Array<RGB | null>;
 
     beforeAll(async () => {
-      const { container, unmount } = render(<StancePicker value="neutral" onChange={() => {}} size={size} />);
+      const { container, unmount } = render(picker(size, style, 'neutral'));
       const css = await sheetFor(container, scheme);
       const after = afterRules(css);
       const radios = Array.from(container.querySelectorAll('[role="radio"]'));

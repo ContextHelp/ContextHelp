@@ -10,6 +10,7 @@
 import { MAX_PREVIEW_SELECTOR } from '../content/protocol';
 import { ANCHOR_CONTEXT, type QuoteAnchor } from '../content/selection';
 import { isStanceValue, type Stance } from '../models/captures';
+import type { StanceStyle } from '../ui/stance';
 import { MAX_MARKDOWN_BYTES } from '../models/markdown';
 import {
   MAX_ANCHOR_EXACT_BYTES,
@@ -36,12 +37,13 @@ export interface PageSender {
 }
 
 /**
- * What the in-page card opens with: the highlight stance from options, and
+ * What the in-page card opens with: the highlight stance from options,
  * whether the caller is the server owner (which note notice it shows;
- * false when unknown). Nothing else.
+ * false when unknown), and the stance style from options (the card and the
+ * capture-mode bar it opens draw their pickers in it). Nothing else.
  */
 // Type aliases, not interfaces: they cross the message bus.
-export type SelectionDefaults = { stance: Stance | null; owner: boolean };
+export type SelectionDefaults = { stance: Stance | null; owner: boolean; stanceStyle: StanceStyle };
 
 /**
  * A selection the in-page card stages. The page URL and the tab are not in

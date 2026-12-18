@@ -189,6 +189,18 @@ describe('checkSettingsPatch', () => {
     });
   });
 
+  it.each(['swatch', 'emoji', 'icon-label', 'face'] as const)('accepts %s for the stance style', (stanceStyle) => {
+    expect(checkSettingsPatch({ stanceStyle })).toEqual({ ok: true, patch: { stanceStyle } });
+  });
+
+  it.each(['sparkles', 'Swatch', 'icon', '', null, 1])('rejects %p for the stance style', (stanceStyle) => {
+    expect(checkSettingsPatch({ stanceStyle: stanceStyle as never })).toEqual({
+      ok: false,
+      field: 'stanceStyle',
+      reason: 'not a stance style',
+    });
+  });
+
   it('rejects a value of the wrong type', () => {
     expect(checkSettingsPatch({ lookupsEnabled: 'yes' as unknown as boolean })).toMatchObject({
       ok: false,

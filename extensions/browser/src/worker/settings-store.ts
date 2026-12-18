@@ -1,7 +1,9 @@
 import { PersistedValidationError, persisted, type PersistedEvent, type PersistedState } from '@exo/storage';
+import { PREFERENCE_KEY_PREFIX, ratingPreference } from '@exo/rating/preference';
 import type { StorageAdapter } from '@exo/types';
 import { SETTING_FIELDS, checkStoredSetting, type FieldCause, type StoredSettings } from '../models/settings';
 import { valueSchema } from '../models/schema';
+import { STANCE_STYLES, STANCE_STYLE_DEFAULT } from '../ui/stance';
 
 /**
  * The extension's own database for settings. Only the worker opens it: a
@@ -120,10 +122,29 @@ export interface SettingsMeta {
 
 export type SettingsStores = { [K in keyof StoredSettings]: GuardedStore<StoredSettings[K]> };
 
-/** The settings and their `meta`, sharing one database. */
+/**
+ * The stance style as the worker keeps it: the rating control's preference.
+ * Reads never fail: a database that does not answer, or a stored style no
+ * longer offered, reads as the default (swatch). `set` refuses a style not
+ * offered.
+ */
+export interface StanceStyleStore {
+  /** Settles once the stored style has been read (never rejects). */
+  readonly ready: Promise<void>;
+  get(): string;
+  set(style: string): Promise<void>;
+}
+
+/** The rating preference's id for the stance style: one per extension. */
+export const STANCE_STYLE_ID = 'stance';
+/** Where the preference keeps the stance style in the settings database. */
+export const STANCE_STYLE_KEY = `${PREFERENCE_KEY_PREFIX}${STANCE_STYLE_ID}`;
+
+/** The settings and their `meta`, sharing one database, and the stance style kept there too. */
 export interface SettingsStoreSet {
   stores: SettingsStores;
   meta: GuardedStore<SettingsMeta>;
+  stanceStyle: StanceStyleStore;
 }
 
 /** The stored-value check for `field`: the same rules and caps as a page's patch. */
@@ -159,7 +180,15 @@ export function createSettingsStores(o: SettingsStoreOptions): SettingsStoreSet 
       persisted<SettingsMeta>('meta', undefined as unknown as SettingsMeta, { adapter: o.adapter, schema: metaSchema, onEvent }),
     { field: 'meta', retryMs: o.retryMs, now: o.now, log: () => undefined },
   );
-  return { stores, meta };
+  // The settings database, never the storage.sync default: content scripts
+  // can read and write storage.sync. Not seeded: absent reads as the default.
+  const stanceStyle = ratingPreference({
+    id: STANCE_STYLE_ID,
+    appearances: STANCE_STYLES,
+    default: STANCE_STYLE_DEFAULT,
+    adapter: o.adapter,
+  });
+  return { stores, meta, stanceStyle };
 }
 
 /** Whether every setting reads `ok`. */

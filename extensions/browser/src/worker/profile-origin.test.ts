@@ -67,6 +67,7 @@ function world(defaultProfile: string) {
       throw new Error('no server call expected');
     },
     highlightStance: async () => 'neutral',
+    stanceStyle: async () => 'swatch',
     isOwner: async () => false,
     now: clock.now,
   });

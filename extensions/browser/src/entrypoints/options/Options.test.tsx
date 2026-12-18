@@ -67,6 +67,11 @@ const fail = (e: unknown) => async () => {
   throw e;
 };
 
+/** Told after every settings write, as extension pages are (settings:changed). */
+const mockWatchers = new Set<() => void>();
+/** While set, every page load reaches this one worker service. */
+let mockShared: SettingsService | undefined;
+
 /** A fresh worker service per page load: the stores hydrate from the maps as they are now. */
 function mockService() {
   const service = new SettingsService(
@@ -75,7 +80,11 @@ function mockService() {
       token: { ready: Promise.resolve(), get: () => mockToken, set: async (v) => void (mockToken = v) },
       activeProfile: { ready: Promise.resolve(), get: () => mockActive, set: async (v) => void (mockActive = v) },
     },
-    { connect: async () => mockClient, serverAccess: async () => mockServerAccess },
+    {
+      connect: async () => mockClient,
+      serverAccess: async () => mockServerAccess,
+      onChanged: () => mockWatchers.forEach((f) => f()),
+    },
   );
   const update = service.update.bind(service);
   service.update = (patch: SettingsPatch) => {
@@ -89,7 +98,7 @@ function mockService() {
 const savedToken = () => (mockToken.origin === new URL(mockStore.get('serverUrl') ?? '').origin ? mockToken.token : '');
 
 jest.mock('../../services/settings', () => ({
-  settingsService: { get: () => mockService() },
+  settingsService: { get: () => mockShared ?? mockService() },
 }));
 
 jest.mock('../../services/api', () => ({
@@ -125,7 +134,10 @@ jest.mock('../../services/contracts', () => ({
 }));
 
 import { Options } from './Options';
+import { OptionsForm } from './OptionsForm';
 import { stanceName } from '../../ui/testing/stance';
+import { LiveStanceStyle } from '../../data/stance-style';
+import { StancePicker } from '../../ui/composites/StancePicker';
 
 const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 
@@ -150,6 +162,8 @@ function seed(url: string, token: string) {
   mockValues.set('defaultStance', null);
   mockValues.set('openIn', 'panel');
   mockMeta.set('meta', { seeded: true });
+  mockWatchers.clear();
+  mockShared = undefined;
 }
 
 async function click(name: string) {
@@ -618,6 +632,114 @@ describe('Options', () => {
 
       fireEvent.keyDown(within(group(HIGHLIGHT)).getByRole('radio', { name: stanceName('Agree') }), { key: '1' });
       expect(checked(HIGHLIGHT)).toEqual([stanceName('Agree')]);
+    });
+  });
+
+  describe('Stance style', () => {
+    const KEY = 'exo.rating.appearance.stance';
+    const STYLES = ['1 of 4, Swatch', '2 of 4, Emoji', '3 of 4, Icon and label', '4 of 4, Face'];
+    const styles = () => screen.getByRole('radiogroup', { name: 'Stance style' });
+    const chosen = () =>
+      within(styles())
+        .getAllByRole('radio')
+        .filter((r) => r.getAttribute('aria-checked') === 'true')
+        .map((r) => r.getAttribute('aria-label'));
+    const drawnAs = (name: string) => screen.getByRole('radiogroup', { name }).getAttribute('data-appearance');
+    const pick = async (name: string) => {
+      await act(async () => {
+        fireEvent.click(within(styles()).getByRole('radio', { name }));
+      });
+    };
+
+    it('offers the four styles, each with a preview of the five stances; swatch while none is saved', async () => {
+      render(<Options />);
+      await hydrated();
+
+      expect(within(styles()).getAllByRole('radio').map((r) => r.getAttribute('aria-label'))).toEqual(STYLES);
+      expect(chosen()).toEqual(['1 of 4, Swatch']);
+      const previews = Array.from(styles().querySelectorAll('[data-slot=rating-preview]'));
+      expect(previews.map((p) => p.getAttribute('data-appearance'))).toEqual(['swatch', 'emoji', 'icon-label', 'face']);
+      for (const p of previews) expect(p.querySelectorAll('[data-slot=rating-item]')).toHaveLength(5);
+      expect(screen.getByText('Stance style', { selector: 'span' })).toBeTruthy();
+    });
+
+    it('shows the saved style, and draws the stance defaults in it', async () => {
+      mockValues.set(KEY, 'face');
+      render(<Options />);
+      await hydrated();
+
+      expect(chosen()).toEqual(['4 of 4, Face']);
+      expect(drawnAs('Default stance for highlights')).toBe('face');
+    });
+
+    it('a saved style it does not offer shows swatch', async () => {
+      mockValues.set(KEY, 'sparkles');
+      render(<Options />);
+      await hydrated();
+
+      expect(chosen()).toEqual(['1 of 4, Swatch']);
+      expect(drawnAs('Default stance for other captures')).toBe('swatch');
+    });
+
+    it('a picked style redraws the stance defaults at once and is written on Save', async () => {
+      render(<Options />);
+      await hydrated();
+
+      await pick('2 of 4, Emoji');
+      expect(chosen()).toEqual(['2 of 4, Emoji']);
+      expect(drawnAs('Default stance for highlights')).toBe('emoji');
+      expect(drawnAs('Default stance for other captures')).toBe('emoji');
+      expect(mockValues.has(KEY)).toBe(false);
+
+      await click('Save');
+      expect(mockValues.get(KEY)).toBe('emoji');
+      expect(mockUpdates.at(-1)).toMatchObject({ stanceStyle: 'emoji' });
+      expect(screen.getByRole('status').textContent).toBe('Saved.');
+    });
+
+    it('a style saved on the options page redraws the side panel picker live', async () => {
+      mockShared = mockService();
+      const settings = mockShared;
+      const watch = (f: () => void) => {
+        mockWatchers.add(f);
+        return () => void mockWatchers.delete(f);
+      };
+      render(
+        <LiveStanceStyle settings={settings} watch={watch}>
+          <StancePicker value="agree" onChange={() => {}} size="compact" label="Panel stance" />
+        </LiveStanceStyle>,
+      );
+      await waitFor(() => expect(drawnAs('Panel stance')).toBe('swatch'));
+      render(<Options />);
+      await hydrated();
+
+      await pick('3 of 4, Icon and label');
+      // Not saved yet: the panel keeps the saved style.
+      expect(drawnAs('Panel stance')).toBe('swatch');
+      await click('Save');
+      await waitFor(() => expect(drawnAs('Panel stance')).toBe('icon-label'));
+    });
+
+    it('a style saved in the options inside the side panel redraws the panel picker live', async () => {
+      mockShared = mockService();
+      const settings = mockShared;
+      const watch = (f: () => void) => {
+        mockWatchers.add(f);
+        return () => void mockWatchers.delete(f);
+      };
+      render(
+        <LiveStanceStyle settings={settings} watch={watch}>
+          <OptionsForm />
+          <StancePicker value={null} onChange={() => {}} size="compact" label="Panel stance" />
+        </LiveStanceStyle>,
+      );
+      await hydrated();
+
+      await pick('4 of 4, Face');
+      expect(drawnAs('Default stance for highlights')).toBe('face');
+      expect(drawnAs('Panel stance')).toBe('swatch');
+      await click('Save');
+      await waitFor(() => expect(drawnAs('Panel stance')).toBe('face'));
     });
   });
 

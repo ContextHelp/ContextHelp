@@ -8,7 +8,8 @@ import {
   type StoredSettings,
 } from '../models/settings';
 import { NO_TOKEN, bindToken, profileFor, tokenFor, type BoundToken, type PickedProfile } from '../server-change';
-import { stampMeta, type Read, type SettingsStoreSet } from './settings-store';
+import { stampMeta, type Read, type SettingsStoreSet, type StanceStyleStore } from './settings-store';
+import { STANCE_STYLE_DEFAULT, isStanceStyle, type StanceStyle } from '../ui/stance';
 
 /** The slice of a `persisted` container the worker services use (the token and the session pick). */
 export interface Store<T> {
@@ -28,6 +29,8 @@ export type SettingsView = { [K in keyof StoredSettings]: FieldView<StoredSettin
   lookupsEnabled: FieldView<boolean>;
   /** False while the server setting has failed. */
   hasToken: boolean;
+  /** How stance pickers draw each stance; never failed (`readStanceStyle`). */
+  stanceStyle: StanceStyle;
 };
 
 /**
@@ -38,6 +41,7 @@ export type SettingsView = { [K in keyof StoredSettings]: FieldView<StoredSettin
  */
 export interface SettingsPatch extends Partial<StoredSettings> {
   token?: string;
+  stanceStyle?: StanceStyle;
 }
 
 export interface SettingsUpdate {
@@ -106,6 +110,17 @@ const sameToken = (a: BoundToken, b: BoundToken) => a.origin === b.origin && a.t
 
 const view = <T>(r: Read<T>): FieldView<T> => (r.ok ? { status: 'ok', value: r.value } : { status: r.cause });
 
+/**
+ * The stance style the worker answers pages and the in-page card with: the
+ * stored one when it is offered, else the default. A style that cannot be
+ * read is not a setting to re-enter: it reads as the default too.
+ */
+export async function readStanceStyle(store: StanceStyleStore): Promise<StanceStyle> {
+  await store.ready;
+  const style = store.get();
+  return isStanceStyle(style) ? style : STANCE_STYLE_DEFAULT;
+}
+
 /** A rejected token (401), or one without the scope to list profiles (403). */
 function isAuthFailure(e: unknown): boolean {
   const { kind, status } = (e ?? {}) as { kind?: unknown; status?: unknown };
@@ -140,6 +155,7 @@ export class SettingsService {
           ? { status: server.cause }
           : { status: 'ok', value: lookupsAllowed({ lookupsEnabled: lookups.value, serverUrl: server.value }) },
       hasToken: server.ok && tokenFor(token.get(), server.value) !== '',
+      stanceStyle: await readStanceStyle(this.stores.settings.stanceStyle),
     };
   }
 
@@ -195,6 +211,7 @@ export class SettingsService {
       await (stores[f] as { set(v: unknown): Promise<void> }).set(v);
     }
     if (next && !sameToken(next.bound, token.get())) await token.set(next.bound);
+    if (valid.stanceStyle !== undefined) await this.stores.settings.stanceStyle.set(valid.stanceStyle);
 
     await stampMeta(this.stores.settings);
     if (valid.serverUrl !== undefined || (next && !sameToken(next.bound, tokenBefore))) this.deps.onServerChanged?.();

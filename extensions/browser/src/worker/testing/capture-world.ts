@@ -9,6 +9,7 @@ import type { Embedding } from '../../assist/related';
 import type { ExtractKind, ExtractResult } from '../../content/protocol';
 import { createCaptureJobs, type CaptureJobs } from '../../jobs/registry';
 import { createCaptureStore, type CaptureStore, type Stance } from '../../models/captures';
+import type { StanceStyle } from '../../ui/stance';
 import { seededCaptureCounter } from './day-counter';
 import type { OutboundRules } from '../../models/outbound';
 import type { CaptureMeta } from '../../services/contracts';
@@ -36,6 +37,8 @@ export function world() {
   /** The options default a highlight starts with, as the worker reads it. */
   let highlightStance: Stance | null = 'neutral';
   let highlightReads = 0;
+  /** The stance style from options, as the worker reads it. */
+  let stanceStyle: StanceStyle = 'swatch';
   /** Whether the stored token is the owner's, as the worker's api answers it. */
   let isOwner: () => Promise<boolean> = async () => true;
   let ownerAsks = 0;
@@ -112,6 +115,7 @@ export function world() {
       highlightReads++;
       return highlightStance;
     },
+    stanceStyle: async () => stanceStyle,
     isOwner: () => {
       ownerAsks++;
       return isOwner();
@@ -143,6 +147,7 @@ export function world() {
     setHeldPage: (fn: typeof heldPage) => (heldPage = fn),
     setHighlightStance: (v: typeof highlightStance) => (highlightStance = v),
     highlightReads: () => highlightReads,
+    setStanceStyle: (v: StanceStyle) => (stanceStyle = v),
     setIsOwner: (f: () => Promise<boolean>) => (isOwner = f),
     ownerAsks: () => ownerAsks,
     /** Stage a capture of `page` in tab 1 and return its id. */

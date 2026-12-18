@@ -143,6 +143,7 @@ function world() {
     settings: async () => settings,
     server: async () => connect(),
     highlightStance: async () => 'neutral',
+    stanceStyle: async () => 'swatch',
     isOwner: async () => true,
     sittingFor: (url, tabId) => pending.sittingFor(url, tabId),
     staged: (c, tabId) => pending.staged(c, tabId),

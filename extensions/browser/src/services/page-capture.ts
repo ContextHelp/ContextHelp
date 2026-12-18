@@ -32,9 +32,10 @@ export type DefaultsRequest = { gesture?: string };
 
 export interface PageCaptureService {
   /**
-   * What the card opens with: the highlight stance from options and
+   * What the card opens with: the highlight stance from options,
    * whether the caller is the server owner (for the note notice;
-   * false when unknown), and no other setting. The sender's page is
+   * false when unknown) and the stance style from options, and no other
+   * setting. The sender's page is
    * checked as for `stageSelection`; a refused page gets the refusal
    * (`CaptureRefused`, `CaptureOff`), not the defaults. With a gesture, the
    * card claims it: a gesture the worker no longer waits for, or already

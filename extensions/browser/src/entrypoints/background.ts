@@ -41,7 +41,7 @@ import { IngestPreviews, formHolds } from '../worker/preview';
 import { EmbeddingKinds, RelatedWorker } from '../worker/related';
 import { PAGES_ONLY, contentBus, servePageCapture, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
 import { SessionWorker } from '../worker/session';
-import { SettingsService } from '../worker/settings';
+import { SettingsService, readStanceStyle } from '../worker/settings';
 import { LookupWorker } from '../worker/lookup';
 import { KnowledgeWorker } from '../worker/knowledge';
 import { ActiveTabBroadcaster, PageWorker, SidepanelWorker, probeUi } from '../worker/page';
@@ -375,6 +375,7 @@ export default defineBackground(() => {
       return { serverUrl: url, api: client };
     },
     highlightStance: () => readHighlightStance(stored.defaultHighlightStance),
+    stanceStyle: () => readStanceStyle(settingsSet.stanceStyle),
     // The sidebar's source for its note hint.
     isOwner: () => api.isOwner(),
     sittingFor: (url, tabId) => pending.sittingFor(url, tabId),

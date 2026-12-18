@@ -94,6 +94,7 @@ async function world() {
       throw new Error('unused');
     },
     highlightStance: async () => null,
+    stanceStyle: async () => 'swatch',
     isOwner: async () => false,
     now: clock.now,
   });

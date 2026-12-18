@@ -18,6 +18,7 @@ import {
 } from '../models/captures';
 import { DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
 import { MAX_MARKDOWN_BYTES } from '../models/markdown';
+import type { StanceStyle } from '../ui/stance';
 import {
   MAX_ANCHOR_EXACT_BYTES,
   MAX_NOTE_BYTES,
@@ -262,6 +263,8 @@ export interface CaptureWorkerDeps {
   settings: () => Promise<CaptureSettings>;
   /** The options default a highlight starts with (`readHighlightStance`). */
   highlightStance: () => Promise<Stance | null>;
+  /** The stance style from options (`readStanceStyle`), for the in-page card and the bar it opens. */
+  stanceStyle: () => Promise<StanceStyle>;
   /**
    * Whether the stored token is the server owner's: the worker's api
    * service (`ApiService.isOwner`), the source the sidebar's note hint uses.
@@ -697,11 +700,12 @@ export class CaptureWorker implements CaptureService {
    */
   async selectionDefaults(from: PageSender): Promise<SelectionDefaults> {
     await this.admit(from);
-    const [stance, owner] = await Promise.all([
+    const [stance, owner, stanceStyle] = await Promise.all([
       this.deps.highlightStance(),
       within(this.deps.isOwner(), this.deps.ownerTimeoutMs ?? OWNER_CHECK_TIMEOUT_MS, false),
+      this.deps.stanceStyle(),
     ]);
-    return { stance, owner: owner === true };
+    return { stance, owner: owner === true, stanceStyle };
   }
 
   /**

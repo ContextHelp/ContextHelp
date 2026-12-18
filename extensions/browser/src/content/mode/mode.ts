@@ -1,6 +1,7 @@
-import { createElement, Fragment } from 'react';
+import { createElement } from 'react';
 import type { PageCaptureService } from '../../services/page-capture';
-import type { Stance } from '../../ui/stance';
+import { STANCE_STYLE_DEFAULT, type Stance, type StanceStyle } from '../../ui/stance';
+import { StanceStyleProvider } from '../../ui/composites/StancePicker';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
 import { refusalText } from '../refusal';
 import { readSelection } from '../card/mount';
@@ -41,9 +42,10 @@ export interface CaptureMode {
   readonly active: boolean;
   /**
    * A gesture staged `captureId` (for `range`, with `stance`): mark it and
-   * turn capture mode on, the toolbar starting from that stance.
+   * turn capture mode on, the toolbar starting from that stance, its picker
+   * drawn in `stanceStyle` (the card's; swatch when absent).
    */
-  start(staged: { captureId: string; range?: Range; stance: Stance | null }): void;
+  start(staged: { captureId: string; range?: Range; stance: Stance | null; stanceStyle?: StanceStyle }): void;
   /** A trusted selection release while on: stage it with the toolbar's stance. True when it staged. */
   release(): Promise<boolean>;
   /** Done or Esc: off. Pending captures and their marks stay. */
@@ -79,6 +81,8 @@ export function startCaptureMode({
 }: CaptureModeDeps): CaptureMode {
   let ui: { host: HTMLElement; mount: ShadowMount } | null = null;
   let stance: Stance | null = null;
+  /** The style the toolbar's stance picker draws in: the card's, taken each time the bar opens. */
+  let stanceStyle: StanceStyle = STANCE_STYLE_DEFAULT;
   let highlight = true;
   let error: string | null = null;
   /** The armed picker's abort, while Pick element is on. */
@@ -218,8 +222,8 @@ export function startCaptureMode({
       });
     ui.mount.render(
       createElement(
-        Fragment,
-        null,
+        StanceStyleProvider,
+        { value: stanceStyle },
         createElement(Outlines, { outlines: outlines() }),
         // Viewport-fixed, centred near the bottom; the host itself takes no room and no pointer.
         createElement(
@@ -287,10 +291,11 @@ export function startCaptureMode({
       return ui !== null;
     },
 
-    start({ captureId, range, stance: used }) {
+    start({ captureId, range, stance: used, stanceStyle: style }) {
       if (range) marks.add(captureId, range);
       if (ui) return;
       stance = used;
+      stanceStyle = style ?? STANCE_STYLE_DEFAULT;
       highlight = true;
       error = null;
       mount();

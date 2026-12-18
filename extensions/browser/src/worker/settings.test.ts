@@ -74,6 +74,7 @@ describe('SettingsService.get', () => {
       defaultHighlightStance: ok('neutral'),
       defaultStance: ok(null),
       openIn: ok('panel'),
+      stanceStyle: 'swatch',
       hasToken: true,
     });
     expect(JSON.stringify(view)).not.toContain(TOKEN);
@@ -332,6 +333,51 @@ describe('SettingsService.update: where ctxt opens', () => {
     const { set, service } = setup();
     set.stores.openIn.cause = 'unreadable';
     expect((await service.get()).openIn).toEqual({ status: 'unreadable' });
+  });
+});
+
+describe('SettingsService: stance style', () => {
+  function onDatabase(adapter = createMemoryStorageAdapter()) {
+    const onChanged = jest.fn();
+    const onWritten = jest.fn();
+    const service = new SettingsService(
+      { settings: createSettingsStores({ adapter }), token: store(NO_TOKEN), activeProfile: store<PickedProfile | null>(null) },
+      { onChanged, onWritten },
+    );
+    return { adapter, service, onChanged, onWritten };
+  }
+
+  it('is swatch while none is picked', async () => {
+    expect((await onDatabase().service.get()).stanceStyle).toBe('swatch');
+  });
+
+  it('writes a picked style, tells pages to read again, and a fresh worker reads it', async () => {
+    const { adapter, service, onChanged } = onDatabase();
+    const res = await service.update({ stanceStyle: 'icon-label' });
+    expect(res.settings.stanceStyle).toBe('icon-label');
+    expect(onChanged).toHaveBeenCalledTimes(1);
+    expect((await onDatabase(adapter).service.get()).stanceStyle).toBe('icon-label');
+  });
+
+  it('a style alone writes no setting field', async () => {
+    const { service, onWritten } = onDatabase();
+    await service.update({ stanceStyle: 'emoji' });
+    expect(onWritten).toHaveBeenLastCalledWith(new Set());
+  });
+
+  it.each(['sparkles', '', 7, null])('refuses %p, writing nothing', async (style) => {
+    const { service, onChanged } = onDatabase();
+    await expect(service.update({ stanceStyle: style as never })).rejects.toThrow('settings: stanceStyle: not a stance style');
+    expect((await service.get()).stanceStyle).toBe('swatch');
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  it('a stored style it does not offer reads as swatch', async () => {
+    const adapter = createMemoryStorageAdapter();
+    const raw = persisted<unknown>('exo.rating.appearance.stance', null, { adapter });
+    await raw.ready;
+    await raw.set('sparkles');
+    expect((await onDatabase(adapter).service.get()).stanceStyle).toBe('swatch');
   });
 });
 

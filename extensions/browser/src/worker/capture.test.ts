@@ -1124,31 +1124,40 @@ describe('selectionDefaults: what the in-page card opens with', () => {
     at(w, 'https://example.com/post');
     w.setHighlightStance('lean-disagree');
     const d = await w.worker.selectionDefaults(FROM);
-    expect(d).toStrictEqual({ stance: 'lean-disagree', owner: true });
-    expect(Object.keys(d).sort()).toEqual(['owner', 'stance']);
+    expect(d).toStrictEqual({ stance: 'lean-disagree', owner: true, stanceStyle: 'swatch' });
+    expect(Object.keys(d).sort()).toEqual(['owner', 'stance', 'stanceStyle']);
     w.setHighlightStance(null);
-    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: null, owner: true });
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: null, owner: true, stanceStyle: 'swatch' });
+  });
+
+  it('answers the stance style from options, read again for each card', async () => {
+    const w = world();
+    at(w, 'https://example.com/post');
+    w.setStanceStyle('face');
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toMatchObject({ stanceStyle: 'face' });
+    w.setStanceStyle('emoji');
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toMatchObject({ stanceStyle: 'emoji' });
   });
 
   it('owner from the same source the sidebar uses: a restricted principal is not the owner', async () => {
     const w = world();
     at(w, 'https://example.com/post');
     w.setIsOwner(async () => false);
-    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false });
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false, stanceStyle: 'swatch' });
   });
 
   it('owner unknown (the server cannot say) answers not the owner', async () => {
     const w = world();
     at(w, 'https://example.com/post');
     w.setIsOwner(async () => Promise.reject(new Error('whoami: 503')));
-    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false });
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false, stanceStyle: 'swatch' });
   });
 
   it('owner not answered in time answers not the owner: the card does not wait on the server', async () => {
     const w = world();
     at(w, 'https://example.com/post');
     w.setIsOwner(() => new Promise<boolean>(() => undefined));
-    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false });
+    await expect(w.worker.selectionDefaults(FROM)).resolves.toStrictEqual({ stance: 'neutral', owner: false, stanceStyle: 'swatch' });
   });
 
   it('only a strict true is the owner', async () => {

@@ -2,6 +2,7 @@ import { createElement } from 'react';
 import { MAX_ANCHOR_EXACT_BYTES, MAX_TITLE_CHARS, utf8Bytes } from '../../models/selection-draft';
 import type { PageCaptureService, SelectionDefaults, SelectionDraft } from '../../services/page-capture';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
+import { StanceStyleProvider } from '../../ui/composites/StancePicker';
 import { CONTAINED, TOP_Z } from '../layer';
 import { quoteAnchor } from '../selection';
 import type { CaptureMode } from '../mode/mode';
@@ -155,14 +156,16 @@ export function startCard({
     const shownAt = now();
     const armed = () => gesture !== undefined || now() - shownAt >= CARD_ARM_MS;
 
+    // The stance style the card and the bar it opens draw in (the provider reads one not offered as swatch).
+    const { stanceStyle } = defaults;
     const onCapture = async ({ stance, note }: CardSubmit) => {
       const { captureId } = await service.stageSelection({ ...draft, stance, ...(note ? { note } : {}) });
       if (current?.mount === mount) close();
       // From the first capture on the page, capture mode stays on for the next ones.
-      mode?.start({ captureId, range, stance });
+      mode?.start({ captureId, range, stance, stanceStyle });
     };
     mount.render(
-      createElement(CaptureCard, {
+      createElement(StanceStyleProvider, { value: stanceStyle }, createElement(CaptureCard, {
         bounds,
         rects,
         scroll: { x: view.scrollX, y: view.scrollY },
@@ -173,7 +176,7 @@ export function startCard({
         armed,
         onCapture,
         onCancel: close,
-      }),
+      })),
     );
     return true;
   }

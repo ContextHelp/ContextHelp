@@ -14,6 +14,7 @@ import { INBOX_TEXT_NOTICE } from '../../ui/note-notice';
 import type { Marks } from './marks';
 import { startCaptureMode, type CaptureMode } from './mode';
 import { stanceName } from '../../ui/testing/stance';
+import type { StanceStyle } from '../../ui/stance';
 
 installDomShims();
 
@@ -40,7 +41,7 @@ function world({ trust = 'test' }: { trust?: 'test' | 'browser' } = {}) {
   const calls: string[] = [];
   const items: ItemsDraft[] = [];
   const dropped: UnstageItemsDraft[] = [];
-  const state = { refuse: undefined as Error | undefined };
+  const state = { refuse: undefined as Error | undefined, stanceStyle: 'swatch' as StanceStyle };
   const service = {
     async stageSelection(d: SelectionDraft) {
       calls.push('stageSelection');
@@ -79,7 +80,7 @@ function world({ trust = 'test' }: { trust?: 'test' | 'browser' } = {}) {
     },
     async defaults() {
       calls.push('defaults');
-      return { stance: 'neutral' as const, owner: true };
+      return { stance: 'neutral' as const, owner: true, stanceStyle: state.stanceStyle };
     },
   };
   const marked = new Map<string, Range>();
@@ -262,6 +263,27 @@ describe('capture mode', () => {
     expect(w.mode.active).toBe(false);
     expect(w.toolbar()).toBeNull();
     expect([...w.marked.keys()]).toEqual(['c1']);
+  });
+
+  it('the bar draws its stance picker in the style the card opened with', async () => {
+    w = world();
+    w.state.stanceStyle = 'face';
+    await captureWithCard(w, 'one');
+    expect(within(w.toolbar()!).getByRole('radiogroup', { name: 'Stance' }).getAttribute('data-appearance')).toBe('face');
+  });
+
+  it('opened again after Done, the bar takes the style changed in options meanwhile', async () => {
+    w = world();
+    w.state.stanceStyle = 'emoji';
+    await captureWithCard(w, 'one');
+    const bar = () => within(w.toolbar()!).getByRole('radiogroup', { name: 'Stance' });
+    expect(bar().getAttribute('data-appearance')).toBe('emoji');
+    await act(async () => {
+      fireEvent.click(within(w.toolbar()!).getByRole('button', { name: 'Done' }));
+    });
+    w.state.stanceStyle = 'icon-label';
+    await captureWithCard(w, 'three');
+    expect(bar().getAttribute('data-appearance')).toBe('icon-label');
   });
 
   it('a pending capture that left loses its mark; the others keep theirs', async () => {

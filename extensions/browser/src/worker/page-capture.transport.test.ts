@@ -156,8 +156,14 @@ describe('page capture service over the extension transport', () => {
       async selectionDefaults(from: PageSender) {
         if (refuse) throw refuse;
         asked.push(from);
-        // More than the card may see: the service must pass on the stance and owner only.
-        return { stance: 'lean-agree' as const, owner: true, serverUrl: 'http://kb.test', domainDeny: ['x.test'] };
+        // More than the card may see: the service must pass on the stance, owner and stance style only.
+        return {
+          stance: 'lean-agree' as const,
+          owner: true,
+          stanceStyle: 'face' as const,
+          serverUrl: 'http://kb.test',
+          domainDeny: ['x.test'],
+        };
       },
     };
     const record = <T extends object>(name: string, impl: T): T =>
@@ -300,9 +306,9 @@ describe('page capture service over the extension transport', () => {
     expect(staged).toEqual([]);
   });
 
-  it('defaults: the highlight stance and owner only, for the sender', async () => {
+  it('defaults: the highlight stance, owner and stance style only, for the sender', async () => {
     const d = await pageCaptureFrom(rt.contentScript()).defaults();
-    expect(d).toStrictEqual({ stance: 'lean-agree', owner: true });
+    expect(d).toStrictEqual({ stance: 'lean-agree', owner: true, stanceStyle: 'face' });
     expect(asked).toEqual([{ tabId: 3, url: `${PAGE}#intro` }]);
   });
 
@@ -312,6 +318,7 @@ describe('page capture service over the extension transport', () => {
       await expect(pageCaptureFrom(rt.contentScript()).defaults({ gesture: g })).resolves.toStrictEqual({
         stance: 'lean-agree',
         owner: true,
+        stanceStyle: 'face',
       });
       expect(gestures.settle(g)).toBe(true);
     });

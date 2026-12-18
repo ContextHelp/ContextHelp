@@ -1,40 +1,45 @@
-import { useEffect, useId, useRef } from 'react';
+import { createContext, useContext, useEffect, useId, useMemo, useRef, type ReactNode } from 'react';
 import { Rating, type RatingRef } from '@exo/adapter-react/rating';
 import type { RatingItem, RatingOptions } from '@exo/rating';
 import { ratingCss, ratingSheet } from '@exo/rating/styles';
 import { cn } from '../lib/cn';
-import { STANCE_LABEL, STANCES, type Stance } from '../stance';
+import { STANCE_LABEL, STANCE_STYLE_DEFAULT, STANCES, isStanceStyle, type Stance, type StanceStyle } from '../stance';
 
 /** Shown beside a compact picker while no stance is picked. */
 export const STANCE_UNSET_HINT = 'optional · none set';
 
 export type StancePickerSize = 'full' | 'compact' | 'toolbar';
 
-/** What each size draws per stance: icon and label (full), or a swatch with an icon. */
-export const STANCE_APPEARANCE: Record<StancePickerSize, 'icon-label' | 'swatch'> = {
-  full: 'icon-label',
-  compact: 'swatch',
-  toolbar: 'swatch',
-};
+/**
+ * The stance style the pickers below draw in (options' Stance style): a
+ * page provides the saved one, the in-page card and bar the one the worker
+ * answered. None provided, or one not offered: swatch.
+ */
+const StanceStyleContext = createContext<StanceStyle>(STANCE_STYLE_DEFAULT);
 
-/** Control options per size, besides the appearance. */
+export function StanceStyleProvider({ value, children }: { value: StanceStyle; children?: ReactNode }) {
+  return <StanceStyleContext.Provider value={isStanceStyle(value) ? value : STANCE_STYLE_DEFAULT}>{children}</StanceStyleContext.Provider>;
+}
+
+/** Control options per size: the scale only (the style draws the stances). */
 const SIZE_OPTIONS: Record<StancePickerSize, Pick<RatingOptions, 'variant' | 'size' | 'spacing'>> = {
   full: { variant: 'outline', size: 'default', spacing: 1 },
   compact: { variant: 'outline', size: 'default', spacing: 1 },
   toolbar: { variant: 'default', size: 'lg', spacing: 0.5 },
 };
 
-/**
- * Utilities on the control's parts per size (they win over the control's
- * own layer). Full: no tint behind the icon, so each stance's icon keeps
- * >= 3:1 against the surface as a swatch does; the outline stays.
- */
-const FULL_CLASSES = { root: 'flex-wrap', item: 'bg-transparent' };
-const COMPACT_CLASSES = { root: 'flex-wrap' };
-const TOOLBAR_CLASSES = { root: 'flex-nowrap' };
+/** Utilities on the control's root per size (they win over the control's own layer). */
+const ROOT_CLASS: Record<StancePickerSize, string> = { full: 'flex-wrap', compact: 'flex-wrap', toolbar: 'flex-nowrap' };
 
-/** The five stances in key order (1–5); icons come from the appearance. */
-const ITEMS: RatingItem[] = STANCES.map((s) => ({ value: s, label: STANCE_LABEL[s] }));
+/**
+ * Utilities on the control's items per style. Icon and label: no tint
+ * behind the icon, so each stance's icon keeps >= 3:1 against the surface
+ * as a swatch does; the outline stays.
+ */
+const ITEM_CLASS: Partial<Record<StanceStyle, string>> = { 'icon-label': 'bg-transparent' };
+
+/** The five stances in key order (1–5); icons come from the style. */
+export const STANCE_ITEMS: RatingItem[] = STANCES.map((s) => ({ value: s, label: STANCE_LABEL[s] }));
 
 /**
  * Put the control's stylesheet into the document or shadow root the picker
@@ -42,7 +47,7 @@ const ITEMS: RatingItem[] = STANCES.map((s) => ({ value: s, label: STANCE_LABEL[
  * `<style>`. Its rules sit in `@layer exo-rating`, which the extension's
  * sheets order before their own layers.
  */
-function ensureRatingStyles(node: Node): void {
+export function ensureRatingStyles(node: Node): void {
   const root = node.getRootNode() as Document | ShadowRoot;
   const isDoc = root.nodeType === Node.DOCUMENT_NODE;
   const isShadow = root.nodeType === Node.DOCUMENT_FRAGMENT_NODE && 'host' in root;
@@ -65,10 +70,11 @@ export interface StancePickerProps {
   /** Called with the picked stance; null when the picked stance is picked again. */
   onChange: (next: Stance | null) => void;
   /**
-   * `full` (in-page card, options): icon and label per stance. `compact`
-   * (side panel): swatch and icon, with dashed outlines and an "optional"
-   * hint until a stance is picked. `toolbar` (capture-mode toolbar): large
-   * swatches, tight. Every size names each stance for assistive tech.
+   * The scale; what each stance draws is the stance style's. `full`
+   * (in-page card, options) and `compact` (side panel) at the control's
+   * default size, `compact` with dashed outlines and an "optional" hint
+   * until a stance is picked; `toolbar` (capture-mode toolbar): large,
+   * tight. Every size names each stance for assistive tech.
    */
   size?: StancePickerSize;
   /** Accessible name, when no visible label names the picker. */
@@ -96,6 +102,11 @@ export function StancePicker({
 }: StancePickerProps) {
   const hintId = useId();
   const ref = useRef<RatingRef>(null);
+  const style = useContext(StanceStyleContext);
+  const classes = useMemo(() => {
+    const item = ITEM_CLASS[style];
+    return item ? { root: ROOT_CLASS[size], item } : { root: ROOT_CLASS[size] };
+  }, [size, style]);
   const unset = value === null;
   const showHint = size === 'compact' && unset;
 
@@ -107,8 +118,8 @@ export function StancePicker({
   const group = (
     <Rating
       ref={ref}
-      items={ITEMS}
-      appearance={STANCE_APPEARANCE[size]}
+      items={STANCE_ITEMS}
+      appearance={style}
       {...SIZE_OPTIONS[size]}
       clearable
       value={value}
@@ -117,7 +128,7 @@ export function StancePicker({
       labelledBy={labelledBy}
       describedBy={showHint ? hintId : undefined}
       disabled={disabled}
-      classes={size === 'full' ? FULL_CLASSES : size === 'toolbar' ? TOOLBAR_CLASSES : COMPACT_CLASSES}
+      classes={classes}
       data-size={size}
       data-unset={size === 'compact' && unset ? 'true' : undefined}
       className={cn(

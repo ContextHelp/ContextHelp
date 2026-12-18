@@ -27,6 +27,11 @@ describe('side panel page', () => {
     expect(readdirSync(__dirname).filter((f) => f.endsWith('.css'))).toEqual([]);
   });
 
+  it('draws every stance picker in the saved stance style, read again after each settings write', () => {
+    const main = source('main.tsx');
+    expect(main).toMatch(/<LiveStanceStyle settings=\{settingsService\.get\(\)\} watch=\{watchSettingsChanged\}>/);
+  });
+
   it.each(pages)('%s writes no raw control, heading, listbox or legacy class', (f) => {
     const page = source(f);
     expect(page).not.toMatch(/<(button|h[1-6]|input|textarea|ul)\b/);

@@ -87,6 +87,7 @@ function world() {
     settings: async () => ({ serverUrl: server.url, profile: '', pipeline: '', rules: connect().rules }),
     server: async () => connect(),
     highlightStance: async () => null,
+    stanceStyle: async () => 'swatch',
     isOwner: async () => true,
     now: clock.now,
   });

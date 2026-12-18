@@ -67,6 +67,8 @@ const STORAGE_AREA_RULES: Rule[] = [
   // A call, not the function's own declaration.
   { name: 'day-counter', re: /(?<!\bfunction\s+)\bcreateDayCounter\s*\(/g },
   { name: 'persisted', re: /\bpersisted\s*(<.*?>)?\s*\(/g },
+  // A rating preference keeps its choice in storage.sync unless given an adapter.
+  { name: 'rating-preference', re: /\bratingPreference\s*\(/g },
   // A per-day spend counter kept anywhere but the day counter module.
   { name: 'counter-key', re: /\bpersisted\s*(<.*?>)?\s*\(\s*['"`][^'"`]*(count|limit)[^'"`]*['"`]/gi },
 ];
@@ -86,6 +88,7 @@ interface Allowed {
 const ALLOWED: Allowed[] = [
   { file: 'worker/settings-store.ts', snippet: 'persisted<StoredSettings[K]>(', covers: ['persisted'] },
   { file: 'worker/settings-store.ts', snippet: 'persisted<SettingsMeta>(', covers: ['persisted'] },
+  { file: 'worker/settings-store.ts', snippet: 'ratingPreference({', covers: ['rating-preference'] },
   { file: 'models/day-counter.ts', snippet: 'persisted<DayRecord>(', covers: ['persisted'] },
   { file: 'models/day-counter.ts', snippet: 'persisted<DayLimitsMeta>(', covers: ['persisted'] },
   { file: 'models/day-counter.ts', snippet: 'createDayCounter({', covers: ['day-counter'] },
@@ -156,6 +159,7 @@ describe('no storage.local or storage.sync outside the listed call sites', () =>
     ["const walks = createDayCounter({ key: 'walks', adapter });", 'day-counter'],
     ["const counter = persisted('walkCounts', {}, { adapter });", 'persisted'],
     ["const hosted = persisted<Spend>('hostedDailyLimit', {}, { adapter });", 'counter-key'],
+    ["const style = ratingPreference({ id: 'stance', appearances, default: 'swatch' });", 'rating-preference'],
   ])('red: %s', (code, rule) => {
     const { offenders } = judge(scan('scratch.ts', code, STORAGE_AREA_RULES), ALLOWED);
     expect(offenders.join('\n')).toContain(`[${rule}]`);

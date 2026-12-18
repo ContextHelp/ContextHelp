@@ -469,29 +469,42 @@ describe('worker start: the in-page card', () => {
     expect(fetched).toEqual([]);
   });
 
-  it('answers the card its defaults: the highlight stance set in options and the owner flag, and only that', async () => {
+  it('answers the card its defaults: the highlight stance set in options, the owner flag and the stance style, and only that', async () => {
     const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 2_000 });
     // The server cannot be reached: the worker cannot confirm the owner, so the card gets the restricted note notice.
-    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral', owner: false });
+    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral', owner: false, stanceStyle: 'swatch' });
     // A write to storage.local (a content script can make one) changes nothing.
     const local = persisted<string | null>('defaultHighlightStance', 'neutral', {
       adapter: createChromeStorageAdapter('local'),
     });
     await local.ready;
     await local.set('agree');
-    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral', owner: false });
+    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral', owner: false, stanceStyle: 'swatch' });
     // Options' side: saved through the settings service.
     await optionsPage().update({ defaultHighlightStance: 'lean-disagree' });
-    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'lean-disagree', owner: false });
+    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'lean-disagree', owner: false, stanceStyle: 'swatch' });
+  });
+
+  it('answers the card the stance style saved in options; one written to storage.sync changes nothing', async () => {
+    const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 2_000 });
+    await expect(card.defaults()).resolves.toMatchObject({ stanceStyle: 'swatch' });
+    // Where the rating preference would keep it without an adapter (a content script can write there).
+    const sync = persisted<string>('exo.rating.appearance.stance', 'swatch', { adapter: createChromeStorageAdapter('sync') });
+    await sync.ready;
+    await sync.set('emoji');
+    await expect(card.defaults()).resolves.toMatchObject({ stanceStyle: 'swatch' });
+    await optionsPage().update({ stanceStyle: 'face' });
+    await expect(card.defaults()).resolves.toMatchObject({ stanceStyle: 'face' });
+    expect((await optionsPage().get()).stanceStyle).toBe('face');
   });
 
   it("owner: true when the server says the stored token is the owner's, asked as the sidebar asks", async () => {
     serverAnswer = (path) => (path === '/api/v1/whoami' ? { principal: 'owner' } : {});
     const card = pageCaptureService.get({ bus: busFrom(CONTENT_SCRIPT, 'content-script'), timeoutMs: 2_000 });
-    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral', owner: true });
+    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral', owner: true, stanceStyle: 'swatch' });
     expect(fetched).toEqual(['/api/v1/whoami']);
     serverAnswer = (path) => (path === '/api/v1/whoami' ? { principal: 'reader-1' } : {});
-    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral', owner: false });
+    await expect(card.defaults()).resolves.toStrictEqual({ stance: 'neutral', owner: false, stanceStyle: 'swatch' });
   });
 
   it('refuses the card its defaults in an incognito tab', async () => {

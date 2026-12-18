@@ -71,3 +71,26 @@ export function stanceForKey(key: string): Stance | null {
 export function isStance(v: unknown): v is Stance {
   return typeof v === 'string' && (STANCES as readonly string[]).includes(v);
 }
+
+/**
+ * How a stance picker draws each stance: the shared rating control's
+ * appearances, in the order options offers them. Chosen in options; the
+ * same for every picker, whatever its size.
+ */
+export const STANCE_STYLES = ['swatch', 'emoji', 'icon-label', 'face'] as const;
+export type StanceStyle = (typeof STANCE_STYLES)[number];
+
+/** The style while none is chosen, and for a stored one no longer offered. */
+export const STANCE_STYLE_DEFAULT: StanceStyle = 'swatch';
+
+/** Each style's name in options. */
+export const STANCE_STYLE_LABEL: Record<StanceStyle, string> = {
+  swatch: 'Swatch',
+  emoji: 'Emoji',
+  'icon-label': 'Icon and label',
+  face: 'Face',
+};
+
+export function isStanceStyle(v: unknown): v is StanceStyle {
+  return typeof v === 'string' && (STANCE_STYLES as readonly string[]).includes(v);
+}

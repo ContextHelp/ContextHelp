@@ -10,6 +10,7 @@ import { persisted } from '@exo/storage';
 import { SETTINGS_DEFAULTS, type StoredSettings } from '../models/settings';
 import {
   SETTINGS_DATABASE,
+  STANCE_STYLE_KEY,
   createSettingsStores,
   guarded,
   seedSettings,
@@ -187,6 +188,47 @@ describe('createSettingsStores', () => {
     const second = createSettingsStores({ adapter });
     expect(await second.stores.serverUrl.read()).toEqual({ ok: true, value: 'https://a.example' });
     expect(await second.stores.domainDeny.read()).toEqual({ ok: true, value: ['bad.example'] });
+  });
+});
+
+describe('stance style', () => {
+  it('starts as swatch on a new database and writes nothing until one is picked', async () => {
+    const { adapter, ctl } = controllableAdapter();
+    const { stanceStyle } = createSettingsStores({ adapter });
+    await stanceStyle.ready;
+    expect(stanceStyle.get()).toBe('swatch');
+    expect(ctl.sets).toEqual([]);
+  });
+
+  it('is kept in the settings database, under the rating preference key', async () => {
+    const adapter = createMemoryStorageAdapter();
+    const { stanceStyle } = createSettingsStores({ adapter });
+    await stanceStyle.set('emoji');
+    expect(STANCE_STYLE_KEY).toBe('exo.rating.appearance.stance');
+    expect(await adapter.get(`state:${STANCE_STYLE_KEY}`)).toBe('emoji');
+  });
+
+  it('a picked style survives a fresh worker on the same database (reload, restart)', async () => {
+    const adapter = createMemoryStorageAdapter();
+    await createSettingsStores({ adapter }).stanceStyle.set('face');
+    const second = createSettingsStores({ adapter }).stanceStyle;
+    await second.ready;
+    expect(second.get()).toBe('face');
+  });
+
+  it.each(['sparkles', 42, null, { appearance: 'emoji' }])('a stored %p reads as swatch', async (raw) => {
+    const adapter = createMemoryStorageAdapter();
+    await adapter.set(`state:${STANCE_STYLE_KEY}`, raw);
+    const { stanceStyle } = createSettingsStores({ adapter });
+    await stanceStyle.ready;
+    expect(stanceStyle.get()).toBe('swatch');
+  });
+
+  it('refuses a style it does not offer, writing nothing', async () => {
+    const { adapter, ctl } = controllableAdapter();
+    const { stanceStyle } = createSettingsStores({ adapter });
+    await expect(stanceStyle.set('sparkles')).rejects.toThrow();
+    expect(ctl.sets).toEqual([]);
   });
 });
 

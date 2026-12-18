@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { RatingAppearancePicker } from '@exo/adapter-react/rating';
+import type { AppearancePreference } from '@exo/rating';
 import { serverPattern } from '../../origin';
 import { AccessState, ensureAccess, ensureTabsAccess, revokeTabsAccess } from '../../access';
 import type { Profile } from '../../api/types';
@@ -18,8 +20,15 @@ import { BUILD } from '../../settings';
 import type { ConnectionState, SettingsView } from '../../worker/settings';
 import type { Stance } from '../../models/captures';
 import type { OpenIn } from '../../open-in';
-import { StancePicker } from '../../ui/composites/StancePicker';
-import { STANCE_PICKED_ITEM } from '../../ui/stance';
+import { STANCE_ITEMS, StancePicker, StanceStyleProvider, ensureRatingStyles } from '../../ui/composites/StancePicker';
+import {
+  STANCE_PICKED_ITEM,
+  STANCE_STYLES,
+  STANCE_STYLE_DEFAULT,
+  STANCE_STYLE_LABEL,
+  isStanceStyle,
+  type StanceStyle,
+} from '../../ui/stance';
 import { Alert } from '../../ui/primitives/alert';
 import { Badge } from '../../ui/primitives/badge';
 import { Button } from '../../ui/primitives/button';
@@ -45,6 +54,7 @@ const LABELS: Record<keyof SettingsFieldsPatch, string> = {
   defaultHighlightStance: 'Default stance for highlights',
   defaultStance: 'Default stance for other captures',
   openIn: 'Open ctxt in',
+  stanceStyle: 'Stance style',
 };
 
 /** The "Open ctxt in" choices, in the order shown. */
@@ -129,6 +139,61 @@ const SAVE_SERVER_FIRST = 'Save the server address first.';
 const ORIGIN_HELP = (what: 'profile' | 'pipeline') =>
   `Changing the server clears the default ${what}. Enter one for the new server, or leave it empty to use that server's default.`;
 
+/**
+ * The Stance style field's choice, in the shape the shared appearance
+ * picker edits: the form's own value, sent with Save like every field here.
+ * `value` is the form's; a pick calls `onPick`.
+ */
+function useFormStanceStyle(value: StanceStyle, onPick: (style: StanceStyle) => void): AppearancePreference {
+  const pick = useRef(onPick);
+  pick.current = onPick;
+  const pref = useMemo(() => {
+    let current: string = value;
+    const listeners = new Set<(style: string) => void>();
+    return {
+      id: 'stance',
+      default: STANCE_STYLE_DEFAULT,
+      appearances: STANCE_STYLES,
+      userChoice: true,
+      get: () => current,
+      async set(next: string) {
+        if (!isStanceStyle(next)) throw new RangeError(`not a stance style: ${next}`);
+        current = next;
+        pick.current(next);
+      },
+      subscribe(fn: (style: string) => void) {
+        listeners.add(fn);
+        return () => void listeners.delete(fn);
+      },
+      /** The form's value changed (seeded from the worker): the picker follows. */
+      show(next: string) {
+        if (next === current) return;
+        current = next;
+        for (const fn of [...listeners]) fn(next);
+      },
+    };
+    // One preference for the form's life; `show` carries later values.
+  }, []);
+  useEffect(() => pref.show(value), [pref, value]);
+  return pref;
+}
+
+/** The style choices wrap in a narrow panel. */
+const STYLE_PICKER_CLASSES = { root: 'flex-wrap' };
+
+/** The control's stylesheet in the page or shadow root the field renders in (as a stance picker does). */
+function RatingStyles({ children }: { children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (ref.current) ensureRatingStyles(ref.current);
+  }, []);
+  return (
+    <div ref={ref} className="contents">
+      {children}
+    </div>
+  );
+}
+
 /** A label, its control and help text, stacked. */
 const Field = ({ children }: { children: ReactNode }) => <div className="grid gap-2 text-sm">{children}</div>;
 /** A field's label weight, as the shared field writes it (Autocomplete). */
@@ -178,6 +243,8 @@ export function OptionsForm() {
   const [highlightStance, setHighlightStance] = useState<Stance | null>(null);
   const [otherStance, setOtherStance] = useState<Stance | null>(null);
   const [openIn, setOpenIn] = useState<OpenIn | null>(null);
+  const [stanceStyle, setStanceStyle] = useState<StanceStyle>(STANCE_STYLE_DEFAULT);
+  const stylePref = useFormStanceStyle(stanceStyle, setStanceStyle);
   const [profiles, setProfiles] = useState<Profile[]>([]);
   const [profilesFailed, setProfilesFailed] = useState(false);
   // Each result beside the button that asked for it: Test connection (and
@@ -222,6 +289,7 @@ export function OptionsForm() {
     const open = view.openIn;
     setOpenIn(open.status === 'ok' ? open.value : null);
     if (open.status !== 'ok') causes.openIn = open.status;
+    setStanceStyle(view.stanceStyle);
     setHasToken(view.hasToken);
     setFailed(causes);
     setEntered(new Set());
@@ -335,6 +403,7 @@ export function OptionsForm() {
       ...(live('defaultHighlightStance') ? { defaultHighlightStance: highlightStance } : {}),
       ...(live('defaultStance') ? { defaultStance: otherStance } : {}),
       ...(live('openIn') && openIn !== null ? { openIn } : {}),
+      stanceStyle,
     };
     const checked = checkSettingsPatch(fields);
     if (!checked.ok || (serverLive && !pattern)) {
@@ -430,319 +499,335 @@ export function OptionsForm() {
   }
 
   return (
-    <div className="flex min-w-0 flex-col gap-4">
-      <form onSubmit={(e) => void save(e)}>
-        <Card className="gap-4">
-          <CardHeader>
-            <CardTitle role="heading" aria-level={1} className="flex items-center gap-2">
-              ctxt options
-              {BUILD.badge && <Badge variant="secondary">{BUILD.badge}</Badge>}
-            </CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            <Field>
-              <label className={LABEL} htmlFor="instanceName">Instance name</label>
-              <Input
-                id="instanceName"
-                value={name}
-                disabled={!live('instanceName')}
-                {...invalid('instanceName')}
-                onChange={(e) => {
-                  setName(e.target.value);
-                  edited('instanceName');
-                }}
-              />
-              {fieldError('instanceName')}
-              {unreadable('instanceName', LABELS.instanceName)}
-            </Field>
-            <Field>
-              <label className={LABEL} htmlFor="serverUrl">Server URL</label>
-              <Input
-                id="serverUrl"
-                type="url"
-                required
-                value={url}
-                disabled={!serverLive}
-                {...invalid('serverUrl')}
-                onChange={(e) => changeUrl(e.target.value)}
-              />
-              {fieldError('serverUrl')}
-              {unreadable('serverUrl', LABELS.serverUrl)}
-              <Help>
-                {serverLive && (pattern === null ? 'Not a valid http(s) URL.' : <AccessState pattern={pattern} />)}
-                {` Default for this build: ${BUILD.serverUrl}. Saving asks the browser for access to that server. In Firefox, that access covers every port on the server's host.`}
-              </Help>
-              {url !== BUILD.serverUrl && (
+    // The stance defaults below draw in the style picked here, saved or not.
+    <StanceStyleProvider value={stanceStyle}>
+      <div className="flex min-w-0 flex-col gap-4">
+        <form onSubmit={(e) => void save(e)}>
+          <Card className="gap-4">
+            <CardHeader>
+              <CardTitle role="heading" aria-level={1} className="flex items-center gap-2">
+                ctxt options
+                {BUILD.badge && <Badge variant="secondary">{BUILD.badge}</Badge>}
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-4">
+              <Field>
+                <label className={LABEL} htmlFor="instanceName">Instance name</label>
+                <Input
+                  id="instanceName"
+                  value={name}
+                  disabled={!live('instanceName')}
+                  {...invalid('instanceName')}
+                  onChange={(e) => {
+                    setName(e.target.value);
+                    edited('instanceName');
+                  }}
+                />
+                {fieldError('instanceName')}
+                {unreadable('instanceName', LABELS.instanceName)}
+              </Field>
+              <Field>
+                <label className={LABEL} htmlFor="serverUrl">Server URL</label>
+                <Input
+                  id="serverUrl"
+                  type="url"
+                  required
+                  value={url}
+                  disabled={!serverLive}
+                  {...invalid('serverUrl')}
+                  onChange={(e) => changeUrl(e.target.value)}
+                />
+                {fieldError('serverUrl')}
+                {unreadable('serverUrl', LABELS.serverUrl)}
+                <Help>
+                  {serverLive && (pattern === null ? 'Not a valid http(s) URL.' : <AccessState pattern={pattern} />)}
+                  {` Default for this build: ${BUILD.serverUrl}. Saving asks the browser for access to that server. In Firefox, that access covers every port on the server's host.`}
+                </Help>
+                {url !== BUILD.serverUrl && (
+                  <Actions>
+                    {/* An explicit choice: it enters an unreadable server again. */}
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        enter('serverUrl');
+                        changeUrl(BUILD.serverUrl);
+                      }}
+                    >
+                      Use default server
+                    </Button>
+                  </Actions>
+                )}
+              </Field>
+              <Field>
+                {/* id is not the storage key: page code never names where the token is kept. */}
+                <label className={LABEL} htmlFor="token">API token</label>
+                <Input
+                  id="token"
+                  type="password"
+                  autoComplete="new-password"
+                  value={token}
+                  disabled={!serverLive}
+                  {...invalid('token')}
+                  onChange={(e) => {
+                    setToken(e.target.value);
+                    edited('token');
+                  }}
+                />
+                {fieldError('token')}
+                {!serverLive && <Help>{SAVE_SERVER_FIRST}</Help>}
+                <Help>
+                  {hasToken && 'An API token is saved. Leave blank to keep it. '}
+                  Saved on this computer in the browser profile, unencrypted, and kept across browser restarts. Tied to
+                  this server: changing the server removes it. Forget token removes it from the extension, but copies can
+                  stay on disk until the browser compacts its files: if this profile may have been copied, revoke the key
+                  on the server.
+                </Help>
                 <Actions>
-                  {/* An explicit choice: it enters an unreadable server again. */}
+                  {hasToken && (
+                    <Button type="button" variant="outline" size="sm" onClick={() => void forgetToken()}>
+                      Forget token
+                    </Button>
+                  )}
                   <Button
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => {
-                      enter('serverUrl');
-                      changeUrl(BUILD.serverUrl);
-                    }}
+                    aria-describedby="connection-result"
+                    onClick={() => void testConnection()}
                   >
-                    Use default server
+                    Test connection
                   </Button>
                 </Actions>
-              )}
-            </Field>
-            <Field>
-              {/* id is not the storage key: page code never names where the token is kept. */}
-              <label className={LABEL} htmlFor="token">API token</label>
-              <Input
-                id="token"
-                type="password"
-                autoComplete="new-password"
-                value={token}
-                disabled={!serverLive}
-                {...invalid('token')}
-                onChange={(e) => {
-                  setToken(e.target.value);
-                  edited('token');
-                }}
-              />
-              {fieldError('token')}
-              {!serverLive && <Help>{SAVE_SERVER_FIRST}</Help>}
-              <Help>
-                {hasToken && 'An API token is saved. Leave blank to keep it. '}
-                Saved on this computer in the browser profile, unencrypted, and kept across browser restarts. Tied to
-                this server: changing the server removes it. Forget token removes it from the extension, but copies can
-                stay on disk until the browser compacts its files: if this profile may have been copied, revoke the key
-                on the server.
-              </Help>
-              <Actions>
-                {hasToken && (
-                  <Button type="button" variant="outline" size="sm" onClick={() => void forgetToken()}>
-                    Forget token
-                  </Button>
-                )}
-                <Button
-                  type="button"
+                {result('connection-result', connMessage)}
+                <Help>
+                  {url.trim() === savedUrl
+                    ? 'Checks that the saved server answers and accepts the saved API token.'
+                    : 'Tests the saved server. Save first to test the new server.'}
+                </Help>
+              </Field>
+              <Separator />
+              <Field>
+                <label className={LABEL} htmlFor="defaultProfile">Default profile (optional)</label>
+                <Input
+                  id="defaultProfile"
+                  list="profiles"
+                  value={shownProfile}
+                  disabled={!originChanged && !live('defaultProfile')}
+                  placeholder="Server default"
+                  {...invalid('defaultProfile')}
+                  onChange={(e) => {
+                    if (originChanged) setNewProfile(e.target.value);
+                    else setProfile(e.target.value);
+                    edited('defaultProfile');
+                  }}
+                />
+                {fieldError('defaultProfile')}
+                <datalist id="profiles">
+                  {profiles.map((p) => (
+                    <option key={p.slug} value={p.slug}>
+                      {p.description}
+                    </option>
+                  ))}
+                </datalist>
+                {!originChanged && unreadable('defaultProfile', LABELS.defaultProfile)}
+                {originChanged && <Help>{ORIGIN_HELP('profile')}</Help>}
+                {profilesFailed && <Help>Could not load the server's profiles: type the profile name.</Help>}
+              </Field>
+              <Field>
+                <label className={LABEL} htmlFor="defaultPipeline">Default pipeline (optional)</label>
+                <Input
+                  id="defaultPipeline"
+                  value={shownPipeline}
+                  disabled={!originChanged && !live('defaultPipeline')}
+                  placeholder="Server default"
+                  {...invalid('defaultPipeline')}
+                  onChange={(e) => {
+                    if (originChanged) setNewPipeline(e.target.value);
+                    else setPipeline(e.target.value);
+                    edited('defaultPipeline');
+                  }}
+                />
+                {fieldError('defaultPipeline')}
+                {!originChanged && unreadable('defaultPipeline', LABELS.defaultPipeline)}
+                <Help>{originChanged ? ORIGIN_HELP('pipeline') : "Leave blank to use the server's default."}</Help>
+              </Field>
+              <Field>
+                <label className={LABEL} htmlFor="domainAllow">Only capture on these domains</label>
+                <Textarea
+                  id="domainAllow"
+                  rows={3}
+                  value={allow}
+                  disabled={!live('domainAllow')}
+                  {...invalid('domainAllow')}
+                  onChange={(e) => {
+                    setAllow(e.target.value);
+                    edited('domainAllow');
+                  }}
+                />
+                {fieldError('domainAllow')}
+                {unreadable('domainAllow', LABELS.domainAllow)}
+                <Help>
+                  One per line: example.com for that site only, *.example.com for its subdomains only (not
+                  example.com itself). Leave empty to allow every domain.
+                </Help>
+              </Field>
+              <Field>
+                <label className={LABEL} htmlFor="domainDeny">Never capture on these domains</label>
+                <Textarea
+                  id="domainDeny"
+                  rows={3}
+                  value={deny}
+                  disabled={!live('domainDeny')}
+                  {...invalid('domainDeny')}
+                  onChange={(e) => {
+                    setDeny(e.target.value);
+                    edited('domainDeny');
+                  }}
+                />
+                {fieldError('domainDeny')}
+                {unreadable('domainDeny', LABELS.domainDeny)}
+                <Help>
+                  Same form, but *.example.com also blocks example.com itself. A domain on both lists is never
+                  captured. Checked before anything about the page is sent.
+                </Help>
+              </Field>
+              <Separator />
+              <Field>
+                <span id="defaultHighlightStance" className={LABEL}>{LABELS.defaultHighlightStance}</span>
+                <StancePicker
+                  value={highlightStance}
+                  onChange={setHighlightStance}
+                  labelledBy="defaultHighlightStance"
+                  disabled={!live('defaultHighlightStance')}
+                />
+                {unreadable('defaultHighlightStance', LABELS.defaultHighlightStance)}
+                <Help>Each new highlight starts with this stance. Pick the selected one again for none.</Help>
+              </Field>
+              <Field>
+                <span id="defaultStance" className={LABEL}>{LABELS.defaultStance}</span>
+                <StancePicker
+                  value={otherStance}
+                  onChange={setOtherStance}
+                  labelledBy="defaultStance"
+                  disabled={!live('defaultStance')}
+                />
+                {unreadable('defaultStance', LABELS.defaultStance)}
+                <Help>Page, element and note captures start with this stance. Pick the selected one again for none.</Help>
+              </Field>
+              <Field>
+                <span className={LABEL}>{LABELS.stanceStyle}</span>
+                <RatingStyles>
+                  <RatingAppearancePicker
+                    pref={stylePref}
+                    items={STANCE_ITEMS}
+                    label={LABELS.stanceStyle}
+                    labels={STANCE_STYLE_LABEL}
+                    classes={STYLE_PICKER_CLASSES}
+                  />
+                </RatingStyles>
+                <Help>How every stance picker draws the five stances: on pages, in the side panel and here.</Help>
+              </Field>
+              <Separator />
+              <Field>
+                <span id="openIn" className={LABEL}>{LABELS.openIn}</span>
+                {/* One exclusive choice, written as the stance filter writes its own: one tab stop, arrows between. */}
+                <ToggleGroup
+                  type="single"
                   variant="outline"
                   size="sm"
-                  aria-describedby="connection-result"
-                  onClick={() => void testConnection()}
+                  spacing={1}
+                  role="radiogroup"
+                  aria-labelledby="openIn"
+                  aria-describedby="openIn-help"
+                  value={openIn ?? ''}
+                  disabled={!live('openIn')}
+                  // Clicking the chosen one again keeps it: one is always chosen.
+                  onValueChange={(v) => v && setOpenIn(v as OpenIn)}
+                  className="flex-wrap"
                 >
-                  Test connection
-                </Button>
-              </Actions>
-              {result('connection-result', connMessage)}
-              <Help>
-                {url.trim() === savedUrl
-                  ? 'Checks that the saved server answers and accepts the saved API token.'
-                  : 'Tests the saved server. Save first to test the new server.'}
-              </Help>
-            </Field>
-            <Separator />
-            <Field>
-              <label className={LABEL} htmlFor="defaultProfile">Default profile (optional)</label>
-              <Input
-                id="defaultProfile"
-                list="profiles"
-                value={shownProfile}
-                disabled={!originChanged && !live('defaultProfile')}
-                placeholder="Server default"
-                {...invalid('defaultProfile')}
-                onChange={(e) => {
-                  if (originChanged) setNewProfile(e.target.value);
-                  else setProfile(e.target.value);
-                  edited('defaultProfile');
-                }}
-              />
-              {fieldError('defaultProfile')}
-              <datalist id="profiles">
-                {profiles.map((p) => (
-                  <option key={p.slug} value={p.slug}>
-                    {p.description}
-                  </option>
-                ))}
-              </datalist>
-              {!originChanged && unreadable('defaultProfile', LABELS.defaultProfile)}
-              {originChanged && <Help>{ORIGIN_HELP('profile')}</Help>}
-              {profilesFailed && <Help>Could not load the server's profiles: type the profile name.</Help>}
-            </Field>
-            <Field>
-              <label className={LABEL} htmlFor="defaultPipeline">Default pipeline (optional)</label>
-              <Input
-                id="defaultPipeline"
-                value={shownPipeline}
-                disabled={!originChanged && !live('defaultPipeline')}
-                placeholder="Server default"
-                {...invalid('defaultPipeline')}
-                onChange={(e) => {
-                  if (originChanged) setNewPipeline(e.target.value);
-                  else setPipeline(e.target.value);
-                  edited('defaultPipeline');
-                }}
-              />
-              {fieldError('defaultPipeline')}
-              {!originChanged && unreadable('defaultPipeline', LABELS.defaultPipeline)}
-              <Help>{originChanged ? ORIGIN_HELP('pipeline') : "Leave blank to use the server's default."}</Help>
-            </Field>
-            <Field>
-              <label className={LABEL} htmlFor="domainAllow">Only capture on these domains</label>
-              <Textarea
-                id="domainAllow"
-                rows={3}
-                value={allow}
-                disabled={!live('domainAllow')}
-                {...invalid('domainAllow')}
-                onChange={(e) => {
-                  setAllow(e.target.value);
-                  edited('domainAllow');
-                }}
-              />
-              {fieldError('domainAllow')}
-              {unreadable('domainAllow', LABELS.domainAllow)}
-              <Help>
-                One per line: example.com for that site only, *.example.com for its subdomains only (not
-                example.com itself). Leave empty to allow every domain.
-              </Help>
-            </Field>
-            <Field>
-              <label className={LABEL} htmlFor="domainDeny">Never capture on these domains</label>
-              <Textarea
-                id="domainDeny"
-                rows={3}
-                value={deny}
-                disabled={!live('domainDeny')}
-                {...invalid('domainDeny')}
-                onChange={(e) => {
-                  setDeny(e.target.value);
-                  edited('domainDeny');
-                }}
-              />
-              {fieldError('domainDeny')}
-              {unreadable('domainDeny', LABELS.domainDeny)}
-              <Help>
-                Same form, but *.example.com also blocks example.com itself. A domain on both lists is never
-                captured. Checked before anything about the page is sent.
-              </Help>
-            </Field>
-            <Separator />
-            <Field>
-              <span id="defaultHighlightStance" className={LABEL}>{LABELS.defaultHighlightStance}</span>
-              <StancePicker
-                value={highlightStance}
-                onChange={setHighlightStance}
-                labelledBy="defaultHighlightStance"
-                disabled={!live('defaultHighlightStance')}
-              />
-              {unreadable('defaultHighlightStance', LABELS.defaultHighlightStance)}
-              <Help>Each new highlight starts with this stance. Pick the selected one again for none.</Help>
-            </Field>
-            <Field>
-              <span id="defaultStance" className={LABEL}>{LABELS.defaultStance}</span>
-              <StancePicker
-                value={otherStance}
-                onChange={setOtherStance}
-                labelledBy="defaultStance"
-                disabled={!live('defaultStance')}
-              />
-              {unreadable('defaultStance', LABELS.defaultStance)}
-              <Help>Page, element and note captures start with this stance. Pick the selected one again for none.</Help>
-            </Field>
-            <Separator />
-            <Field>
-              <span id="openIn" className={LABEL}>{LABELS.openIn}</span>
-              {/* One exclusive choice, written as the stance filter writes its own: one tab stop, arrows between. */}
-              <ToggleGroup
-                type="single"
-                variant="outline"
-                size="sm"
-                spacing={1}
-                role="radiogroup"
-                aria-labelledby="openIn"
-                aria-describedby="openIn-help"
-                value={openIn ?? ''}
-                disabled={!live('openIn')}
-                // Clicking the chosen one again keeps it: one is always chosen.
-                onValueChange={(v) => v && setOpenIn(v as OpenIn)}
-                className="flex-wrap"
-              >
-                {(Object.keys(OPEN_IN_LABELS) as OpenIn[]).map((v) => (
-                  <ToggleGroupItem key={v} value={v} className={STANCE_PICKED_ITEM}>
-                    {OPEN_IN_LABELS[v]}
-                  </ToggleGroupItem>
-                ))}
-              </ToggleGroup>
-              {unreadable('openIn', LABELS.openIn)}
-              <Help id="openIn-help">
-                Where the toolbar button, shortcuts, menus and the address bar open ctxt. If the side panel stays empty
-                in Brave, choose Window.
-              </Help>
-            </Field>
-            <Separator />
-            <Field>
-              <Check>
-                <Checkbox
-                  id="lookupsEnabled"
-                  checked={local && lookups}
-                  disabled={!local || !live('lookupsEnabled')}
-                  onCheckedChange={(v) => void toggleLookups(v === true)}
+                  {(Object.keys(OPEN_IN_LABELS) as OpenIn[]).map((v) => (
+                    <ToggleGroupItem key={v} value={v} className={STANCE_PICKED_ITEM}>
+                      {OPEN_IN_LABELS[v]}
+                    </ToggleGroupItem>
+                  ))}
+                </ToggleGroup>
+                {unreadable('openIn', LABELS.openIn)}
+                <Help id="openIn-help">
+                  Where the toolbar button, shortcuts, menus and the address bar open ctxt. If the side panel stays empty
+                  in Brave, choose Window.
+                </Help>
+              </Field>
+              <Separator />
+              <Field>
+                <Check>
+                  <Checkbox
+                    id="lookupsEnabled"
+                    checked={local && lookups}
+                    disabled={!local || !live('lookupsEnabled')}
+                    onCheckedChange={(v) => void toggleLookups(v === true)}
+                  />
+                  <label className={LABEL} htmlFor="lookupsEnabled">Look up the page you are on</label>
+                </Check>
+                {unreadable('lookupsEnabled', LABELS.lookupsEnabled)}
+                <Help>
+                  {local
+                    ? 'Sends the address of each page you visit to the server to show what you already know about it.'
+                    : 'Available only with a server on this computer (localhost): lookups send the address of each page you visit.'}
+                </Help>
+                {local && url.trim() === savedUrl && lookupStatus === 'history-recorded' && <Help>{HISTORY_RECORDED}</Help>}
+                {tabsDenied && <Alert variant="destructive">{TABS_DENIED}</Alert>}
+              </Field>
+              <Field>
+                <Check>
+                  <Checkbox
+                    id="redactEnabled"
+                    checked={redact}
+                    disabled={!live('redactEnabled')}
+                    onCheckedChange={(v) => setRedact(v === true)}
+                  />
+                  <label className={LABEL} htmlFor="redactEnabled">Redact secret-shaped text before sending (best effort)</label>
+                </Check>
+                {unreadable('redactEnabled', LABELS.redactEnabled)}
+                <Help>
+                  Best effort: masks text shaped like AWS keys, GitHub tokens, OpenAI-style sk- keys, bearer tokens,
+                  US social security numbers and Luhn-checked card numbers, plus your exact text below, in the
+                  title, note, hints and captured text this extension sends. Not a personal-data filter: names,
+                  emails and other personal data are not removed. Page addresses are sent as they are, and pages
+                  the server fetches itself are not covered.
+                </Help>
+              </Field>
+              <Field>
+                <label className={LABEL} htmlFor="redactCustom">Also redact this exact text</label>
+                <Textarea
+                  id="redactCustom"
+                  rows={3}
+                  value={redactCustom}
+                  disabled={!live('redactCustom')}
+                  {...invalid('redactCustom')}
+                  onChange={(e) => {
+                    setRedactCustom(e.target.value);
+                    edited('redactCustom');
+                  }}
                 />
-                <label className={LABEL} htmlFor="lookupsEnabled">Look up the page you are on</label>
-              </Check>
-              {unreadable('lookupsEnabled', LABELS.lookupsEnabled)}
-              <Help>
-                {local
-                  ? 'Sends the address of each page you visit to the server to show what you already know about it.'
-                  : 'Available only with a server on this computer (localhost): lookups send the address of each page you visit.'}
-              </Help>
-              {local && url.trim() === savedUrl && lookupStatus === 'history-recorded' && <Help>{HISTORY_RECORDED}</Help>}
-              {tabsDenied && <Alert variant="destructive">{TABS_DENIED}</Alert>}
-            </Field>
-            <Field>
-              <Check>
-                <Checkbox
-                  id="redactEnabled"
-                  checked={redact}
-                  disabled={!live('redactEnabled')}
-                  onCheckedChange={(v) => setRedact(v === true)}
-                />
-                <label className={LABEL} htmlFor="redactEnabled">Redact secret-shaped text before sending (best effort)</label>
-              </Check>
-              {unreadable('redactEnabled', LABELS.redactEnabled)}
-              <Help>
-                Best effort: masks text shaped like AWS keys, GitHub tokens, OpenAI-style sk- keys, bearer tokens,
-                US social security numbers and Luhn-checked card numbers, plus your exact text below, in the
-                title, note, hints and captured text this extension sends. Not a personal-data filter: names,
-                emails and other personal data are not removed. Page addresses are sent as they are, and pages
-                the server fetches itself are not covered.
-              </Help>
-            </Field>
-            <Field>
-              <label className={LABEL} htmlFor="redactCustom">Also redact this exact text</label>
-              <Textarea
-                id="redactCustom"
-                rows={3}
-                value={redactCustom}
-                disabled={!live('redactCustom')}
-                {...invalid('redactCustom')}
-                onChange={(e) => {
-                  setRedactCustom(e.target.value);
-                  edited('redactCustom');
-                }}
-              />
-              {fieldError('redactCustom')}
-              {unreadable('redactCustom', LABELS.redactCustom)}
-              <Help>
-                One entry per line. Each line is matched as exact text, letter for letter. Applied only while
-                redaction is on; never sent to the server.
-              </Help>
-            </Field>
-          </CardContent>
-          <CardFooter className="flex-col items-stretch gap-2">
-            <Button type="submit" className="self-start" aria-describedby="save-result">
-              Save
-            </Button>
-            {result('save-result', saveMessage)}
-          </CardFooter>
-        </Card>
-      </form>
-    </div>
+                {fieldError('redactCustom')}
+                {unreadable('redactCustom', LABELS.redactCustom)}
+                <Help>
+                  One entry per line. Each line is matched as exact text, letter for letter. Applied only while
+                  redaction is on; never sent to the server.
+                </Help>
+              </Field>
+            </CardContent>
+            <CardFooter className="flex-col items-stretch gap-2">
+              <Button type="submit" className="self-start" aria-describedby="save-result">
+                Save
+              </Button>
+              {result('save-result', saveMessage)}
+            </CardFooter>
+          </Card>
+        </form>
+      </div>
+    </StanceStyleProvider>
   );
 }

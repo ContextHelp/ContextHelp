@@ -29,10 +29,10 @@ export class PageCaptureWorker implements PageCaptureService {
   async defaults(request: DefaultsRequest = {}): Promise<SelectionDefaults> {
     const from = sender();
     const gesture = gestureOf(request);
-    const { stance, owner } = await this.capture.selectionDefaults(from);
+    const { stance, owner, stanceStyle } = await this.capture.selectionDefaults(from);
     if (gesture !== undefined && !this.gestures.claim(gesture, from.tabId)) throw new CardTooLate();
-    // The stance and the owner flag alone cross to the page, whatever else the worker knows.
-    return { stance, owner };
+    // The stance, the owner flag and the stance style alone cross to the page, whatever else the worker knows.
+    return { stance, owner, stanceStyle };
   }
 
   stageSelection(draft: SelectionDraft): Promise<{ captureId: string }> {

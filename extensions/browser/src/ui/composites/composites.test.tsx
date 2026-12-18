@@ -6,7 +6,8 @@ import { buildCss, rules } from '../testing/tailwind';
 import type { Stance } from '../stance';
 import { ratingSheet } from '@exo/rating/styles';
 import { mountInShadow } from '../shadow';
-import { STANCE_APPEARANCE } from './StancePicker';
+import { StanceStyleProvider } from './StancePicker';
+import { STANCE_STYLES } from '../stance';
 import {
   Autocomplete,
   ObjectRow,
@@ -212,21 +213,67 @@ describe('StancePicker', () => {
     expect(seen).toEqual(['lean-agree', 'agree', 'disagree']);
   });
 
-  it.each([
-    ['full', 'icon-label', 'default'],
-    ['compact', 'swatch', 'default'],
-    ['toolbar', 'swatch', 'lg'],
-  ] as const)('%s draws %s items at control size %s', (size, appearance, controlSize) => {
+  // The size sets the scale only; the style (options) sets what each stance draws.
+  const SCALE = [
+    ['full', 'default'],
+    ['compact', 'default'],
+    ['toolbar', 'lg'],
+  ] as const;
+
+  it.each(SCALE)('with no style given, %s draws swatches at control size %s', (size, controlSize) => {
     render(<StancePicker value={null} onChange={() => {}} size={size} />);
     const group = screen.getByRole('radiogroup', { name: 'Stance' });
-    expect(group.getAttribute('data-appearance')).toBe(appearance);
+    expect(group.getAttribute('data-appearance')).toBe('swatch');
     expect(group.getAttribute('data-size')).toBe(controlSize);
-    expect(STANCE_APPEARANCE[size]).toBe(appearance);
   });
 
-  it('full shows every label as text', () => {
-    render(<Harness size="full" />);
+  it.each(STANCE_STYLES.flatMap((style) => SCALE.map(([size, controlSize]) => [style, size, controlSize] as const)))(
+    'style %s: %s draws it at control size %s',
+    (style, size, controlSize) => {
+      render(
+        <StanceStyleProvider value={style}>
+          <StancePicker value={null} onChange={() => {}} size={size} />
+        </StanceStyleProvider>,
+      );
+      const group = screen.getByRole('radiogroup', { name: 'Stance' });
+      expect(group.getAttribute('data-appearance')).toBe(style);
+      expect(group.getAttribute('data-size')).toBe(controlSize);
+      for (const n of NAMES) expect(screen.getByRole('radio', { name: n })).toBeTruthy();
+    },
+  );
+
+  it('a style it does not know draws swatches', () => {
+    render(
+      <StanceStyleProvider value={'sparkles' as never}>
+        <StancePicker value={null} onChange={() => {}} />
+      </StanceStyleProvider>,
+    );
+    expect(screen.getByRole('radiogroup', { name: 'Stance' }).getAttribute('data-appearance')).toBe('swatch');
+  });
+
+  it('a new style redraws a picker already shown, keeping its pick', () => {
+    const view = (style: (typeof STANCE_STYLES)[number]) => (
+      <StanceStyleProvider value={style}>
+        <StancePicker value="agree" onChange={() => {}} />
+      </StanceStyleProvider>
+    );
+    const { rerender } = render(view('swatch'));
+    rerender(view('face'));
+    const group = screen.getByRole('radiogroup', { name: 'Stance' });
+    expect(group.getAttribute('data-appearance')).toBe('face');
+    expect(within(group).getByRole('radio', { name: '1 of 5, Agree' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it('icon and label shows every label as text; swatch shows none', () => {
+    const { unmount } = render(
+      <StanceStyleProvider value="icon-label">
+        <Harness size="full" />
+      </StanceStyleProvider>,
+    );
     for (const l of ['Agree', 'Lean agree', 'Neutral', 'Lean disagree', 'Disagree']) expect(screen.getByText(l)).toBeTruthy();
+    unmount();
+    render(<Harness size="full" />);
+    expect(screen.queryByText('Agree')).toBeNull();
   });
 
   /** Times the control stylesheet is in `root`, adopted or as a style element. */

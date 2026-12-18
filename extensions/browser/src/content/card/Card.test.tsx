@@ -4,10 +4,10 @@
  * through a fake page capture service and sends nothing itself.
  */
 import { act, fireEvent, within } from '@testing-library/react';
-import type { SelectionDraft } from '../../services/page-capture';
+import type { SelectionDefaults, SelectionDraft } from '../../services/page-capture';
 import { MAX_ANCHOR_EXACT_BYTES, MAX_TITLE_CHARS } from '../../models/selection-draft';
 import { classesIn, installDomShims } from '../../ui/testing/dom';
-import type { Stance } from '../../ui/stance';
+import type { Stance, StanceStyle } from '../../ui/stance';
 import { CARD_ARM_MS, startCard, type CardController } from './mount';
 import { CARD_GAP, placeCard, type Box } from './place';
 import { stanceName } from '../../ui/testing/stance';
@@ -57,6 +57,8 @@ function world(initial: Stance | null = 'neutral', { trust = 'test', owner = tru
     defaultsAsked: 0,
     /** What each defaults() call carried. */
     defaultsArgs: [] as unknown[],
+    /** The stance style the worker answers; absent: the answer has none. */
+    stanceStyle: undefined as string | undefined,
   };
   const service = {
     async stageSelection(d: SelectionDraft) {
@@ -68,9 +70,11 @@ function world(initial: Stance | null = 'neutral', { trust = 'test', owner = tru
       state.defaultsAsked++;
       state.defaultsArgs.push(...args);
       if (state.refuseDefaults) throw state.refuseDefaults;
-      return state.owner === 'missing'
-        ? ({ stance: state.stance } as { stance: Stance | null; owner: boolean })
-        : { stance: state.stance, owner: state.owner };
+      const style = state.stanceStyle === undefined ? {} : { stanceStyle: state.stanceStyle as StanceStyle };
+      // Answers without a field the worker would send play an older or odd worker.
+      return (
+        state.owner === 'missing' ? { stance: state.stance, ...style } : { stance: state.stance, owner: state.owner, ...style }
+      ) as SelectionDefaults;
     },
   };
   let shadow: ShadowRoot | null = null;
@@ -243,6 +247,47 @@ describe('opening', () => {
     const host = w.host()!;
     expect(host.getAttributeNames().filter((n) => n !== 'style')).toEqual([]);
     expect(document.documentElement.outerHTML).not.toMatch(/disagree|secret note|stance/i);
+  });
+});
+
+describe('stance style', () => {
+  const style = (root: HTMLElement) => within(root).getByRole('radiogroup', { name: 'Stance' }).getAttribute('data-appearance');
+
+  it('draws the stance picker in the style the worker answers', async () => {
+    w = world();
+    w.state.stanceStyle = 'face';
+    select();
+    await release();
+    expect(style(w.root())).toBe('face');
+  });
+
+  it('swatch while the answer carries none', async () => {
+    w = world();
+    select();
+    await release();
+    expect(style(w.root())).toBe('swatch');
+  });
+
+  it('a style it does not know draws swatch', async () => {
+    w = world();
+    w.state.stanceStyle = 'sparkles';
+    select();
+    await release();
+    expect(style(w.root())).toBe('swatch');
+  });
+
+  it('a style changed in options applies to the next card', async () => {
+    w = world();
+    w.state.stanceStyle = 'emoji';
+    select();
+    await release();
+    expect(style(w.root())).toBe('emoji');
+    fireEvent.keyDown(dialog(w.root()), { key: 'Escape' });
+    w.state.stanceStyle = 'icon-label';
+    select();
+    await release();
+    expect(style(w.root())).toBe('icon-label');
+    expect(w.state.defaultsAsked).toBe(2);
   });
 });
 

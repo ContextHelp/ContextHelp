@@ -19,6 +19,7 @@ import { SWITCH_PROFILE } from '../../commands';
 import { PREVIEW_PORT } from '../../services/preview';
 import { createFormDraft } from '../../assist/related-draft';
 import { watchSettingsChanged } from '../../data/settings-events';
+import { LiveStanceStyle } from '../../data/stance-style';
 import { settingsService } from '../../services/settings';
 import { OptionsForm } from '../options/OptionsForm';
 import { CaptureForm, type FormServices } from './capture/CaptureForm';
@@ -95,27 +96,31 @@ void Promise.all([followed, shortcut]).then(([w, keys]) => {
       };
     },
   });
+  // Every stance picker in the panel (the capture form, the options view)
+  // draws in the saved stance style, read again after each settings write.
   createRoot(document.getElementById('root')!).render(
-    <FollowingSidebar
-      followed={w}
-      source={source}
-      routes={pendingRoute}
-      switcher={pendingSwitcher}
-      shortcut={keys}
-      // "Open options" shows the options view here, in place of the capture form.
-      options={<OptionsForm />}
-      home={
-        <>
-          <PageSearch />
-          {/* Pending captures of the shown page (capture mode) above the form. */}
-          <div className="flex min-w-0 flex-col gap-3">
-            <ActivePending services={services} />
-            <CaptureForm services={services} draft={draft} />
-          </div>
-          <ThisPageSections />
-        </>
-      }
-      events={events}
-    />,
+    <LiveStanceStyle settings={settingsService.get()} watch={watchSettingsChanged}>
+      <FollowingSidebar
+        followed={w}
+        source={source}
+        routes={pendingRoute}
+        switcher={pendingSwitcher}
+        shortcut={keys}
+        // "Open options" shows the options view here, in place of the capture form.
+        options={<OptionsForm />}
+        home={
+          <>
+            <PageSearch />
+            {/* Pending captures of the shown page (capture mode) above the form. */}
+            <div className="flex min-w-0 flex-col gap-3">
+              <ActivePending services={services} />
+              <CaptureForm services={services} draft={draft} />
+            </div>
+            <ThisPageSections />
+          </>
+        }
+        events={events}
+      />
+    </LiveStanceStyle>,
   );
 });

@@ -8,6 +8,7 @@ import { createMemoryStorageAdapter } from '@exo/testing';
 import type { StorageAdapter } from '@exo/types';
 import { SETTINGS_DEFAULTS, SETTING_FIELDS, type FieldCause, type StoredSettings } from '../../models/settings';
 import type { GuardedStore, Read, SettingsMeta } from '../settings-store';
+import { STANCE_STYLE_DEFAULT, isStanceStyle, type StanceStyle } from '../../ui/stance';
 
 export interface AdapterControl {
   /** Reject every `get` while true. */
@@ -154,5 +155,19 @@ export function memorySettings(values: Partial<StoredSettings> = {}) {
   const stores = Object.fromEntries(SETTING_FIELDS.map((f) => [f, memoryGuarded(f, all[f])])) as {
     [K in keyof StoredSettings]: ReturnType<typeof memoryGuarded<StoredSettings[K]>>;
   };
-  return { stores, meta: memoryGuarded<SettingsMeta>('meta', { seeded: true }) };
+  return { stores, meta: memoryGuarded<SettingsMeta>('meta', { seeded: true }), stanceStyle: memoryStanceStyle() };
+}
+
+/** The stance style in memory, as the rating preference keeps it: swatch until set. */
+export function memoryStanceStyle(initial: StanceStyle = STANCE_STYLE_DEFAULT) {
+  const s = {
+    value: initial as string,
+    ready: Promise.resolve(),
+    get: () => s.value,
+    async set(style: string) {
+      if (!isStanceStyle(style)) throw new RangeError(`not a stance style: ${style}`);
+      s.value = style;
+    },
+  };
+  return s;
 }

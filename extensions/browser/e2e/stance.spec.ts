@@ -49,8 +49,9 @@ test('options: two stance pickers, one copy of the control stylesheet', async ({
     );
   await expect.poll(copies).toBe(1);
   const agree = pickers.first().getByRole('radio', { name: '1 of 5, Agree' });
-  // icon-label: the icon is drawn in the stance colour (--stance-agree).
-  await expect.poll(() => agree.locator('svg').evaluate((el) => getComputedStyle(el).color)).toBe('rgb(46, 158, 91)');
+  // No style saved: swatches, filled in the stance colour (--stance-agree).
+  await expect(pickers.first()).toHaveAttribute('data-appearance', 'swatch');
+  await expect.poll(() => agree.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(46, 158, 91)');
 });
 
 interface AxNode {
@@ -107,6 +108,17 @@ async function axBackground(cdp: CDPSession, role: string, name: string): Promis
   return result.value;
 }
 
+/**
+ * Wait for the capture-mode bar alone: its Done is in the accessibility tree
+ * and the card's Capture no longer is. The tree can lag the page, and the
+ * card's picker names its stances as the bar's does.
+ */
+async function barOnly(cdp: CDPSession): Promise<void> {
+  await expect
+    .poll(async () => Boolean(await axNamed(cdp, 'button', 'Done')) && !(await axNamed(cdp, 'button', 'Capture')))
+    .toBe(true);
+}
+
 // The picker bar of capture mode (in-page, closed shadow root): a stance
 // picked by click, then by key and arrow, painted from the stance tokens.
 test('picker bar: picks a stance by click and by key', async ({ extension, server, site, page }) => {
@@ -124,6 +136,7 @@ test('picker bar: picks a stance by click and by key', async ({ extension, serve
   // A card opened by a selection ignores clicks for a moment (double-click guard).
   await page.waitForTimeout(600);
   await clickAx(page, cdp, 'button', 'Capture');
+  await barOnly(cdp);
 
   // The bar starts from the card's stance: the default for highlights, Neutral.
   await expect.poll(() => checkedStances(cdp)).toEqual(['3 of 5, Neutral']);
@@ -135,4 +148,89 @@ test('picker bar: picks a stance by click and by key', async ({ extension, serve
   await expect.poll(() => checkedStances(cdp)).toEqual(['5 of 5, Disagree']);
   await page.keyboard.press('ArrowLeft');
   await expect.poll(() => checkedStances(cdp)).toEqual(['4 of 5, Lean disagree']);
+});
+
+/** An attribute of the element behind an accessibility node (closed shadow roots included). */
+async function axAttribute(cdp: CDPSession, role: string, name: string, attr: string): Promise<string | null | undefined> {
+  const node = await axNamed(cdp, role, name);
+  if (!node?.backendDOMNodeId) return undefined;
+  const { object } = (await cdp.send('DOM.resolveNode', { backendNodeId: node.backendDOMNodeId })) as {
+    object: { objectId: string };
+  };
+  const { result } = (await cdp.send('Runtime.callFunctionOn', {
+    objectId: object.objectId,
+    functionDeclaration: 'function (a) { return this.getAttribute(a); }',
+    arguments: [{ value: attr }],
+    returnByValue: true,
+  })) as { result: { value: string | null } };
+  return result.value;
+}
+
+/** Choose `style` under Stance style on the options page and save. */
+async function saveStanceStyle(options: Page, style: string): Promise<void> {
+  const styles = options.getByRole('radiogroup', { name: 'Stance style' });
+  await styles.getByRole('radio', { name: new RegExp(`, ${style}$`) }).click();
+  await expect(styles.getByRole('radio', { checked: true })).toHaveAccessibleName(new RegExp(`, ${style}$`));
+  await options.getByRole('button', { name: 'Save' }).click();
+  await expect(options.getByRole('status')).toHaveText('Saved.');
+}
+
+/** Select most of the first paragraph with the mouse, as a user would. */
+async function selectParagraph(page: Page, index = 0): Promise<void> {
+  const para = (await page.locator('p').nth(index).boundingBox())!;
+  await page.mouse.move(para.x + 1, para.y + 6);
+  await page.mouse.down();
+  await page.mouse.move(para.x + para.width - 40, para.y + 6, { steps: 10 });
+  await page.mouse.up();
+}
+
+// The stance style chosen in options redraws the side panel's picker
+// while the panel stays open: no reload.
+test('options Stance style: the side panel picker changes live', async ({ extension, server, site, page }) => {
+  await configure(extension, server);
+  await page.goto(site.article);
+  const panel = await openPanel(extension, page);
+  await panel.getByRole('tab', { name: 'Page' }).click();
+  const stance = panel.getByRole('radiogroup', { name: 'Stance' });
+  await expect(stance).toHaveAttribute('data-appearance', 'swatch');
+
+  const options = await extension.context.newPage();
+  await options.goto(extension.getURL('options.html'));
+  await saveStanceStyle(options, 'Emoji');
+
+  await expect(stance).toHaveAttribute('data-appearance', 'emoji');
+  await expect(stance.getByRole('radio', { name: '1 of 5, Agree' })).toContainText('😀');
+});
+
+// The in-page card and the picker bar take the style each time they
+// open: the bar opened again after Done draws the style saved meanwhile.
+test('picker bar: opened again, it draws the stance style saved in options', async ({ extension, server, site, page }) => {
+  await configure(extension, server);
+  await page.goto(site.article);
+  const cdp = await page.context().newCDPSession(page);
+  const style = () => axAttribute(cdp, 'radiogroup', 'Stance', 'data-appearance');
+
+  await selectParagraph(page);
+  await expect.poll(async () => Boolean(await axNamed(cdp, 'button', 'Capture'))).toBe(true);
+  await expect.poll(style).toBe('swatch');
+  // A card opened by a selection ignores clicks for a moment (double-click guard).
+  await page.waitForTimeout(600);
+  await clickAx(page, cdp, 'button', 'Capture');
+  await barOnly(cdp);
+  await expect.poll(style).toBe('swatch');
+  await clickAx(page, cdp, 'button', 'Done');
+  await expect.poll(async () => Boolean(await axNamed(cdp, 'button', 'Done'))).toBe(false);
+
+  const options = await extension.context.newPage();
+  await options.goto(extension.getURL('options.html'));
+  await saveStanceStyle(options, 'Face');
+  await page.bringToFront();
+
+  await selectParagraph(page, 1);
+  await expect.poll(async () => Boolean(await axNamed(cdp, 'button', 'Capture'))).toBe(true);
+  await expect.poll(style).toBe('face');
+  await page.waitForTimeout(600);
+  await clickAx(page, cdp, 'button', 'Capture');
+  await barOnly(cdp);
+  await expect.poll(style).toBe('face');
 });

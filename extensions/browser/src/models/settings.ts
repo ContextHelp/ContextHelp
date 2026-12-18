@@ -2,6 +2,7 @@ import { checkServerUrl, isLoopbackHost } from '../env/server-url';
 import { utf8Bytes } from './selection-draft';
 import { isStanceValue, type Stance } from './captures';
 import { isOpenIn, type OpenIn } from '../open-in';
+import { isStanceStyle, type StanceStyle } from '../ui/stance';
 
 /**
  * The options-page settings besides the server and instance name. The worker keeps
@@ -180,6 +181,11 @@ export interface SettingsFieldsPatch extends Partial<Settings> {
   serverUrl?: string;
   /** Write-only; checked for type, never repeated in a reason. */
   token?: string;
+  /**
+   * How stance pickers draw each stance. Not one of the settings fields: the
+   * worker keeps it as the rating control's preference, in the same database.
+   */
+  stanceStyle?: StanceStyle;
 }
 
 export type SettingsPatchCheck =
@@ -261,6 +267,10 @@ export function checkSettingsPatch(patch: SettingsFieldsPatch): SettingsPatchChe
   if (patch.openIn !== undefined) {
     if (!isOpenIn(patch.openIn)) return bad('openIn', 'not side panel or window');
     out.openIn = patch.openIn;
+  }
+  if (patch.stanceStyle !== undefined) {
+    if (!isStanceStyle(patch.stanceStyle)) return bad('stanceStyle', 'not a stance style');
+    out.stanceStyle = patch.stanceStyle;
   }
   return { ok: true, patch: out };
 }
