@@ -6,7 +6,7 @@ import { extendTailwindMerge } from 'tailwind-merge';
  * Registered as font sizes so `text-body` and a text colour both survive a
  * merge; tailwind-merge alone would read `text-body` as a colour.
  */
-export const TYPE_SCALE = ['caption', 'label', 'small', 'body', 'title', 'h1'] as const;
+export const TYPE_SCALE = ['caption', 'label', 'small', 'body', 'heading', 'title', 'h1'] as const;
 
 /**
  * The theme's elevations (the --shadow-* names in src/ui/theme.css).

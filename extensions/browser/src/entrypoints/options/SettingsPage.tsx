@@ -32,7 +32,7 @@ export function SettingsHeader({ title, onBack, autoFocus = true }: { title: str
         role="heading"
         aria-level={1}
         tabIndex={-1}
-        className="min-w-0 grow text-center text-[15px] leading-[18px] font-semibold break-words text-foreground outline-none"
+        className="min-w-0 grow text-center text-heading font-semibold break-words text-foreground outline-none"
       >
         {title}
       </div>

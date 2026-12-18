@@ -33,4 +33,12 @@ describe('EmptyState', () => {
     );
     expect(screen.getByRole('region', { name: 'Plain' }).className).not.toMatch(/border-dashed/);
   });
+
+  it('framed: the title 15/18 semibold, the design\'s prompt title; unframed: 14px', () => {
+    const { unmount } = render(<EmptyState title="Framed">Body</EmptyState>);
+    expect(screen.getByRole('heading', { name: 'Framed' }).className.split(/\s+/)).toEqual(expect.arrayContaining(['text-heading', 'font-semibold']));
+    unmount();
+    render(<EmptyState title="Plain" framed={false}>Body</EmptyState>);
+    expect(screen.getByRole('heading', { name: 'Plain' }).className.split(/\s+/)).toContain('text-body');
+  });
 });
