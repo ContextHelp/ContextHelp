@@ -103,6 +103,50 @@
   outline-color: var(--ring);
 }
 
+/* A stance tile's tooltip on hover: the stance and the key that picks it,
+   "Agree · key 1", in ink 8px above the tile. Drawn here: the rating
+   control's own rule puts ::before inside :where(), which browsers drop.
+   The name the tile gives assistive tech stays the stance alone. */
+@layer components {
+  :is([data-appearance="thumbs"], [data-appearance="face"], [data-appearance="swatch"], [data-appearance="emoji"])
+    [data-slot="rating-item"]:hover::before {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    inset-inline-start: 50%;
+    transform: translateX(-50%);
+    z-index: 1;
+    padding: 5px 8px;
+    border-radius: 6px;
+    background: var(--foreground);
+    color: var(--background);
+    font-size: var(--text-caption);
+    line-height: var(--text-caption--line-height);
+    font-weight: 400;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+  :is([data-appearance="thumbs"], [data-appearance="face"], [data-appearance="swatch"], [data-appearance="emoji"])
+    [data-slot="rating-item"][data-index="0"]:hover::before {
+    content: attr(data-label) " · key 1";
+  }
+  :is([data-appearance="thumbs"], [data-appearance="face"], [data-appearance="swatch"], [data-appearance="emoji"])
+    [data-slot="rating-item"][data-index="1"]:hover::before {
+    content: attr(data-label) " · key 2";
+  }
+  :is([data-appearance="thumbs"], [data-appearance="face"], [data-appearance="swatch"], [data-appearance="emoji"])
+    [data-slot="rating-item"][data-index="2"]:hover::before {
+    content: attr(data-label) " · key 3";
+  }
+  :is([data-appearance="thumbs"], [data-appearance="face"], [data-appearance="swatch"], [data-appearance="emoji"])
+    [data-slot="rating-item"][data-index="3"]:hover::before {
+    content: attr(data-label) " · key 4";
+  }
+  :is([data-appearance="thumbs"], [data-appearance="face"], [data-appearance="swatch"], [data-appearance="emoji"])
+    [data-slot="rating-item"][data-index="4"]:hover::before {
+    content: attr(data-label) " · key 5";
+  }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring;

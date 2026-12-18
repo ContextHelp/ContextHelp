@@ -30,6 +30,20 @@ test('side panel form: a stance picked by click and by key goes with the capture
   };
   // At rest (no pointer over it), the face is drawn in its stance colour.
   await expect.poll(() => disagree.evaluate((el) => getComputedStyle(el).color)).toBe(DISAGREE);
+  // Under the pointer, the tooltip names the stance and its key; the radio's name stays the stance.
+  const tip = (el: Element) => getComputedStyle(el, '::before').content;
+  for (const [n, name] of ['Agree', 'Lean agree', 'Neutral', 'Lean disagree', 'Disagree'].entries()) {
+    const tile = stance.getByRole('radio', { name: `${n + 1} of 5, ${name}` });
+    await tile.hover();
+    await expect.poll(() => tile.evaluate(tip)).toBe(`"${name} · key ${n + 1}"`);
+    // Drawn as a tooltip above the tile, in ink with the page colour as its text.
+    const drawnTip = await tile.evaluate((el) => {
+      const cs = getComputedStyle(el, '::before');
+      return { position: cs.position, background: cs.backgroundColor, color: cs.color, fontSize: cs.fontSize };
+    });
+    expect(drawnTip).toEqual({ position: 'absolute', background: 'rgb(27, 36, 48)', color: 'rgb(251, 250, 246)', fontSize: '11px' });
+  }
+  await panel.mouse.move(0, 0);
   const rest = await disagree.evaluate(drawn);
   await disagree.click();
   await panel.mouse.move(0, 0);

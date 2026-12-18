@@ -50,6 +50,42 @@ describe('theme', () => {
     expect(on(':root')).toContainEqual(['color-scheme', 'light dark']);
   });
 
+  it("a stance tile's tooltip names the stance and its key: Agree · key 1 … Disagree · key 5", async () => {
+    const base = rules(await buildCss([]));
+    for (const [i, appearance] of [0, 1, 2, 3, 4].flatMap((n) => ['thumbs', 'face', 'swatch', 'emoji'].map((a) => [n, a] as const))) {
+      const tip = base.find(
+        (r) => r.selector.includes(`[data-index="${i}"]`) && r.selector.includes(`[data-appearance="${appearance}"]`) && r.selector.includes(':hover::before'),
+      );
+      expect(tip?.decls.find(([p]) => p === 'content')?.[1]).toMatch(new RegExp(`^attr\\(data-label\\) ["']\\s·\\skey ${i + 1}["']$`));
+    }
+  });
+
+  it("a stance tile's tooltip is drawn by our sheet, 8px above the tile: ink fill, radius 6, 5/8 padding, 11/14", async () => {
+    // The control's own tooltip rule puts ::before inside :where(), which
+    // browsers drop; this one keeps the pseudo-element outside the selector list.
+    const base = rules(await buildCss([]));
+    const tip = base.find((r) => /\[data-slot="rating-item"\]:hover::before$/.test(r.selector) && r.selector.includes('[data-appearance="thumbs"]'));
+    expect(tip?.selector).not.toMatch(/:where\([^)]*::before/);
+    expect(new Map(tip?.decls)).toEqual(
+      new Map([
+        ['position', 'absolute'],
+        ['bottom', 'calc(100% + 8px)'],
+        ['inset-inline-start', '50%'],
+        ['transform', 'translateX(-50%)'],
+        ['z-index', '1'],
+        ['padding', '5px 8px'],
+        ['border-radius', '6px'],
+        ['background', 'var(--foreground)'],
+        ['color', 'var(--background)'],
+        ['font-size', 'var(--text-caption)'],
+        ['line-height', 'var(--text-caption--line-height)'],
+        ['font-weight', '400'],
+        ['white-space', 'nowrap'],
+        ['pointer-events', 'none'],
+      ]),
+    );
+  });
+
   it('every color a composite paints comes from a token', () => {
     const literal: string[] = [];
     for (const c of classes) {
