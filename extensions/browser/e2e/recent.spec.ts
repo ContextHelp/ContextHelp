@@ -83,10 +83,11 @@ const CAPTURE_PAGE = '/api/v1/capture/page';
 async function capture(panel: Page, title: string) {
   await panel.getByRole('tab', { name: 'Page' }).click();
   await expect(panel.getByRole('region', { name: 'Current page' })).toContainText(title);
-  const clip = panel.getByRole('button', { name: 'Capture page' });
-  await clip.click();
-  await expect(clip).toBeEnabled();
-  await expect(clip).not.toHaveAttribute('aria-busy', 'true');
+  await panel.getByRole('button', { name: 'Capture page' }).click();
+  // Once captured, the lookup may find the page and the same button reads Update.
+  const submit = panel.getByRole('button', { name: /^(Capture page|Update)$/ });
+  await expect(submit).toBeEnabled();
+  await expect(submit).not.toHaveAttribute('aria-busy', 'true');
 }
 
 /** Put a page into dpkms over its API, not through the extension; resolves when its job completes. */
