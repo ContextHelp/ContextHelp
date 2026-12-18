@@ -7,17 +7,17 @@ only.
 
 - Side panel: the only extension surface (there is no popup). It opens in
   the browser's side panel (Firefox: sidebar) or, per the "Open ctxt in"
-  setting, in a popup window (see Where ctxt opens). A header
-  over every screen holds the profile switcher and the connection health
-  (see Profile switcher). Its start view is the capture form: kind tabs
-  Page / Highlight / Element / Note, hints with
+  setting, in a popup window (see Where ctxt opens). A header over every
+  screen holds the mark, the server pill and the settings gear, with the
+  Capture / Recent nav under it (see Panel shell). Its start view is the
+  capture form: kind tabs Page / Highlight / Element / Note, hints with
   `@mention` / `#tag` completion and suggested chips, an optional note
-  (same completion), the stance, and a footer
-  naming the target profile beside the submit button (see Capture form).
+  (same completion) and the stance; the panel footer says where captures
+  go and holds the submit button (see Capture form).
 - Options: server URL, API token, default profile, where ctxt opens. The
   options page opens in a tab of its own on every browser; the side panel's
-  "Open options" shows the same options in the panel, in place of the
-  capture form (see Where ctxt opens).
+  gear shows the same options in the panel, in place of the capture form
+  (see Where ctxt opens).
 - Keyboard commands: "Capture the current page" (`clip-page`, Alt+Shift+C),
   "Capture the selected text" (`clip-selection`, Alt+Shift+S) and "Switch
   profile" (`switch-profile`, Alt+Shift+P); Option+Shift on macOS.
@@ -331,10 +331,11 @@ not render: the Options entry lands on the extension details page. No code
 calls `runtime.openOptionsPage()` (a test refuses that call anywhere in
 `src/`).
 
-**Options in the side panel.** The sidebar's "Open options" button (shown
-under the header while the server is unreachable or rejects the token)
-opens no tab: the panel shows the options in place of the capture form,
-under the same header, with a Back button that returns to the form. The
+**Options in the side panel.** The header's gear ("Settings"), and the
+"Open options" button shown under the header while the server is
+unreachable or rejects the token, open no tab: the panel shows the options
+in place of the capture form, under the same header (the nav and footer
+hidden), with a Back button that returns to the form. The
 form's draft is kept. Focus moves to the options, and Back returns it to
 where it was; a route handed to the panel (a gesture, a related object)
 leaves them. The options page and the
@@ -689,7 +690,9 @@ later full-tab page) and in-page UI. They never import from
 - Data: wrap a page in `<DataProvider source={...} events={...}>` and read
   with `useSearch`, `useObject`, `useEntity`, `useProfiles`, `useCaptures`,
   `useRecent`, `useJobs`, `useSession`, `useActiveProfile`, `useList`, `useThisPage`, and for the capture
-  form `useConnection` (the connection test, at most once per 30 s),
+  form `useConnection` (the connection test per saved server, one answer
+  for 30 s however many views ask; a settings change or
+  `useRetestConnection` tests again at once),
   `useIsOwner` (false until known or when the check fails). Suggested chips
   and `#`/`@` completion are not data hooks: the form calls the worker's
   suggest service (see Suggestions). A page builds its source with `createWorkerSource(watched)`
@@ -1025,13 +1028,14 @@ fixtures and the options, side panel and badge helpers.
 | `options` | Test connection, in the side panel with a server URL that is not valid and on the options page with a token dpkms rejects (401): the result beside the button, the field marked invalid with its message, and focused | runs |
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
-| `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; Esc during Pick element: no error, no element POST; Pick element stages without a POST, Clip element sends exactly one element POST carrying the element, note and tag; Pick again replaces, Clear removes; ctxt in a popup window follows the last focused normal window and takes a route handed for it; Clip page with a mention, in a tab and in a popup window: the panel keeps "Captured.", Recent captures and This page with the mention, no alert | runs |
+| `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; Esc during Pick element: no error, no element POST; Pick element stages without a POST, Clip element sends exactly one element POST carrying the element, note and tag; Pick again replaces, Clear removes; ctxt in a popup window follows the last focused normal window and takes a route handed for it; Clip page with a mention, in a tab and in a popup window: the panel keeps "Captured.", the Recent tab and This page with the mention, no alert | runs |
 | `badge` | badge `1` within 1.5 s of revisiting a captured page, green with "Captured 1 time"; lookups off: grey dash; a page captured here counted once its job settles, no reload; captured while dpkms is down: amber "1 capture queued" over the count; wrong token: red `!` | runs |
 | `menus` | the five context menu items exist and the quick note is gone (titles are pinned in unit tests: no browser API reads them); the keyboard commands say "Capture the current page" / "Capture the selected text" | runs |
 | `sidepanel` | This page shows the captured object (named by its source URL, profile `work`) and the page's Related section | runs |
 | `offline` | a clip made while dpkms is down is delivered once it is back | runs |
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
 | `stance` | side panel picker: picked by click, key and arrow, painted from the stance tokens, sent with the capture; options: two pickers on one copy of the control stylesheet, swatches by default; picker bar (closed shadow root): picked by click, key and arrow; options Stance style saved: the open side panel's picker redraws in it; the bar opened again after Done draws the style saved meanwhile, as does the card | runs |
+| `shell` | the panel at 380 px, light and dark: mark, server pill and gear; Capture / Recent nav (selected tab semibold, its underline on the bar's line; arrow keys walk it, focus staying on the tab); on Capture the footer at the panel's bottom with "Saving to {server} › {profile}" (40 px) and the form's submit, which submits it; Recent and settings without footer; Tab from the nav reaches a control in the view (main landmark, its tab panel no tab stop), the scroll padding is the footer's drawn height and the view's last control scrolls clear of the footer; the profile list opens from the footer, Esc back to it; the pill per state: online, connecting… (a server that never answers), token rejected, unreachable; long server and profile names cut with an ellipsis, the whole name on hover, nothing wider than the panel | runs |
 
 `pnpm typecheck` also checks `e2e/` (`e2e/tsconfig.json`).
 
@@ -2040,10 +2044,10 @@ submits the pending captures, counted against the daily limit, and the
 
 The side panel's start view (`src/entrypoints/sidepanel/capture/`).
 
-- Under the sidebar's header (see Profile switcher); the footer names the
-  session's profile ("into work"), or "default profile" when neither a
-  session pick nor an options default exists, and every capture and note
-  sent names it.
+- Under the panel's header and nav (see Panel shell). Its submit button is
+  drawn at the end of the panel footer, beside "Saving to {server} ›
+  {profile}" ("default profile" when neither a session pick nor an options
+  default exists); every capture and note sent goes there.
 - Kind tabs Page / Highlight / Element / Note. A clip asks the capture
   service to stage a capture of the active tab, then submits exactly that
   capture on the same action: the form's submit is "Capture 1". A re-clip
@@ -2082,9 +2086,9 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
 - Suggested chips sit under the hints (see Suggestions): accepting one adds
   it to the hints, dismissing hides it. The note field has the same `#`/`@`
   completion as the hints.
-- Keyboard: profile (in the header), kind tabs (arrow keys), the body, hints, note, stance
-  (keys 1–5), submit; Enter in a single-line field submits (in hints, Enter
-  first accepts an open completion).
+- Keyboard: kind tabs (arrow keys), the body, hints, note, stance
+  (keys 1–5), then the footer: "Saving to", submit; Enter in a single-line
+  field submits (in hints, Enter first accepts an open completion).
 - The draft (kind, hints, note, Note text, picked stance, Add to it, picked element) is kept
   in memory for as long as the panel is open: opening a related object and
   going Back finds it as it was. Closing the panel drops it.
@@ -2214,23 +2218,59 @@ sidebar form. The form asks the worker's suggest service
   form keeps none, since the server refuses another caller's feedback.
 - The in-page card has no chips and no completion yet.
 
+### Panel shell
+
+The frame around every sidebar screen, the same in the side panel and in a
+popup window (`src/entrypoints/sidepanel/Sidebar.tsx`, `SidebarHeader.tsx`).
+Designed at 380 px wide; every control's hit area is at least 32 px.
+
+- Header: the mark "c", the server pill and the settings gear. The pill
+  shows a dot, the saved server's host (with its port; one line, cut with
+  an ellipsis, the whole name on hover) and its state from the settings
+  service's connection test: "online", "connecting…" while the test has
+  not answered, "unreachable", "token rejected", "no access", "server
+  error" (the failing ones in the error colours). "No server" only when
+  none is saved; "connection unknown" when one may be saved but cannot be
+  named (the setting cannot be read, no host is left in it) or the session
+  cannot be read. An address that is no URL ("example.com:8080") is named
+  by its host; the worker cuts any scheme, credentials, path and query, so
+  neither reaches a page. The test is kept per saved server (a new server
+  is "connecting…", never the old one's state) and runs again on any
+  settings change and when settings in the panel close. It is a status,
+  read out whole ("Server ctxt.example.test, online"). Unreachable, a
+  rejected token, no access and a server error also say so under the
+  header, with a way to options. The gear opens settings in the panel.
+- Nav: Capture / Recent as underlined tabs; arrow keys move and open the
+  tab reached, focus staying on it. A view reached from another (an object,
+  an entity) selects neither tab and has its Back; there a tab opens on
+  Enter or Space, so tabbing past the nav never leaves the view. Any other
+  route change (a handed-over route, a link) moves focus to the new view.
+  The view is the main landmark; its tab panel is no tab stop of its own,
+  so Tab from the nav goes into the view.
+- Footer, on Capture only, kept at the panel's bottom: where captures go
+  and the form's primary action (see Profile switcher). While it shows, the
+  page's scroll padding is the footer's drawn height, so a field scrolled
+  into view stops above it.
+
 ### Profile switcher
 
-The header over every sidebar screen, the form and every route view
-(`src/entrypoints/sidepanel/SidebarHeader.tsx`, the shared
+The panel footer's "Saving to" trigger on the Capture view (the shared
 `ProfileSwitcher` composite).
 
-- Shows the active profile's initial and name, a chevron, the
-  `switch-profile` shortcut as the browser has it (none when unassigned)
-  and the health dot, with the connection health from the settings
-  service's connection test, run at most once per 30 s: connected, server
-  unreachable, or not authorized. Unreachable and unauthorized also say so
-  under the header, with a way to options.
+- Reads "Saving to" over "{server} › {profile}" ("default profile" when
+  none is picked or set), each line cut with an ellipsis, the whole target
+  in a tooltip on hover and focus; the `switch-profile` shortcut is
+  announced on it.
 - A click or the `switch-profile` command opens the list of the server's
   profiles (`GET /api/v1/profiles`), the options default marked "default";
-  keys 1–9 pick, Esc closes, focus returns to the header. The command opens
+  keys 1–9 pick, Esc closes, focus returns to the trigger. When the
+  profiles cannot be read the list says "Could not load the server's
+  profiles" (not "No profiles on this server") and the target stays. The
+  list closes with the footer: a route handed over while it is open does
+  not bring it back on Capture. The command opens
   the panel inside the key press and leaves the request in session storage
-  for the sidebar of that window, as routes are handed over.
+  for the sidebar of that window, as routes are handed over; from any view
+  it returns to Capture with the list open.
 - Picking switches the session's active profile: kept by the worker in the
   session storage area (kept across sidebar reopening and worker restarts,
   cleared when the browser restarts), served to extension pages only by the
@@ -2365,8 +2405,8 @@ note field), `hints`, `mentions`, `profile` and `stance` when set.
 
 ## Capture status
 
-The sidebar's Recent captures view (`/recent`, linked at the top of the
-sidebar) lists the newest 20 captures: the local outbox merged with the
+The sidebar's Recent captures view (`/recent`, the Recent tab of the
+panel's nav) lists the newest 20 captures: the local outbox merged with the
 server's `GET /api/v1/capture/recent`, both read through the worker.
 
 - Each row shows its state: Pending, Queued, Processing, Done, Failed,
