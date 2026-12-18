@@ -92,6 +92,19 @@ describe('sidebar header: on every screen', () => {
     expect(face).toEqual(expect.arrayContaining(['size-7', 'border', 'border-border', 'bg-transparent']));
   });
 
+  it("the gear's glyph: the design's circle with eight rays", async () => {
+    setup();
+    await ready();
+    const svg = within(screen.getByRole('banner')).getByRole('button', { name: 'Settings' }).querySelector('svg')!;
+    const circle = svg.querySelector('circle')!;
+    expect([circle.getAttribute('cx'), circle.getAttribute('cy'), circle.getAttribute('r')]).toEqual(['12', '12', '3']);
+    expect(Array.from(svg.querySelectorAll('path'), (p) => p.getAttribute('d'))).toEqual([
+      'M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1',
+    ]);
+    expect(svg.getAttribute('stroke-width')).toBe('2');
+    expect(svg.getAttribute('class')).toContain('size-[15px]');
+  });
+
   it('the gear opens settings in place of the view', async () => {
     setup();
     await ready();
