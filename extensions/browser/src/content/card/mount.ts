@@ -176,6 +176,7 @@ export function startCard({
         armed,
         onCapture,
         onCancel: close,
+        trusted: isTrusted,
       })),
     );
     return true;

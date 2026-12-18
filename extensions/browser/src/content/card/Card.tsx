@@ -1,9 +1,11 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react';
+import { X } from 'lucide-react';
+import { IconButton } from '../../ui/composites/IconButton';
 import { StancePicker } from '../../ui/composites/StancePicker';
 import { cn } from '../../ui/lib/cn';
 import { Alert, AlertDescription } from '../../ui/primitives/alert';
 import { Button } from '../../ui/primitives/button';
-import { Card, CardContent, CardFooter } from '../../ui/primitives/card';
+import { Card } from '../../ui/primitives/card';
 import { Textarea } from '../../ui/primitives/textarea';
 import { noteNotice } from '../../ui/note-notice';
 import { STANCE_FILL, type Stance } from '../../ui/stance';
@@ -40,13 +42,26 @@ export interface CaptureCardProps {
   /** Whether Capture may act yet (see CARD_ARM_MS); always, when absent. */
   armed?: () => boolean;
   onCancel: () => void;
+  /**
+   * Whether an event inside the card came from the user; the browser's
+   * `isTrusted` by default. Key presses (keydown), clicks and pointer
+   * presses (pointerdown) a script makes are stopped before a control sees
+   * them, so no key, click or press of a script acts in the card. Focus and
+   * text input are not filtered: a script's focus() is trusted anyway, and
+   * neither stages nor closes anything.
+   */
+  trusted?: (e: Event) => boolean;
   /** Slots for suggested chips and the related strip (later tasks); empty now. */
   chips?: ReactNode;
   related?: ReactNode;
 }
 
-/** Tab stops after the picker; the picker is one stop (roving focus, as a radiogroup). */
-const AFTER_PICKER = 'textarea:not([disabled]), button:not([disabled]):not([role="radio"])';
+/** Tab stops besides the picker, which is one stop (roving focus, as a radiogroup). */
+const STOPS = 'textarea:not([disabled]), button:not([disabled]):not([role="radio"])';
+
+/** Under the buttons: what goes with the text, or how the keys move while the keyboard is in use. */
+export const URL_LINE = 'Page URL is sent with the text';
+export const KEYS_LINE = 'Esc closes · Tab moves between controls';
 
 /** Where focus enters the picker: the picked swatch, else the first. */
 function pickerEntry(root: HTMLElement | null): HTMLElement | null {
@@ -58,11 +73,12 @@ function pickerEntry(root: HTMLElement | null): HTMLElement | null {
 }
 
 /**
- * The in-page capture card: stance (full picker), note with who can read it,
- * Capture / Cancel, drawn under the released selection and never over it,
- * with the selection previewed in the active stance colour. Enter captures
- * (Shift+Enter is a new line in the note) once the card is the user's (see
- * `requested`), Esc cancels, Tab stays inside the card.
+ * The in-page capture card: a header with Close, stance (full picker), note
+ * with who can read it, a footer line and Cancel / Capture, drawn under the
+ * released selection and never over it, with the selection previewed in the
+ * active stance colour. Enter captures (Shift+Enter is a new line in the
+ * note) once the card is the user's (see `requested`), Esc closes, Tab
+ * stays inside the card. Only the user's own events act in it (`trusted`).
  */
 export function CaptureCard({
   bounds,
@@ -75,6 +91,7 @@ export function CaptureCard({
   armed = () => true,
   onCapture,
   onCancel,
+  trusted = (e) => e.isTrusted,
   chips,
   related,
 }: CaptureCardProps) {
@@ -85,6 +102,8 @@ export function CaptureCard({
   // Enter captures only once the user is in the card: a page can open a
   // card under focus it holds, never put the user's Enter into it.
   const [reached, setReached] = useState(requested);
+  // The keyboard moves through the card (Tab): the footer says how.
+  const [moving, setMoving] = useState(false);
   const [size, setSize] = useState<{ width: number; height: number }>({ width: 0, height: 0 });
   const root = useRef<HTMLDivElement>(null);
   const stanceLabel = useId();
@@ -112,19 +131,27 @@ export function CaptureCard({
     }
   }
 
+  /** Tab from the last stop goes to the first (Close), Shift+Tab from the first to the last. */
   function trapTab(e: KeyboardEvent) {
-    const el = root.current;
-    const items = Array.from(el?.querySelectorAll<HTMLElement>(AFTER_PICKER) ?? []);
+    const items = Array.from(root.current?.querySelectorAll<HTMLElement>(STOPS) ?? []);
+    const first = items[0];
     const last = items[items.length - 1];
     const active = e.target as HTMLElement;
-    const inPicker = active.closest('[role="radiogroup"]') !== null;
-    if (e.shiftKey && inPicker && last) {
+    if (e.shiftKey && active === first && last) {
       e.preventDefault();
       last.focus();
-    } else if (!e.shiftKey && active === last) {
+    } else if (!e.shiftKey && active === last && first) {
       e.preventDefault();
-      pickerEntry(el)?.focus();
+      first.focus();
     }
+  }
+
+  /** An event a script made, not the user: stopped before any control in the card sees it. */
+  function untrusted(e: SyntheticEvent): boolean {
+    if (trusted(e.nativeEvent)) return false;
+    e.stopPropagation();
+    e.preventDefault();
+    return true;
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLDivElement>) {
@@ -132,6 +159,7 @@ export function CaptureCard({
       e.preventDefault();
       onCancel();
     } else if (e.key === 'Tab') {
+      setMoving(true);
       trapTab(e);
     } else if (capturesOnEnter(e) && (e.target as HTMLElement).tagName !== 'BUTTON') {
       // Cancel and Capture answer Enter themselves.
@@ -148,6 +176,7 @@ export function CaptureCard({
   // On a stance, Enter captures with the picked stance instead of picking
   // or clearing it: taken here, before the stance control sees the key.
   function onKeyDownCapture(e: KeyboardEvent<HTMLDivElement>) {
+    if (untrusted(e)) return;
     if (!capturesOnEnter(e) || (e.target as HTMLElement).getAttribute('role') !== 'radio') return;
     e.preventDefault();
     e.stopPropagation();
@@ -174,22 +203,34 @@ export function CaptureCard({
         aria-label="Capture selection"
         data-side={at.side}
         onKeyDown={onKeyDown}
+        // A script's keydown, click and pointerdown stop here (see `trusted`).
         onKeyDownCapture={onKeyDownCapture}
-        onPointerDown={() => setReached(true)}
+        onClickCapture={untrusted}
+        onPointerDownCapture={untrusted}
+        onPointerDown={() => {
+          setReached(true);
+          setMoving(false);
+        }}
         onFocus={() => setReached(true)}
-        className="absolute w-96 max-w-[calc(100vw-1rem)]"
+        className="absolute w-[340px] max-w-[calc(100vw-1rem)]"
         style={{ top: at.top + scroll.y, left: at.left + scroll.x }}
       >
-        <Card className="gap-3 py-3 shadow-lg">
-          <CardContent className="flex flex-col gap-3 px-3">
-            <div className="flex flex-col gap-1.5">
-              <span id={stanceLabel} className="text-sm font-medium">
-                Stance
-              </span>
+        <Card className="gap-3 rounded-[14px] bg-background p-3.5 text-foreground shadow-lg">
+          <div className="flex items-center gap-2">
+            <p className="min-w-0 flex-1 text-small font-semibold">Capture selection</p>
+            <IconButton icon={X} label="Close" className="-my-1.5 -mr-1.5" onClick={onCancel} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+              <p className="text-label">
+                <span id={stanceLabel} className="font-semibold">
+                  Stance
+                </span>{' '}
+                <span className="text-muted-foreground">· keys 1 to 5</span>
+              </p>
               <StancePicker size="full" value={stance} onChange={setStance} labelledBy={stanceLabel} />
             </div>
             <div className="flex flex-col gap-1.5">
-              <label htmlFor={noteId} className="text-sm font-medium">
+              <label htmlFor={noteId} className="text-label font-semibold">
                 Note (optional)
               </label>
               <Textarea
@@ -197,7 +238,7 @@ export function CaptureCard({
                 value={note}
                 aria-describedby={noticeId}
                 onChange={(e) => setNote(e.target.value)}
-                className="min-h-12"
+                className="min-h-11 bg-card"
               />
               <p id={noticeId} className="text-xs text-muted-foreground">
                 {noteNotice(owner)}
@@ -210,15 +251,15 @@ export function CaptureCard({
                 <AlertDescription>{error}</AlertDescription>
               </Alert>
             )}
-          </CardContent>
-          <CardFooter className="justify-end gap-2 px-3">
-            <Button variant="ghost" size="sm" onClick={onCancel}>
+          <div className="flex items-center gap-2">
+            <p className="min-w-0 flex-1 text-caption text-muted-foreground">{moving ? KEYS_LINE : URL_LINE}</p>
+            <Button variant="ghost" size="sm" className="text-small text-muted-foreground" onClick={onCancel}>
               Cancel
             </Button>
-            <Button size="sm" onClick={() => void capture()} disabled={busy}>
+            <Button size="sm" className="text-small font-semibold" onClick={() => void capture()} disabled={busy}>
               Capture
             </Button>
-          </CardFooter>
+          </div>
         </Card>
       </div>
     </>

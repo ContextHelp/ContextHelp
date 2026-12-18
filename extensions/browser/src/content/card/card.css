@@ -31,6 +31,7 @@
 @source '../../ui/portal.tsx';
 @source '../../ui/lib/cn.ts';
 @source '../../ui/note-notice.ts';
+@source '../../ui/composites/IconButton.tsx';
 @source '../../ui/composites/StanceBadge.tsx';
 @source '../../ui/composites/StancePicker.tsx';
 @source '../../ui/primitives/badge.tsx';
@@ -40,3 +41,4 @@
 @source '../../ui/primitives/separator.tsx';
 @source '../../ui/primitives/textarea.tsx';
 @source '../../ui/primitives/toggle.tsx';
+@source '../../ui/primitives/tooltip.tsx';

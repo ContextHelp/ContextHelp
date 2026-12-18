@@ -236,7 +236,7 @@ describe('opening', () => {
     select();
     await release();
     const ground = dialog(w.root()).querySelector('[data-slot="card"]')!;
-    expect(classesIn(ground.parentElement!)).toEqual(expect.arrayContaining(['bg-card', 'text-card-foreground']));
+    expect(classesIn(ground.parentElement!)).toEqual(expect.arrayContaining(['bg-background', 'text-foreground']));
   });
 
   it('puts neither stance nor note where the page can read them', async () => {
@@ -664,6 +664,33 @@ describe('capture', () => {
 });
 
 describe('cancel', () => {
+  it('the header × (named Close) removes the card and the preview, nothing staged', async () => {
+    w = world();
+    select();
+    await release();
+    const host = w.host()!;
+    fireEvent.click(within(w.root()).getByRole('button', { name: 'Close' }));
+    expect(host.isConnected).toBe(false);
+    expect(previews(w.root())).toEqual([]);
+    expect(w.staged).toEqual([]);
+  });
+
+  it('Esc closes from any control: the stance, Close, Capture', async () => {
+    for (const target of ['radio', 'Close', 'Capture'] as const) {
+      w = world('neutral');
+      select();
+      await release();
+      const host = w.host()!;
+      const el =
+        target === 'radio' ? radio(w.root(), 'Neutral') : within(w.root()).getByRole('button', { name: target });
+      fireEvent.keyDown(el, { key: 'Escape' });
+      expect(host.isConnected).toBe(false);
+      expect(w.staged).toEqual([]);
+      w.card.stop();
+      w.spy.mockRestore();
+    }
+  });
+
   it('Esc removes the card and the preview', async () => {
     w = world();
     select();
@@ -686,30 +713,40 @@ describe('cancel', () => {
 });
 
 describe('focus and the page', () => {
-  it('Tab and Shift+Tab stay inside the card: the picker is the first stop, Capture the last', async () => {
+  it('Tab and Shift+Tab stay inside the card: Close is the first stop, Capture the last', async () => {
     w = world('neutral');
     select();
     await release();
     const active = () => (w.root().getRootNode() as unknown as ShadowRoot).activeElement;
     const capture = within(w.root()).getByRole('button', { name: 'Capture' });
+    const closer = within(w.root()).getByRole('button', { name: 'Close' });
     capture.focus();
     fireEvent.keyDown(capture, { key: 'Tab' });
-    expect(active()).toBe(radio(w.root(), 'Neutral'));
-    fireEvent.keyDown(radio(w.root(), 'Neutral'), { key: 'Tab', shiftKey: true });
+    expect(active()).toBe(closer);
+    fireEvent.keyDown(closer, { key: 'Tab', shiftKey: true });
     expect(active()).toBe(capture);
-    // Inside the card the browser moves focus as usual.
+    // Inside the card the browser moves focus as usual: Close to the picker, the picker to the note.
+    expect(fireEvent.keyDown(closer, { key: 'Tab' })).toBe(true);
+    expect(fireEvent.keyDown(radio(w.root(), 'Neutral'), { key: 'Tab', shiftKey: true })).toBe(true);
     const note = within(w.root()).getByLabelText('Note (optional)');
     expect(fireEvent.keyDown(note, { key: 'Tab' })).toBe(true);
   });
 
-  it('with no stance picked, Tab from Capture enters the picker at its first swatch', async () => {
-    w = world(null);
+  it('the picker is one stop between Close and the note, entered at the picked stance', async () => {
+    w = world('lean-agree');
     select();
     await release();
-    const capture = within(w.root()).getByRole('button', { name: 'Capture' });
-    capture.focus();
-    fireEvent.keyDown(capture, { key: 'Tab' });
-    expect((w.root().getRootNode() as unknown as ShadowRoot).activeElement).toBe(radio(w.root(), 'Agree'));
+    const stops = Array.from(dialog(w.root()).querySelectorAll<HTMLElement>('button, textarea, [role="radio"]')).filter(
+      (el) => el.tabIndex >= 0,
+    );
+    expect(stops.map((el) => el.getAttribute('aria-label') ?? el.textContent?.trim() ?? el.tagName)).toEqual([
+      'Close',
+      expect.stringMatching(/Lean agree/),
+      expect.anything(),
+      'Cancel',
+      'Capture',
+    ]);
+    expect(stops[2].tagName).toBe('TEXTAREA');
   });
 
   it('Enter on the picked swatch captures and keeps the stance', async () => {
@@ -759,6 +796,112 @@ describe('focus and the page', () => {
     select();
     await release();
     expect(w.host()).toBe(host);
+  });
+});
+
+describe('the footer line', () => {
+  const URL_LINE = 'Page URL is sent with the text';
+  const KEYS_LINE = 'Esc closes · Tab moves between controls';
+
+  it('says the page URL goes with the text', async () => {
+    w = world();
+    select();
+    await release();
+    expect(dialog(w.root()).textContent).toContain(URL_LINE);
+    expect(dialog(w.root()).textContent).not.toContain(KEYS_LINE);
+  });
+
+  it('while the keyboard moves through the card, it says how to close and move; a press brings the URL line back', async () => {
+    w = world();
+    select();
+    await release();
+    const capture = within(w.root()).getByRole('button', { name: 'Capture' });
+    await act(async () => {
+      fireEvent.keyDown(capture, { key: 'Tab', shiftKey: true });
+    });
+    expect(dialog(w.root()).textContent).toContain(KEYS_LINE);
+    expect(dialog(w.root()).textContent).not.toContain(URL_LINE);
+    await touch(w.root());
+    expect(dialog(w.root()).textContent).toContain(URL_LINE);
+  });
+
+  it('typing in the note is not moving: the URL line stays', async () => {
+    w = world();
+    select();
+    await release();
+    const note = within(w.root()).getByLabelText('Note (optional)');
+    await act(async () => {
+      fireEvent.keyDown(note, { key: 'a' });
+    });
+    expect(dialog(w.root()).textContent).toContain(URL_LINE);
+  });
+});
+
+describe('the card acts only on the user: untrusted events inside it do nothing', () => {
+  // A gesture card: opened by the worker, so no page event is needed to open it.
+  async function gestureCard() {
+    w = world('neutral', { trust: 'browser' });
+    select();
+    await act(async () => {
+      await w.card.open({ gesture: 'g-1' });
+    });
+    return w.host()!;
+  }
+
+  it('a synthetic click on Capture stages nothing', async () => {
+    await gestureCard();
+    await act(async () => {
+      fireEvent.click(within(w.root()).getByRole('button', { name: 'Capture' }));
+    });
+    expect(w.staged).toEqual([]);
+  });
+
+  it('a synthetic Enter stages nothing', async () => {
+    await gestureCard();
+    await act(async () => {
+      fireEvent.keyDown(dialog(w.root()), { key: 'Enter' });
+    });
+    expect(w.staged).toEqual([]);
+  });
+
+  it('a synthetic Esc, Close or Cancel leaves the card open', async () => {
+    const host = await gestureCard();
+    fireEvent.keyDown(dialog(w.root()), { key: 'Escape' });
+    fireEvent.click(within(w.root()).getByRole('button', { name: 'Close' }));
+    fireEvent.click(within(w.root()).getByRole('button', { name: 'Cancel' }));
+    expect(host.isConnected).toBe(true);
+  });
+
+  it('a synthetic key on the picker picks no stance', async () => {
+    await gestureCard();
+    fireEvent.keyDown(radio(w.root(), 'Neutral'), { key: '1' });
+    expect(radio(w.root(), 'Agree').getAttribute('aria-checked')).toBe('false');
+    expect(radio(w.root(), 'Neutral').getAttribute('aria-checked')).toBe('true');
+  });
+});
+
+describe('stance', () => {
+  it('named Stance with its keys beside it, drawn in faces by default', async () => {
+    w = world('neutral');
+    select();
+    await release();
+    // Named "Stance" as everywhere; the keys are said beside the name.
+    const group = within(w.root()).getByRole('radiogroup', { name: 'Stance' });
+    const label = w.root().querySelector(`[id="${group.getAttribute('aria-labelledby')}"]`)!;
+    expect(label.parentElement?.textContent).toBe('Stance · keys 1 to 5');
+    expect(group.getAttribute('data-appearance')).toBe('face');
+  });
+
+  it('the picked face carries a ring in its own colour; no face fades', async () => {
+    w = world('neutral');
+    select();
+    await release();
+    const group = within(w.root()).getByRole('radiogroup', { name: 'Stance' });
+    // Ringed on the face's own edge, in its stance colour: border and a 1px inset shadow.
+    expect(classesIn(group.parentElement!)).toEqual(
+      expect.arrayContaining(['data-[state=on]:border-[var(--exo-rating-stroke)]', 'data-[state=on]:shadow-[inset_0_0_0_1px_var(--exo-rating-stroke)]']),
+    );
+    expect(classesIn(dialog(w.root())).filter((c) => /opacity/.test(c) && !c.startsWith('data-preview'))).toEqual([]);
   });
 });
 
