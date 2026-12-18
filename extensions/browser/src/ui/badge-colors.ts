@@ -19,4 +19,4 @@ export const BADGE_QUEUED: BadgeColors = { background: '#9a5b00', color: ON_DARK
 /** Captured before, green count: --success. */
 export const BADGE_COUNT: BadgeColors = { background: '#1b7c4a', color: ON_DARK_FILL };
 /** Lookups off, grey dash: --muted-foreground. */
-export const BADGE_OFF: BadgeColors = { background: '#5b6470', color: ON_DARK_FILL };
+export const BADGE_OFF: BadgeColors = { background: '#566070', color: ON_DARK_FILL };

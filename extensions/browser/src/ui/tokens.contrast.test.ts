@@ -31,6 +31,8 @@ const TEXT = 4.5;
 const MARK = 3;
 /** Disabled label on its fill: told apart, not held to a floor. */
 const INACTIVE = 2;
+/** A fill and the next state's fill (hover to pressed): visibly a change. */
+const STATE_STEP = 1.1;
 
 const STANCE_TOKENS = [
   '--stance-agree',
@@ -70,6 +72,7 @@ const PAIRS: Pair[] = [
   { what: 'text on a hovered row', fg: '--accent-foreground', bg: '--accent', min: TEXT },
   { what: 'secondary text on a hovered row', fg: '--muted-foreground', bg: '--accent', min: TEXT },
   { what: 'text on a pressed row', fg: '--accent-foreground', bg: '--accent-pressed', min: TEXT },
+  { what: 'secondary text on a pressed row', fg: '--muted-foreground', bg: '--accent-pressed', min: TEXT },
   { what: 'selected segment', fg: '--foreground', bg: '--raised', min: TEXT },
   // The selected kind tab's underline, on its raised fill and on the list beside it.
   { what: 'selected segment underline', fg: '--primary-strong', bg: '--raised', min: MARK },
@@ -138,5 +141,22 @@ describe.each(SCHEMES)('token pairs, %s theme', (scheme: Scheme) => {
 
   it.each(cases)('%s', (_title, r, min) => {
     expect(r).toBeGreaterThanOrEqual(min);
+  });
+});
+
+// The surface state fills are four different colours in each theme, and
+// pressing a hovered control visibly changes its fill.
+describe.each(SCHEMES)('state fills, %s theme', (scheme: Scheme) => {
+  const vars = schemeVars(TOKENS, scheme);
+  const FILLS = ['--accent', '--accent-pressed', '--raised', '--disabled'];
+
+  it('hover, pressed, raised and disabled are four different values', () => {
+    const values = FILLS.map((t) => hex(vars, t).toLowerCase());
+    expect(new Set(values).size).toBe(FILLS.length);
+  });
+
+  const step = contrast(rgb(hex(vars, '--accent')), rgb(hex(vars, '--accent-pressed')));
+  it(`pressed apart from hover: --accent-pressed on --accent ${ratio(step)} (>= ${STATE_STEP})`, () => {
+    expect(step).toBeGreaterThanOrEqual(STATE_STEP);
   });
 });

@@ -23,11 +23,12 @@
   --secondary: #ffffff;
   --secondary-foreground: #1b2430;
   --muted: #f2f1ec;
-  --muted-foreground: #5b6470;
-  /* Surface hover and pressed (secondary and ghost buttons, rows, tabs). */
+  --muted-foreground: #566070;
+  /* Surface hover and pressed (secondary and ghost buttons, rows, tabs):
+     pressed a visible step (1.1:1) past hover. */
   --accent: #e9e7df;
   --accent-foreground: #1b2430;
-  --accent-pressed: #e6e4db;
+  --accent-pressed: #dedbd2;
 
   /* The action colour and its states. --primary-strong is the link
      colour: dark enough to read at 4.5:1 on every fill a link can sit on
@@ -36,7 +37,7 @@
   --primary-foreground: #00323b;
   --primary-hover: #00b8d6;
   --primary-pressed: #00a3be;
-  --primary-strong: #006f83;
+  --primary-strong: #00657a;
   /* Keyboard focus: a solid 2px ring with a gap (the focus-ring utility). */
   --ring: #00839a;
 
@@ -62,7 +63,8 @@
   --border-strong: #c9c6b9;
   /* The suggested chip's dashed edge. */
   --border-stronger: #a8a69b;
-  /* Disabled controls: their own pair, never an opacity. */
+  /* Disabled controls: their own pair, never an opacity; the fill is apart
+     from hover, pressed and raised. */
   --disabled: #e6e4db;
   --disabled-foreground: #8a8779;
 
@@ -116,14 +118,14 @@
     --card-foreground: #e8ecf1;
     --popover: #1e242d;
     --popover-foreground: #e8ecf1;
-    --raised: #2a323e;
+    --raised: #333c49;
     --secondary: #1e242d;
     --secondary-foreground: #e8ecf1;
     --muted: #1e242d;
-    --muted-foreground: #9aa4b1;
+    --muted-foreground: #a4aebb;
     --accent: #2a323e;
     --accent-foreground: #e8ecf1;
-    --accent-pressed: #3b4552;
+    --accent-pressed: #373f4c;
     --primary-strong: #00c8e8;
     --ring: #00c8e8;
     --destructive: #f0786b;
@@ -139,7 +141,7 @@
     --input: #6b7684;
     --border-strong: #3b4552;
     --border-stronger: #5a6574;
-    --disabled: #2a323e;
+    --disabled: #232932;
     --disabled-foreground: #6b7684;
     --stance-agree: #5bd38a;
     --stance-lean-agree: #4fd1d6;
