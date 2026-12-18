@@ -162,7 +162,7 @@ describe('StancePicker', () => {
     expect(screen.queryByText('optional · none set')).toBeNull();
   });
 
-  it('faces: the picked one alone is ringed in its stance colour, 2px clear of it; none fades', async () => {
+  it('faces: the picked one alone is ringed in its stance colour on its own edge; none fades', async () => {
     const { container } = render(<StancePicker value="disagree" onChange={() => {}} />);
     const css = rules(await buildCss(classesIn(container)));
     // Rules for the shadow host or pseudo-elements (:host, ::backdrop) are
@@ -174,20 +174,41 @@ describe('StancePicker', () => {
         return false;
       }
     };
+    // A 2px ring inside the tile's edge: the 1px border and a 1px inset
+    // shadow, both in the stance colour. Nothing is drawn outside the
+    // tile, where the keyboard focus ring goes.
+    const has = (r: Element, prop: string, value: RegExp) =>
+      css.some((rule) => matches(r, rule.selector) && rule.decls.some(([k, v]) => k === prop && value.test(v)));
     const ringed = (r: Element) =>
-      css.some(
-        (rule) =>
-          matches(r, rule.selector) &&
-          rule.decls.some(
-            ([k, v]) => k === '--tw-shadow' && /^0 0 0 2px var\(.*--background\b.*, 0 0 0 4px var\(.*--exo-rating-stroke\b/.test(v),
-          ),
-      );
+      has(r, 'border-color', /^var\(--exo-rating-stroke\)$/) && has(r, '--tw-shadow', /^inset 0 0 0 1px var\(.*--exo-rating-stroke\b/);
     const radios = within(screen.getByRole('radiogroup', { name: 'Stance' })).getAllByRole('radio');
     expect(radios.filter(ringed).map((r) => r.getAttribute('aria-label'))).toEqual(['5 of 5, Disagree']);
     const faded = radios.filter((r) =>
       css.some((rule) => matches(r, rule.selector) && rule.decls.some(([k, v]) => k === 'opacity' && parseFloat(v) / (v.endsWith('%') ? 100 : 1) < 1)),
     );
     expect(faded).toEqual([]);
+  });
+
+  it('faces: keyboard focus is the shared focus ring, clear of the picked ring', async () => {
+    const { container } = render(<StancePicker value="disagree" onChange={() => {}} />);
+    const radios = within(screen.getByRole('radiogroup', { name: 'Stance' })).getAllByRole('radio');
+    for (const r of radios) expect((r.getAttribute('class') ?? '').split(/\s+/)).toContain('focus-visible:focus-ring');
+    // The ring's 2px gap is an outline offset: transparent, so it shows
+    // whatever surface the picker sits on.
+    const css = rules(await buildCss(classesIn(container)));
+    const outside = css.filter((rule) => rule.decls.some(([k, v]) => k === '--tw-shadow' && /exo-rating-stroke/.test(v) && !/^inset/.test(v)));
+    expect(outside).toEqual([]);
+  });
+
+  // The ring reaches 4px past the tile (2px gap, 2px ring): at every size
+  // the faces sit at least 6px apart, so it stays 2px clear of the next
+  // face, and the focused face paints above its neighbours.
+  it.each(['full', 'compact', 'toolbar'] as const)('faces, %s: room for the focus ring between faces', (size) => {
+    render(<StancePicker value="agree" onChange={() => {}} size={size} />);
+    const group = screen.getByRole('radiogroup', { name: 'Stance' });
+    const gap = parseFloat(group.style.getPropertyValue('--exo-rating-gap')) * 16;
+    expect(gap).toBeGreaterThanOrEqual(6);
+    for (const r of within(group).getAllByRole('radio')) expect((r.getAttribute('class') ?? '').split(/\s+/)).toContain('focus-visible:z-10');
   });
 
   it('full: no optional hint even while unset', () => {

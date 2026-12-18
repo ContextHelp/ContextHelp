@@ -21,11 +21,15 @@ export function StanceStyleProvider({ value, children }: { value: StanceStyle; c
   return <StanceStyleContext.Provider value={isStanceStyle(value) ? value : STANCE_STYLE_DEFAULT}>{children}</StanceStyleContext.Provider>;
 }
 
-/** Control options per size: the scale only (the style draws the stances). */
+/**
+ * Control options per size: the scale only (the style draws the stances).
+ * Items 6px apart at every size: the focus ring reaches 4px past an item
+ * and stays clear of the next one.
+ */
 const SIZE_OPTIONS: Record<StancePickerSize, Pick<RatingOptions, 'variant' | 'size' | 'spacing'>> = {
-  full: { variant: 'outline', size: 'default', spacing: 1 },
-  compact: { variant: 'outline', size: 'default', spacing: 1 },
-  toolbar: { variant: 'default', size: 'lg', spacing: 0.5 },
+  full: { variant: 'outline', size: 'default', spacing: 1.5 },
+  compact: { variant: 'outline', size: 'default', spacing: 1.5 },
+  toolbar: { variant: 'default', size: 'lg', spacing: 1.5 },
 };
 
 /** Utilities on the control's root per size (they win over the control's own layer). */
@@ -34,15 +38,22 @@ const ROOT_CLASS: Record<StancePickerSize, string> = { full: 'flex-wrap', compac
 /**
  * Utilities on the control's items per style. Icon and label: no tint
  * behind the icon, so each stance's icon keeps >= 3:1 against the surface
- * as a swatch does; the outline stays. Face: the
- * picked face's ring and bar are drawn in its own stance colour over a
- * tint of it (--stance-tint), the others keep full contrast (no fade).
+ * as a swatch does; the outline stays. Face: the picked face is ringed on
+ * its own edge (border and a 1px inset shadow, 2px in all) and barred in
+ * its stance colour over a tint of it (--stance-tint); the others keep
+ * full contrast (no fade). Keyboard focus is the shared focus ring, 2px
+ * clear of the tile: outside the picked ring, in --ring, its gap
+ * transparent over whatever surface the picker sits on; the focused face
+ * paints above its neighbours. The two rings differ in place, not hue: the
+ * ring's teal is close to the green, teal and blue stances.
  */
 const ITEM_CLASS: Partial<Record<StanceStyle, string>> = {
   'icon-label': 'bg-transparent',
   face: cn(
+    'focus-visible:focus-ring focus-visible:z-10',
     'data-[state=on]:bg-[color-mix(in_oklch,var(--exo-rating-stroke)_var(--stance-tint),var(--background))]',
-    'data-[state=on]:shadow-[0_0_0_2px_var(--background),0_0_0_4px_var(--exo-rating-stroke)]',
+    'data-[state=on]:border-[var(--exo-rating-stroke)]',
+    'data-[state=on]:shadow-[inset_0_0_0_1px_var(--exo-rating-stroke)]',
     'data-[state=on]:after:bg-[var(--exo-rating-stroke)]',
   ),
 };
@@ -82,8 +93,7 @@ export interface StancePickerProps {
    * The scale; what each stance draws is the stance style's. `full`
    * (in-page card, options) and `compact` (side panel) at the control's
    * default size, `compact` with dashed outlines and an "optional" hint
-   * until a stance is picked; `toolbar` (capture-mode toolbar): large,
-   * tight. Every size names each stance for assistive tech.
+   * until a stance is picked; `toolbar` (capture-mode toolbar): large. Every size names each stance for assistive tech.
    */
   size?: StancePickerSize;
   /** Accessible name, when no visible label names the picker. */

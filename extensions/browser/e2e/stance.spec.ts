@@ -68,6 +68,55 @@ test('options: two stance pickers, one copy of the control stylesheet', async ({
   await expect.poll(() => agree.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(43, 150, 86)');
 });
 
+// Keyboard focus on the picked face: the shared focus ring (2px, 2px
+// clear, in --ring) outside the tile, apart from the picked ring, which
+// stays on the tile's own edge in the stance colour. Both show at once.
+test('options: keyboard focus on the picked face is the focus ring, apart from the picked ring', async ({ extension }) => {
+  const options = await extension.context.newPage();
+  await options.emulateMedia({ reducedMotion: 'reduce' });
+  await options.goto(extension.getURL('options.html'));
+  const picker = options.getByRole('radiogroup', { name: /^Default stance for / }).first();
+  const disagree = picker.getByRole('radio', { name: '5 of 5, Disagree' });
+  await disagree.click();
+  await expect(disagree).toBeChecked();
+  const ring = await options.evaluate(() => {
+    const probe = document.createElement('div');
+    probe.style.color = 'var(--ring)';
+    document.body.append(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  });
+  const drawn = () =>
+    disagree.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { outline: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset, color: cs.outlineColor, edge: cs.borderTopColor, shadow: cs.boxShadow };
+    });
+
+  // Picked, focus elsewhere: the picked ring alone.
+  await options.mouse.move(0, 0);
+  await disagree.evaluate((el) => (el as HTMLElement).blur());
+  const picked = await drawn();
+  expect(picked.outline).toBe('none');
+  expect(picked.edge).toBe(DISAGREE);
+  expect(picked.shadow).toContain(DISAGREE);
+  expect(picked.shadow).toContain('inset');
+
+  // Tab into the picker from the control before it: focus lands on the picked face.
+  await disagree.focus();
+  await options.keyboard.press('Shift+Tab');
+  await expect(disagree).not.toBeFocused();
+  await options.keyboard.press('Tab');
+  await expect(disagree).toBeFocused();
+  const focused = await drawn();
+  expect(focused).toMatchObject({ outline: 'solid', width: '2px', offset: '2px', color: ring });
+  // The picked ring is still there, on the tile's edge, in another colour.
+  expect(focused.edge).toBe(DISAGREE);
+  expect(focused.shadow).toContain(DISAGREE);
+  expect(focused.shadow).toContain('inset');
+  expect(focused.color).not.toBe(focused.edge);
+});
+
 interface AxNode {
   ignored?: boolean;
   role?: { value: string };
