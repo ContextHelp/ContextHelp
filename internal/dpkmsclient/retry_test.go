@@ -119,3 +119,20 @@ func TestNoResendWhenNoServerAnswered(t *testing.T) {
 		t.Fatalf("%d resend waits, want none", sleeps)
 	}
 }
+
+// A resend after a failure waits a jittered delay up to 1 s, then up to
+// 2 s: the draw pinned to the top of its range shows the caps.
+func TestResendBackoffStartsAtOneSecond(t *testing.T) {
+	srv, n := statusServer(t, 502, 502, 202)
+	var waits []time.Duration
+	p := DefaultRetryPolicy(2)
+	p.Backoff.Int63n = func(n int64) int64 { return n - 1 }
+	p.Sleep = func(_ context.Context, d time.Duration) error { waits = append(waits, d); return nil }
+	c, _ := New(Endpoint{URL: srv.URL}, WithRetry(p))
+	if err := c.Do(context.Background(), Request{Method: http.MethodPost, Path: "/x", Body: 1, Resend: 2}, nil); err != nil || n.Load() != 3 {
+		t.Fatalf("resends: %v, %d requests", err, n.Load())
+	}
+	if len(waits) != 2 || waits[0] != time.Second || waits[1] != 2*time.Second {
+		t.Fatalf("waits = %v, want [1s 2s]", waits)
+	}
+}

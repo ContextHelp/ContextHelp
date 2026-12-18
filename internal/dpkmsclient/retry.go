@@ -139,7 +139,7 @@ func (c *Client) resendAfter(ctx context.Context, r Request, err error, attempt 
 	if r.ResendOnlyWhenAsked || !serverFailed(ctx, err) || neverConnected(err) {
 		return 0, false
 	}
-	return p.Backoff.Delay(attempt + 1), true
+	return p.Backoff.Delay(attempt), true
 }
 
 // neverConnected reports a request that reached no server (refused,
