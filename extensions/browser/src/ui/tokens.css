@@ -83,8 +83,9 @@
 
   /* Stance: presentation only, never stored. Every use pairs the colour
      with a label or icon. Agree and lean agree are dark enough that their
-     faces keep 3:1 on the surface and on a picked tile's tint. `none` is an unset stance. --stance-tint is how much of
-     its colour a picked face tile takes. */
+     faces keep 3:1 on the surface and on a picked tile's tint. `none` is
+     an unset stance. --stance-tint is how much of its colour a picked
+     face tile takes. */
   --stance-agree: #2b9656;
   --stance-lean-agree: #1d9298;
   --stance-neutral: #3c6fd8;
