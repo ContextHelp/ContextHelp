@@ -340,6 +340,7 @@ type mockBatchStore struct{}
 func (m *mockBatchStore) Create(ctx context.Context, batch *Batch) error     { return nil }
 func (m *mockBatchStore) Get(ctx context.Context, id string) (*Batch, error) { return nil, nil }
 func (m *mockBatchStore) Update(ctx context.Context, batch *Batch) error     { return nil }
+func (m *mockBatchStore) Delete(ctx context.Context, id string) error        { return nil }
 
 type mockDetectorStore struct{}
 

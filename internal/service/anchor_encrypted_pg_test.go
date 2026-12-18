@@ -90,3 +90,7 @@ func TestDedupKeyStoredAsHMAC_Postgres(t *testing.T) {
 func TestBatchRefusedAtFirstRecord_Postgres(t *testing.T) {
 	RunBatchRefusedAtFirstRecord(t, freshPostgres)
 }
+
+func TestBatchRowStoreFailure_Postgres(t *testing.T) {
+	RunBatchRowStoreFailure(t, freshPostgres)
+}

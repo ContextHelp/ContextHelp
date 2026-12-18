@@ -2365,12 +2365,19 @@ func (s *Service) CreateBatch(ctx context.Context, content, format string) (*Bat
 		TotalRecords: len(records) + len(parseErrors),
 		Failed:       len(parseErrors),
 		Errors:       parseErrors,
+		Status:       "processing",
 		CreatedAt:    time.Now(),
 	}
+	// The row is stored before any record is enqueued, so no job runs
+	// outside a batch the caller can look up; its counts are written once
+	// the records are settled. A batch refused at its first record is
+	// answered with the refusal and its row removed.
+	store := s.Store(ctx).Batches()
+	if err := store.Create(ctx, batch); err != nil {
+		return nil, fmt.Errorf("create batch: %w", err)
+	}
 
-	// Enqueue a job for each valid record. The batch row is stored once
-	// the records are settled: a batch refused at its first record is
-	// answered with the refusal and leaves no row behind.
+	// Enqueue a job for each valid record.
 	res := &BatchResult{Batch: batch}
 	notAdmitted := 0
 	var jobIDs []string
@@ -2399,7 +2406,11 @@ func (s *Service) CreateBatch(ctx context.Context, content, format string) (*Bat
 		jobIDs = append(jobIDs, ar.ID())
 	}
 	if res.Refusal != nil && notAdmitted == len(records) {
-		return nil, fmt.Errorf("import: %w", res.Refusal)
+		refused := fmt.Errorf("import: %w", res.Refusal)
+		if err := store.Delete(ctx, batch.ID); err != nil {
+			return nil, errors.Join(refused, fmt.Errorf("remove batch %s: %w", batch.ID, err))
+		}
+		return nil, refused
 	}
 
 	switch {
@@ -2414,8 +2425,8 @@ func (s *Service) CreateBatch(ctx context.Context, content, format string) (*Bat
 	}
 	batch.Completed = batch.TotalRecords - batch.Failed - notAdmitted
 	batch.UpdatedAt = time.Now()
-	if err := s.Store(ctx).Batches().Create(ctx, batch); err != nil {
-		return nil, fmt.Errorf("create batch: %w", err)
+	if err := store.Update(ctx, batch); err != nil {
+		return nil, fmt.Errorf("batch %s: %d records enqueued; save its counts: %w", batch.ID, len(jobIDs), err)
 	}
 	for _, jobID := range jobIDs {
 		_ = s.Store(ctx).Edges().Create(ctx, &storage.Edge{

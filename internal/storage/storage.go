@@ -597,6 +597,8 @@ type BatchStore interface {
 	Create(ctx context.Context, batch *Batch) error
 	Get(ctx context.Context, id string) (*Batch, error)
 	Update(ctx context.Context, batch *Batch) error
+	// Delete removes a batch row; one already gone is not an error.
+	Delete(ctx context.Context, id string) error
 }
 
 // DetectorStore persists and retrieves detector configurations.

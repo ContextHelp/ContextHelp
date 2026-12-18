@@ -331,6 +331,10 @@ func (v restrictedBatches) Update(_ context.Context, _ *Batch) error {
 	return restrictedWrite("Batches", "Update")
 }
 
+func (v restrictedBatches) Delete(_ context.Context, _ string) error {
+	return restrictedWrite("Batches", "Delete")
+}
+
 // restrictedDetectors is the DetectorStore of a restricted viewer: every read and every write
 // fails closed with ErrRestrictedViewer without reaching the driver.
 type restrictedDetectors struct{ inner DetectorStore }

@@ -43,3 +43,22 @@ func RunBatchRefusedAtFirstRecord(t *testing.T, newDriver func(*testing.T) stora
 }
 
 func TestBatchRefusedAtFirstRecord(t *testing.T) { RunBatchRefusedAtFirstRecord(t, sqliteDriver) }
+
+// RunBatchRowStoreFailure: when the batch row cannot be stored, the
+// import fails before any record is enqueued: no job runs outside a
+// batch the caller can look up.
+func RunBatchRowStoreFailure(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	driver := newDriver(t)
+	svc := serviceOn(t, driver)
+	svc.Pipes.Upsert("batch.import", &pipeline.Pipeline{PipelineName: "batch.import"})
+	db, ok := driver.(interface{ DB() *sql.DB })
+	require.True(t, ok, "driver exposes no database handle")
+	_, err := db.DB().Exec(`DROP TABLE batches`)
+	require.NoError(t, err)
+
+	_, err = svc.CreateBatch(ownerCtx(), jsonlRecords(0, 3), ImportFormatJSONL)
+	require.ErrorContains(t, err, "create batch")
+	assert.Equal(t, 0, jobTotal(t, svc), "no record is enqueued without its batch row")
+}
+
+func TestBatchRowStoreFailure(t *testing.T) { RunBatchRowStoreFailure(t, sqliteDriver) }

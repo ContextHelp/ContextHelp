@@ -388,7 +388,7 @@ var restrictedReads = map[string][]string{
 // and the scoped reads decide what the viewer sees of them, except the
 // owner-private ones (ownerPrivateWrites).
 var restrictedWrites = map[string][]string{
-	"Batches":      {"Create", "Update"},
+	"Batches":      {"Create", "Update", "Delete"},
 	"Detectors":    {"Create", "Update", "Delete", "Enable", "Disable"},
 	"Entitlements": {"Upsert", "Delete"},
 	"FeedItems":    {"Create"},
