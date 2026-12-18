@@ -34,10 +34,10 @@ func newSubscriberRig(t *testing.T, profiles string) *subscriberRig {
 	t.Helper()
 	rig := &subscriberRig{reloadRig: newReloadRig(t, profiles)}
 	log := slog.New(slog.NewTextHandler(rig.logs, &slog.HandlerOptions{Level: slog.LevelInfo}))
-	rig.sub = NewSubscriber(rig.path, func() error {
+	rig.sub = NewSubscriber(config.NewProfileWriter(rig.path, nil, func() error {
 		rig.reloads.Add(1)
 		return rig.reload()
-	}, log)
+	}), log)
 	rig.watch()
 	return rig
 }
@@ -214,15 +214,19 @@ func TestBusIntegration(t *testing.T) {
 }
 
 // A write whose reload is refused (another edit broke the file) is
-// logged without values; the running config is kept.
+// logged without values; the running config is kept and the file is
+// put back byte for byte, without the event's profile.
 func TestOnProfileCreated_ReloadRefused(t *testing.T) {
 	rig := newSubscriberRig(t, opsProfile)
 	snap := rig.r.Snapshot()
 	require.NoError(t, os.WriteFile(rig.path, []byte(strings.Replace(rig.file(t), "workers: 2", "workers: 7", 1)), 0o600))
+	before := rig.file(t)
 
 	rig.handle(t, "aps.profile.created", ProfilePayload{ID: "ada", Name: "Ada", Department: "eng"})
 	assert.Equal(t, int32(1), rig.reloads.Load())
 	assert.Same(t, snap, rig.r.Snapshot())
+	assert.Equal(t, before, rig.file(t), "file restored")
+	assert.Contains(t, rig.logs.String(), "file restored")
 	assert.Contains(t, rig.logs.String(), "level=WARN")
 	assertNoSecrets(t, rig.logs.String())
 }
@@ -234,10 +238,10 @@ func TestOnProfileCreated_ReloadRefusalDetailHasNoValues(t *testing.T) {
 	rig := newReloadRig(t, opsProfile)
 	var logs syncBuffer
 	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	sub := NewSubscriber(rig.path, func() error {
+	sub := NewSubscriber(config.NewProfileWriter(rig.path, nil, func() error {
 		return fmt.Errorf("config reload: validate: %w", &config.ProfileRuleError{
 			Rule: config.ProfileRuleDefaultConflict, Detail: `profile.default "orphan" conflicts with profile "ada" default:true`})
-	}, log)
+	}), log)
 
 	sub.onProfileCreated(context.Background(), newTestEvent("aps.profile.created", ProfilePayload{ID: "zed", Name: "Zed", Department: "eng"}))
 	got := logs.String()
@@ -252,7 +256,7 @@ func TestOnProfileCreated_FixedConfigSaysSo(t *testing.T) {
 	rig := newReloadRig(t, opsProfile)
 	var logs syncBuffer
 	log := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	sub := NewSubscriber(rig.path, func() error { return config.ErrConfigFixed }, log)
+	sub := NewSubscriber(config.NewProfileWriter(rig.path, nil, func() error { return config.ErrConfigFixed }), log)
 
 	sub.onProfileCreated(context.Background(), newTestEvent("aps.profile.created", ProfilePayload{ID: "zed", Name: "Zed", Department: "eng"}))
 	assert.Contains(t, logs.String(), "holds its config fixed")

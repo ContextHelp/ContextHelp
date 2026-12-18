@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
 
 	"hop.top/kit/go/runtime/bus"
 
@@ -42,28 +41,27 @@ type ProfilePayload struct {
 // Subscriber provisions profile definitions from aps.profile.* events.
 // It edits the profile entries of the instance config file through the
 // config functions (created: CreateProfile, updated: ReplaceProfile,
-// deleted: RemoveProfile), then reloads the running config, so the
-// change reaches every reader through the same snapshot as a SIGHUP
-// reload. It never holds or mutates a loaded config.
+// deleted: RemoveProfile) and the instance's profile writer, which
+// reloads the running config, so the change reaches every reader
+// through the same snapshot as a SIGHUP reload, and puts the file back
+// when the reload is refused. The writer's lock serializes the events
+// with the served profile writes. It never holds or mutates a loaded
+// config.
 //
 // Logging: info and warn lines carry the topic and the outcome only;
 // the profile slug and any error text go to debug.
 type Subscriber struct {
-	cfgPath string
-	reload  func() error
-	log     *slog.Logger
-	// mu serializes one event's edit and reload against the next.
-	mu sync.Mutex
+	w   *config.ProfileWriter
+	log *slog.Logger
 }
 
-// NewSubscriber returns a subscriber that edits the config file at
-// cfgPath and then calls reload (the running instance's
-// Reloadable.Reload). A nil log logs to slog's default.
-func NewSubscriber(cfgPath string, reload func() error, log *slog.Logger) *Subscriber {
+// NewSubscriber returns a subscriber that writes through w, the running
+// instance's profile writer. A nil log logs to slog's default.
+func NewSubscriber(w *config.ProfileWriter, log *slog.Logger) *Subscriber {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Subscriber{cfgPath: cfgPath, reload: reload, log: log}
+	return &Subscriber{w: w, log: log}
 }
 
 // Register wires all aps.profile.* handlers onto the bus and returns a
@@ -98,27 +96,24 @@ func (s *Subscriber) skip(level slog.Level, topic, outcome string, detail ...any
 	}
 }
 
-// apply runs edit on the config file and reloads the running config,
-// logging the outcome. notFound is the error edit returns for a profile
-// the event cannot apply to (exists for create, absent otherwise).
-func (s *Subscriber) apply(topic, slug string, notFound error, notFoundOutcome string, edit func() error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := edit(); err != nil {
-		if errors.Is(err, notFound) {
-			s.skip(slog.LevelInfo, topic, notFoundOutcome, "profile", slug)
-			return
-		}
-		s.skip(slog.LevelWarn, topic, "config write failed", "profile", slug, "err", err)
-		return
-	}
-	if err := s.reload(); err != nil {
+// apply runs edit on the config file through the profile writer, which
+// reloads the running config, logging the outcome. notFound is the
+// error edit returns for a profile the event cannot apply to (exists
+// for create, absent otherwise).
+func (s *Subscriber) apply(topic, slug string, notFound error, notFoundOutcome string, edit func(path string) error) {
+	err := s.w.Write(nil, func(path string, _ *config.Cascade) error { return edit(path) })
+	switch {
+	case err == nil:
+		s.skip(slog.LevelInfo, topic, "applied", "profile", slug)
+	case errors.Is(err, notFound):
+		s.skip(slog.LevelInfo, topic, notFoundOutcome, "profile", slug)
+	case errors.Is(err, config.ErrReloadRefused):
 		// The reload logger states why; the detail restates it without
 		// values, since the reload error can quote the file.
-		s.skip(slog.LevelWarn, topic, "written; the running instance refused the reload", "profile", slug, "err", config.ReloadError(err))
-		return
+		s.skip(slog.LevelWarn, topic, "the running instance refused the reload; file restored", "profile", slug, "err", config.ReloadError(err))
+	default:
+		s.skip(slog.LevelWarn, topic, "config write failed", "profile", slug, "err", err)
 	}
-	s.skip(slog.LevelInfo, topic, "applied", "profile", slug)
 }
 
 // validName reports whether id is a profile name (plain or
@@ -149,8 +144,8 @@ func (s *Subscriber) onProfileCreated(_ context.Context, e bus.Event) {
 		return
 	}
 	fp := buildFocusProfile(p, mapping)
-	s.apply(topic, p.ID, config.ErrProfileExists, "already exists", func() error {
-		return config.CreateProfile(s.cfgPath, p.ID, fp)
+	s.apply(topic, p.ID, config.ErrProfileExists, "already exists", func(path string) error {
+		return config.CreateProfile(path, p.ID, fp)
 	})
 }
 
@@ -170,8 +165,8 @@ func (s *Subscriber) onProfileUpdated(_ context.Context, e bus.Event) {
 		return
 	}
 	fp := buildFocusProfile(p, mapping)
-	s.apply(topic, p.ID, config.ErrProfileNotFound, "not found", func() error {
-		return config.ReplaceProfile(s.cfgPath, p.ID, fp)
+	s.apply(topic, p.ID, config.ErrProfileNotFound, "not found", func(path string) error {
+		return config.ReplaceProfile(path, p.ID, fp)
 	})
 }
 
@@ -182,8 +177,8 @@ func (s *Subscriber) onProfileDeleted(_ context.Context, e bus.Event) {
 		s.skip(slog.LevelWarn, topic, "bad payload", "err", err)
 		return
 	}
-	s.apply(topic, p.ID, config.ErrProfileNotInLayer, "not found", func() error {
-		return config.RemoveProfile(s.cfgPath, p.ID)
+	s.apply(topic, p.ID, config.ErrProfileNotInLayer, "not found", func(path string) error {
+		return config.RemoveProfile(path, p.ID)
 	})
 }
 

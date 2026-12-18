@@ -4,13 +4,14 @@ import (
 	"log/slog"
 
 	"hop.top/kit/go/runtime/bus"
+
+	"github.com/ideacrafterslabs/ctxt/internal/config"
 )
 
 // SetupSubscriber registers the profile auto-provisioning subscriber on
 // the bus and returns the func that removes it. Call after bus creation
-// in serve startup. cfgPath is the instance config file the profile
-// entries are edited in; reload reloads the running config after each
-// edit.
-func SetupSubscriber(b bus.Bus, cfgPath string, reload func() error, log *slog.Logger) func() {
-	return NewSubscriber(cfgPath, reload, log).Register(b)
+// in serve startup. w is the instance's profile writer: it edits the
+// instance config file and reloads the running config after each edit.
+func SetupSubscriber(b bus.Bus, w *config.ProfileWriter, log *slog.Logger) func() {
+	return NewSubscriber(w, log).Register(b)
 }

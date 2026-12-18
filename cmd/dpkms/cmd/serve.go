@@ -388,7 +388,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 		Embeddings:          embResolver,
 		Browser:             browserClient,
 		StepsPath:           stepsPath,
-		ConfigPath:          config.GetConfigPath(binName),
+		ConfigPath:          resolveConfigPath(),
 		ConfigOptions:       &cfgOpts,
 		Probes:              healthProbes,
 		DevCORS:             settings.dev,

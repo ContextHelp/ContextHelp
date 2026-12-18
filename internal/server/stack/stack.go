@@ -89,8 +89,10 @@ type Inputs struct {
 	// StepRunners replaces the runners installed steps run through
 	// (tests); nil means steps.DefaultRunners.
 	StepRunners *steps.Runners
-	// ConfigPath is the instance config file the aps profile event
-	// subscriber edits profile entries in.
+	// ConfigPath is the instance's own config file, the top layer:
+	// the one file the profile writer (the aps profile event subscriber
+	// and the served profile writes) edits. Without ConfigOptions
+	// nothing is written to it.
 	ConfigPath string
 	// ConfigOptions are the loader options Config was loaded with
 	// (config.LoadOptions). With them, Build holds the config in a
@@ -158,6 +160,9 @@ type Stack struct {
 	// ProfileCaches drops the caches derived from profile definitions
 	// when a reload changes the profile section.
 	ProfileCaches *events.ProfileCaches
+	// ProfileWriter writes the instance's profile definitions: the aps
+	// profile subscriber and the served profile writes share it.
+	ProfileWriter *config.ProfileWriter
 	Service       *service.Service
 	Watcher       *watcher.Manager
 	// RouteAuth is the authentication chain guarding the route table
@@ -276,14 +281,17 @@ func (s *Stack) Close() {
 // events on the service bus, and subscribes the reload logger, the
 // profile cache invalidator and the aps profile subscriber.
 func (s *Stack) holdConfig(in Inputs, cfg *config.Config) error {
-	reload := func() error { return config.ErrConfigFixed }
+	// Without loader options the instance holds its config fixed: its
+	// writer has no file and refuses every profile write.
+	s.ProfileWriter = config.NewProfileWriter("", nil, func() error { return config.ErrConfigFixed })
 	if in.ConfigOptions != nil {
 		r, err := events.NewReloadable(*in.ConfigOptions, s.Bus)
 		if err != nil {
 			return fmt.Errorf("config: %w", err)
 		}
 		s.Config = r
-		reload = func() error { return r.Reload(r.Options()) }
+		s.ProfileWriter = config.NewProfileWriter(in.ConfigPath, config.CascadeOf(*in.ConfigOptions),
+			func() error { return r.Reload(r.Options()) })
 	} else {
 		fixed := *cfg
 		r, err := kitconfig.New(&fixed, kitconfig.Options{})
@@ -296,7 +304,7 @@ func (s *Stack) holdConfig(in Inputs, cfg *config.Config) error {
 	s.unsubscribe = append(s.unsubscribe,
 		events.LogReloads(s.Bus, slog.Default()),
 		s.ProfileCaches.Subscribe(s.Bus),
-		events.SetupSubscriber(s.Bus, in.ConfigPath, reload, slog.Default()),
+		events.SetupSubscriber(s.Bus, s.ProfileWriter, slog.Default()),
 	)
 	return nil
 }
