@@ -119,7 +119,7 @@ describe('theme', () => {
     ['text-muted-foreground', 'color', '#566070'],
     ['bg-accent-pressed', 'background-color', '#dedbd2'],
     ['bg-disabled', 'background-color', '#e6e4db'],
-    ['text-disabled-foreground', 'color', '#8a8779'],
+    ['text-disabled-foreground', 'color', '#9a978b'],
     ['bg-success-bg', 'background-color', '#e3f3ea'],
     ['bg-warning-bg', 'background-color', '#fbefd5'],
     ['bg-info-bg', 'background-color', '#e0f6fb'],
