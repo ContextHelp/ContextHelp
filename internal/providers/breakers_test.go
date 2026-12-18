@@ -114,7 +114,8 @@ func TestBreakerIgnoresCallsOutsideARun(t *testing.T) {
 
 // TestBreakerPerInputFailuresDoNotTrip: answers that are about the
 // object (a 400, an unusable reply) do not feed the breaker; 5xx and 429
-// do.
+// do, and so do a refused key (401, 403) and a model the provider does
+// not have (404): every call fails until the operator acts.
 func TestBreakerPerInputFailuresDoNotTrip(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -122,7 +123,13 @@ func TestBreakerPerInputFailuresDoNotTrip(t *testing.T) {
 		trip bool
 	}{
 		{"http 400", llmerrors.NewHTTPStatusError(400, "bad request"), false},
-		{"http 404 model", llmerrors.NewHTTPStatusError(404, "no such model"), false},
+		{"http 422", llmerrors.NewHTTPStatusError(422, "unprocessable"), false},
+		{"http 401", llmerrors.NewHTTPStatusError(401, "unauthorized"), true},
+		{"http 403", llmerrors.NewHTTPStatusError(403, "forbidden"), true},
+		{"http 404 model", llmerrors.NewHTTPStatusError(404, "no such model"), true},
+		{"auth", llmerrors.NewAuth("anthropic", errors.New("invalid x-api-key")), true},
+		{"permission denied", llmerrors.NewPermissionDenied("anthropic", errors.New("no access")), true},
+		{"model not found", llmerrors.NewModel("gone-model", "openai"), true},
 		{"http 500", llmerrors.NewHTTPStatusError(500, "boom"), true},
 		{"http 429", llmerrors.NewHTTPStatusError(429, "slow down"), true},
 		{"timeout", &CallTimeoutError{Role: "llm", Err: context.DeadlineExceeded}, true},

@@ -8,6 +8,8 @@ import (
 	"testing"
 	"time"
 
+	llmerrors "hop.top/kit/go/ai/llm/errors"
+
 	"github.com/ideacrafterslabs/ctxt/internal/backoff"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
@@ -20,7 +22,8 @@ import (
 type flakyProvider struct {
 	mu      sync.Mutex
 	down    bool
-	flapK   int // 0: no flapping
+	err     error // what a down provider answers; nil: connection refused
+	flapK   int   // 0: no flapping
 	n       int
 	calls   int
 	perJob  map[string]int
@@ -39,6 +42,9 @@ func (f *flakyProvider) call(content string) error {
 	i := f.n
 	f.n++
 	if f.down {
+		if f.err != nil {
+			return f.err
+		}
 		return errors.New("dial tcp: connection refused")
 	}
 	if f.flapK > 0 && i%(f.flapK+5) >= f.flapK {
@@ -327,6 +333,37 @@ func TestProviderBreakerLLMDown(t *testing.T) {
 	r.noRetrySpent()
 	if c := r.pool.RunCounters(); c.DegradedRuns != 2 {
 		t.Fatalf("degraded runs = %d, want 1 + one failed probe", c.DegradedRuns)
+	}
+}
+
+// TestProviderBreakerLLMKeyRefused: a provider that refuses the key
+// (401, 403) or no longer has the model counts as down: five calls open
+// the breaker, the run completes degraded with its log line, and the
+// other jobs wait for the cooldown instead of completing un-enriched.
+func TestProviderBreakerLLMKeyRefused(t *testing.T) {
+	for name, err := range map[string]error{
+		"401":             llmerrors.NewHTTPStatusError(401, "unauthorized"),
+		"403":             llmerrors.NewHTTPStatusError(403, "forbidden"),
+		"model not found": llmerrors.NewModel("retired-model", "openai"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newFlakyProvider()
+			f.set(true)
+			f.err = err
+			r := newBreakerRig(t, newLLMStep(f), 4, true)
+			t0 := r.clk.Now()
+			r.drain()
+			if got := f.total(); got != 5 {
+				t.Fatalf("LLM calls that left the process = %d, want 5", got)
+			}
+			if got := r.byStatus(); got[storage.JobCompleted] != 1 || got[storage.JobPending] != 3 {
+				t.Fatalf("after the key was refused: %v", got)
+			}
+			r.checkLLMOutageStart(t0)
+			if c := r.pool.RunCounters(); c.DegradedRuns != 1 || c.DeferredAtStart != 3 {
+				t.Fatalf("counters = %+v", c)
+			}
+		})
 	}
 }
 
