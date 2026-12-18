@@ -247,15 +247,40 @@ func (p *LocalPusher) Push(
 	}
 	defer func() { _ = h.Close(ctx) }()
 	drv, targetBlobs := h.Driver, h.Driver.Blobs()
-
-	objs := drv.Objects()
-	edgeStore := drv.Edges()
-	entityStore := drv.Entities()
-	insertedEdges := make(map[string]bool)
+	objs, edgeStore := drv.Objects(), drv.Edges()
 
 	// Upsert entities first so mention edges (object→entity) have valid
 	// targets when ListFrom queries traverse them at the receiver.
-	// UpsertThin preserves any 'full' record already at the target.
+	if err := upsertEntities(ctx, drv.Entities(), entities); err != nil {
+		return err
+	}
+
+	insertedEdges := make(map[string]bool)
+	for i := range objects {
+		written, err := p.pushObject(ctx, objs, targetBlobs, &objects[i])
+		if err != nil {
+			return err
+		}
+		if !written {
+			continue
+		}
+		if err := p.pushEdges(ctx, edgeStore, edges, objects[i].ID, insertedEdges); err != nil {
+			return err
+		}
+	}
+
+	// Advance watermark only after the batch has fully committed. If any
+	// upsert above failed we returned early — watermark stays at last value.
+	last := objects[len(objects)-1].ChangeSeq
+	if err := drv.Watermarks().SetWatermark(ctx, p.name, last); err != nil {
+		return fmt.Errorf("federation local push: advance watermark for %q: %w", p.name, err)
+	}
+	return nil
+}
+
+// upsertEntities upserts entities with a slug into the target by slug.
+// UpsertThin preserves any 'full' record already at the target.
+func upsertEntities(ctx context.Context, entityStore storage.EntityStore, entities []storage.Entity) error {
 	for i := range entities {
 		ent := &entities[i]
 		if ent.Slug == "" {
@@ -266,73 +291,69 @@ func (p *LocalPusher) Push(
 				ent.Slug, err)
 		}
 	}
+	return nil
+}
 
-	for i := range objects {
-		obj := &objects[i]
-		if obj.Encrypted && obj.ContentHash != "" {
-			// An encrypted object's content hash is keyed under its own
-			// instance's hash key, meaningless here: it is matched by id
-			// only (below) and stored with no content hash.
-			o := *obj
-			o.ContentHash = ""
-			obj = &o
+// pushObject writes obj into the target unless the target already holds
+// it (by content hash, or by id when it has none) or a concurrent peer
+// inserted it first; written reports whether this push created it.
+func (p *LocalPusher) pushObject(ctx context.Context, objs storage.ObjectStore, targetBlobs storage.BlobStore, obj *storage.KnowledgeObject) (written bool, err error) {
+	if obj.Encrypted && obj.ContentHash != "" {
+		// An encrypted object's content hash is keyed under its own
+		// instance's hash key, meaningless here: it is matched by id
+		// only (below) and stored with no content hash.
+		o := *obj
+		o.ContentHash = ""
+		obj = &o
+	}
+	if obj.ContentHash != "" {
+		if existing, _ := objs.GetByContentHash(ctx, obj.ContentHash, obj.ProfileID); existing != nil {
+			return false, nil
 		}
-		if obj.ContentHash != "" {
-			existing, _ := objs.GetByContentHash(ctx, obj.ContentHash, obj.ProfileID)
-			if existing != nil {
-				continue
-			}
-		}
+	} else if existing, _ := objs.Get(ctx, obj.ID); existing != nil {
 		// rows with empty ContentHash (entity_page, etc.) skip the
-		// content-hash dedup above and would fall through to Create, which
-		// fails with UNIQUE-id when the same id already exists at the
-		// target. Pre-check by id so we treat dupes as no-op skips instead
-		// of aborting the whole batch.
-		if obj.ContentHash == "" {
-			if existing, _ := objs.Get(ctx, obj.ID); existing != nil {
-				slog.Debug("federation local push: skipping pre-existing object id",
-					"federation", p.name, "id", obj.ID, "type", obj.Type)
-				continue
-			}
+		// content-hash dedup above and would fall through to Create,
+		// which fails with UNIQUE-id when the same id already exists at
+		// the target. Pre-check by id so we treat dupes as no-op skips
+		// instead of aborting the whole batch.
+		slog.Debug("federation local push: skipping pre-existing object id",
+			"federation", p.name, "id", obj.ID, "type", obj.Type)
+		return false, nil
+	}
+	if err := writeObject(ctx, objs, p.blobs, targetBlobs, obj); err != nil {
+		// Defensive: a concurrent peer may have inserted this row
+		// between our Get and Create. Treat UNIQUE-constraint races as
+		// no-op skips so the rest of the batch + watermark still land.
+		if isUniqueConstraintErr(err) {
+			slog.Warn("federation local push: UNIQUE collision, skipping row",
+				"federation", p.name, "id", obj.ID, "err", err)
+			return false, nil
 		}
-		if err := writeObject(ctx, objs, p.blobs, targetBlobs, obj); err != nil {
-			// Defensive: a concurrent peer may have inserted this row
-			// between our Get and Create. Treat UNIQUE-constraint races as
-			// no-op skips so the rest of the batch + watermark still land.
-			if isUniqueConstraintErr(err) {
-				slog.Warn("federation local push: UNIQUE collision, skipping row",
-					"federation", p.name, "id", obj.ID, "err", err)
-				continue
-			}
-			return fmt.Errorf("federation local push: %w", err)
+		return false, fmt.Errorf("federation local push: %w", err)
+	}
+	return true, nil
+}
+
+// pushEdges creates the edges touching object id in the target, each
+// once per batch (inserted); an edge the target already holds is
+// skipped.
+func (p *LocalPusher) pushEdges(ctx context.Context, edgeStore storage.EdgeStore, edges []storage.Edge, id string, inserted map[string]bool) error {
+	for j := range edges {
+		e := &edges[j]
+		if e.FromID != id && e.ToID != id {
+			continue
 		}
-		// Insert edges that belong to this object (dedup within this batch).
-		for j := range edges {
-			e := &edges[j]
-			if e.FromID != obj.ID && e.ToID != obj.ID {
-				continue
-			}
-			if insertedEdges[e.ID] {
-				continue
-			}
-			if err := edgeStore.Create(ctx, e); err != nil {
-				if isUniqueConstraintErr(err) {
-					slog.Warn("federation local push: UNIQUE collision on edge, skipping",
-						"federation", p.name, "edge", e.ID, "err", err)
-					insertedEdges[e.ID] = true
-					continue
-				}
+		if inserted[e.ID] {
+			continue
+		}
+		if err := edgeStore.Create(ctx, e); err != nil {
+			if !isUniqueConstraintErr(err) {
 				return fmt.Errorf("federation local push: create edge %q: %w", e.ID, err)
 			}
-			insertedEdges[e.ID] = true
+			slog.Warn("federation local push: UNIQUE collision on edge, skipping",
+				"federation", p.name, "edge", e.ID, "err", err)
 		}
-	}
-
-	// Advance watermark only after the batch has fully committed. If any
-	// upsert above failed we returned early — watermark stays at last value.
-	last := objects[len(objects)-1].ChangeSeq
-	if err := drv.Watermarks().SetWatermark(ctx, p.name, last); err != nil {
-		return fmt.Errorf("federation local push: advance watermark for %q: %w", p.name, err)
+		inserted[e.ID] = true
 	}
 	return nil
 }
