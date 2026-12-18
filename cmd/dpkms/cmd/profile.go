@@ -8,7 +8,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -16,6 +19,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 )
 
 // The instance's focus profiles live in its own config file (ADR-077
@@ -68,6 +72,20 @@ A name breaking it exits 2, naming the part that broke. The name is
 fixed once the profile is created; to rename, create the new profile
 and rm the old one.`
 
+// profileValueHelp states the rules for tags and descriptions: the
+// object tag rule (taglabel), with its limits.
+var profileValueHelp = fmt.Sprintf(`A tag follows the object tag rule: a leading "#" is dropped, in a
+plain tag each joiner (tags.joiner: "-" and "_" by default) is stored
+as a space, a prefixed tag (lang:go) is kept as written, case is kept,
+and a tag equal to an earlier or existing one ignoring case and joiners
+is not added. A --tag or --untag value names exactly one tag (join its
+words with a joiner); --tags separates tags by commas or spaces.
+Refused (exit 2): a value naming no tag or more than one; a control,
+bidirectional-control or zero-width character; a tag over %d bytes;
+more than %d values in one flag, or an edit leaving the profile more
+than %d tags. A description is one line without control characters
+(a line break or an ANSI escape exits 2).`, taglabel.MaxTagBytes, taglabel.MaxTags, taglabel.MaxTags)
+
 // profileDefaultHelp says what being the default means in the file.
 const profileDefaultHelp = `--default makes the profile the instance default: profile.default
 names it, and no other profile in the file stays marked default.`
@@ -76,11 +94,11 @@ var dpkmsProfileCreateCmd = &cobra.Command{
 	Use:   "create <profile>",
 	Short: "Create a focus profile in the instance config",
 	Long: `Add a focus profile. --description labels it (default: a
-placeholder; one line, a line break exits 2), --tag adds a default tag
-(repeatable; repeats are dropped; a blank tag or one holding a comma
-exits 2). Fails (exit 4) when the instance already defines one by that
-name, or when --default would not take effect because another config
-file sets the default.
+placeholder), --tag adds a default tag (repeatable). Fails (exit 4)
+when the instance already defines one by that name, or when --default
+would not take effect because another config file sets the default.
+
+` + profileValueHelp + `
 
 ` + profileNameHelp + `
 
@@ -101,7 +119,8 @@ are edited in the file.
 
   --description <text>  replace the description ("" removes it)
   --tag <tag>           add a tag (repeatable; one already there is kept)
-  --untag <tag>         remove a tag (repeatable; one not there exits 3)
+  --untag <tag>         remove a tag (repeatable; matched ignoring case
+                        and joiners; one not there exits 3)
   --tags <a,b>          replace the whole tag set ("" removes every tag);
                         not with --tag or --untag
   --default             make it the instance default
@@ -111,9 +130,8 @@ are edited in the file.
                         default); with a single profile, it stays the
                         default
 
-A tag is one word or phrase without a comma (--tags splits on commas);
-a blank tag exits 2, and so does one tag given to both --tag and
---untag. A description is one line: a line break exits 2.
+` + profileValueHelp + `
+One tag given to both --tag and --untag exits 2.
 
 The edit is checked against every config file the instance loads, not
 only the one written: when another file (or the environment) sets the
@@ -207,7 +225,7 @@ func init() {
 	dpkmsProfileEditCmd.Flags().String("description", "", `New description ("" removes it)`)
 	dpkmsProfileEditCmd.Flags().StringArray("tag", nil, "Add a tag (repeatable)")
 	dpkmsProfileEditCmd.Flags().StringArray("untag", nil, "Remove a tag (repeatable)")
-	dpkmsProfileEditCmd.Flags().StringSlice("tags", nil, `Replace the whole tag set, comma-separated ("" removes every tag)`)
+	dpkmsProfileEditCmd.Flags().String("tags", "", `Replace the whole tag set, separated by commas or spaces ("" removes every tag)`)
 	dpkmsProfileEditCmd.Flags().Bool("default", false, "Make the profile the instance default (--default=false: stop it being the default)")
 
 	cliconv.WithSideEffect(dpkmsProfileListCmd, cliconv.SideEffectRead)
@@ -368,7 +386,7 @@ func runDpkmsProfileCreate(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	}
-	tags, err := cleanTags("--tag", flagItems(cmd.Flags(), "tag"))
+	tags, err := profileTags("--tag", flagItems(cmd.Flags(), "tag"))
 	if err != nil {
 		return err
 	}
@@ -417,24 +435,42 @@ func cascadeConflict(err error) error {
 	return e
 }
 
-// cleanTags trims each of flag's tags and drops repeats, keeping the
-// first order. Refused (exit 2): a blank tag, and a tag holding a
-// comma, which --tags would split.
-func cleanTags(flag string, raw []string) ([]string, error) {
-	var out []string
-	for _, t := range raw {
-		t = strings.TrimSpace(t)
-		if t == "" {
-			return nil, output.UsageError("a tag is blank: give each " + flag + " tag a value")
-		}
-		if strings.Contains(t, ",") {
-			return nil, output.UsageError(fmt.Sprintf("tag %q holds a ',': a tag cannot contain one (--tags splits on it)", t))
-		}
-		if !slices.Contains(out, t) {
-			out = append(out, t)
-		}
+// profileTags reads each of flag's values as one tag by the object tag
+// rule (taglabel.ParseOne) and drops repeats under taglabel.MatchKey,
+// keeping the first. Refused (exit 2): a value naming no tag or more
+// than one, a tag the rule refuses, and more than taglabel.MaxTags
+// values.
+func profileTags(flag string, vals []string) ([]string, error) {
+	if len(vals) > taglabel.MaxTags {
+		return nil, output.UsageError(fmt.Sprintf("%s: %d tags in one request; at most %d", flag, len(vals), taglabel.MaxTags))
 	}
-	return out, nil
+	out := make([]string, 0, len(vals))
+	for _, v := range vals {
+		t, err := taglabel.ParseOne(v)
+		if err != nil {
+			return nil, output.UsageError(flag + ": " + err.Error())
+		}
+		out = append(out, t)
+	}
+	return taglabel.Dedupe(out), nil
+}
+
+// replaceTags reads --tags by the object tag rule (taglabel.Parse):
+// commas and spaces separate. "" is the empty set; any other value
+// naming no tag is refused (exit 2), so a stray "#" never clears the
+// set.
+func replaceTags(v string) ([]string, error) {
+	if v == "" {
+		return []string{}, nil
+	}
+	tags, err := taglabel.Parse([]string{v})
+	if err != nil {
+		return nil, output.UsageError("--tags: " + err.Error())
+	}
+	if len(tags) == 0 {
+		return nil, output.UsageError(fmt.Sprintf(`--tags %s names no tag; to remove every tag give --tags ""`, strconv.QuoteToASCII(v)))
+	}
+	return tags, nil
 }
 
 // flagItems is the items of the list flag name as given. pflag's
@@ -449,11 +485,23 @@ func flagItems(f *pflag.FlagSet, name string) []string {
 	return nil
 }
 
-// cleanDescription trims a description; one holding a line break is
-// refused (exit 2): list shows each profile on one line.
+// cleanDescription trims a description. Refused (exit 2): a line break
+// (list shows each profile on one line), any other control character
+// (an ANSI escape would reach the terminal of whoever lists it) and
+// invalid UTF-8.
 func cleanDescription(d string) (string, error) {
 	if strings.ContainsAny(d, "\r\n") {
 		return "", output.UsageError("the description holds a line break: give it on one line")
+	}
+	for off, r := range d {
+		if r == utf8.RuneError {
+			if _, size := utf8.DecodeRuneInString(d[off:]); size <= 1 {
+				return "", output.UsageError(fmt.Sprintf("the description holds invalid UTF-8 at byte %d", off))
+			}
+		}
+		if unicode.Is(unicode.Cc, r) {
+			return "", output.UsageError(fmt.Sprintf("the description holds control character U+%04X at byte %d", r, off))
+		}
 	}
 	return strings.TrimSpace(d), nil
 }
@@ -467,8 +515,9 @@ type profileEdit struct {
 }
 
 // readProfileEdit reads edit's flags, refusing (exit 2) none set,
-// --tags beside --tag or --untag, a tag cleanTags refuses, one tag both
-// added and removed, and a description cleanDescription refuses.
+// --tags beside --tag or --untag, a tag the tag rule refuses
+// (profileTags, replaceTags), one tag both added and removed (under
+// taglabel.MatchKey), and a description cleanDescription refuses.
 func readProfileEdit(cmd *cobra.Command) (profileEdit, error) {
 	var e profileEdit
 	f := cmd.Flags()
@@ -487,20 +536,20 @@ func readProfileEdit(cmd *cobra.Command) (profileEdit, error) {
 		e.description = &d
 	}
 	var err error
-	if e.add, err = cleanTags("--tag", flagItems(f, "tag")); err != nil {
+	if e.add, err = profileTags("--tag", flagItems(f, "tag")); err != nil {
 		return e, err
 	}
-	if e.remove, err = cleanTags("--untag", flagItems(f, "untag")); err != nil {
+	if e.remove, err = profileTags("--untag", flagItems(f, "untag")); err != nil {
 		return e, err
 	}
 	for _, t := range e.add {
-		if slices.Contains(e.remove, t) {
-			return e, output.UsageError(fmt.Sprintf("tag %q is both added (--tag) and removed (--untag): give it to one", t))
+		if slices.ContainsFunc(e.remove, sameTag(t)) {
+			return e, output.UsageError(fmt.Sprintf("tag %s is both added (--tag) and removed (--untag): give it to one", taglabel.Quote(t)))
 		}
 	}
 	if f.Changed("tags") {
-		// "" is the empty set; a blank item ("a,,b") is refused.
-		tags, err := cleanTags("--tags", flagItems(f, "tags"))
+		v, _ := f.GetString("tags")
+		tags, err := replaceTags(v)
 		if err != nil {
 			return e, err
 		}
@@ -513,8 +562,17 @@ func readProfileEdit(cmd *cobra.Command) (profileEdit, error) {
 	return e, nil
 }
 
-// apply changes p as e asks and returns the fields it named. A tag to
-// remove that p lacks is refused (exit 3).
+// sameTag matches a tag equal to t under taglabel.MatchKey.
+func sameTag(t string) func(string) bool {
+	k := taglabel.MatchKey(t)
+	return func(x string) bool { return taglabel.MatchKey(x) == k }
+}
+
+// apply changes p as e asks and returns the fields it named. Tags match
+// under taglabel.MatchKey: a removed tag takes every tag equal to it, an
+// added one equal to a tag already there keeps that spelling. Refused:
+// a tag to remove that p lacks (exit 3), and adding past
+// taglabel.MaxTags tags (exit 2).
 func (e profileEdit) apply(name string, p *config.FocusProfile) ([]string, error) {
 	var fields []string
 	if e.description != nil {
@@ -527,16 +585,18 @@ func (e profileEdit) apply(name string, p *config.FocusProfile) ([]string, error
 			tags = slices.Clone(*e.replace)
 		}
 		for _, t := range e.remove {
-			i := slices.Index(tags, t)
-			if i < 0 {
-				return nil, output.NotFoundError(fmt.Sprintf("tag %q not found in profile %q", t, name))
+			n := len(tags)
+			if tags = slices.DeleteFunc(tags, sameTag(t)); len(tags) == n {
+				return nil, output.NotFoundError(fmt.Sprintf("tag %s not found in profile %q", taglabel.Quote(t), name))
 			}
-			tags = slices.Delete(tags, i, i+1)
 		}
 		for _, t := range e.add {
-			if !slices.Contains(tags, t) {
+			if !slices.ContainsFunc(tags, sameTag(t)) {
 				tags = append(tags, t)
 			}
+		}
+		if len(e.add) > 0 && len(tags) > taglabel.MaxTags {
+			return nil, output.UsageError(fmt.Sprintf("profile %q would hold %d tags; at most %d", name, len(tags), taglabel.MaxTags))
 		}
 		p.Tags = tags
 		fields = append(fields, config.ProfileFieldTags)

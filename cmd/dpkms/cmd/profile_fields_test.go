@@ -164,11 +164,11 @@ func TestDpkmsProfileEditUnsetDefault(t *testing.T) {
 }
 
 // edit refuses, writing nothing: no change asked (exit 2), --tags with
-// --tag or --untag (exit 2), a blank tag in --tag or --tags (exit 2),
-// one tag both added and removed (exit 2), a tag holding a comma (it
-// cannot round-trip through --tags; exit 2), a description holding a
-// line break (exit 2), a bad name (exit 2), a missing profile
-// (exit 3), and removing a tag the profile does not have (exit 3).
+// --tag or --untag (exit 2), a --tag naming no tag or two (exit 2), one
+// tag both added and removed (exit 2), a description holding a line
+// break (exit 2), a bad name (exit 2), a missing profile (exit 3), and
+// removing a tag the profile does not have (exit 3). The tag rule's
+// own refusals are in profile_tags_test.go.
 func TestDpkmsProfileEditRefusals(t *testing.T) {
 	path := profileConfig(t, "profile:\n  profiles:\n    ada:\n      tags: [one]\n")
 	before := readConfig(t, path)
@@ -180,13 +180,11 @@ func TestDpkmsProfileEditRefusals(t *testing.T) {
 		{[]string{"ada"}, output.ExitUsage, "nothing to change"},
 		{[]string{"ada", "--tags", "x", "--tag", "y"}, output.ExitUsage, "tags"},
 		{[]string{"ada", "--tags", "x", "--untag", "one"}, output.ExitUsage, "tags"},
-		{[]string{"ada", "--tag", " "}, output.ExitUsage, "blank"},
-		{[]string{"ada", "--tag", ""}, output.ExitUsage, "blank"},
-		{[]string{"ada", "--tags", "a,,b"}, output.ExitUsage, "blank"},
-		{[]string{"ada", "--tags", "a, ,b"}, output.ExitUsage, "blank"},
+		{[]string{"ada", "--tag", " "}, output.ExitUsage, "names no tag"},
+		{[]string{"ada", "--tag", ""}, output.ExitUsage, "names no tag"},
 		{[]string{"ada", "--tag", "x", "--untag", "x"}, output.ExitUsage, `"x"`},
-		{[]string{"ada", "--tag", "a,b"}, output.ExitUsage, "','"},
-		{[]string{"ada", "--untag", "a,b"}, output.ExitUsage, "','"},
+		{[]string{"ada", "--tag", "a,b"}, output.ExitUsage, "names 2 tags"},
+		{[]string{"ada", "--untag", "a,b"}, output.ExitUsage, "names 2 tags"},
 		{[]string{"ada", "--description", "two\nlines"}, output.ExitUsage, "line break"},
 		{[]string{"ada", "--description", "two\rlines"}, output.ExitUsage, "line break"},
 		{[]string{"Ada", "--description", "x"}, output.ExitUsage, config.ProfileNameRule},
@@ -343,8 +341,8 @@ func TestDpkmsProfileEditUnsetSingleDefault(t *testing.T) {
 	}
 }
 
-// create refuses (exit 2) a tag holding a comma and a description
-// holding a newline, writing nothing.
+// create refuses (exit 2) a --tag naming two tags or none and a
+// description holding a newline, writing nothing.
 func TestDpkmsProfileCreateRefusals(t *testing.T) {
 	path := profileConfig(t, "profile:\n  profiles:\n    ops: {}\n")
 	before := readConfig(t, path)
@@ -352,8 +350,8 @@ func TestDpkmsProfileCreateRefusals(t *testing.T) {
 		args []string
 		says string
 	}{
-		{[]string{"--tag", "a,b"}, "','"},
-		{[]string{"--tag", ""}, "blank"},
+		{[]string{"--tag", "a,b"}, "names 2 tags"},
+		{[]string{"--tag", ""}, "names no tag"},
 		{[]string{"--description", "two\nlines"}, "line break"},
 	} {
 		_, err := runProfile(t, path, append([]string{"profile", "create", "growth"}, c.args...)...)
