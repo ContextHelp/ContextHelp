@@ -160,6 +160,8 @@ The pipeline you named with `--pipeline` (or the type you passed) does not exist
 
 Exact duplicates are dropped. Pass `--no-dedup` to force a new object. A capture that carries `--source-key` or `--note` updates the stored object instead.
 
+On an encrypted object the new note is stored sealed, the same way the first capture's note was. If the server has no key to seal it with, the update is refused and nothing is written. When someone the owner shared the object with sends the same capture, the update goes through but their note is not stored: the owner's note stays.
+
 ### `ambient mode not yet implemented`
 
 `--ambient`, `--input`, `--skip` and `--window` are reserved. Use [`ctxt watch`](./watch.md) and [`ctxt capture tabs|history`](./browser-tab-capture.md).
