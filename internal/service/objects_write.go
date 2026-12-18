@@ -241,13 +241,17 @@ func patchTags(stored []storage.Tag, labels []string) []storage.Tag {
 // missing; jobs.ErrUnknownReprocessStep for a step outside
 // jobs.ReprocessSteps.
 func (s *Service) ReprocessObject(ctx context.Context, id, step string) (*storage.Job, error) {
+	t, err := s.admitLookup(ctx, pathReprocess)
+	if err != nil {
+		return nil, err
+	}
 	if !slices.Contains(jobs.ReprocessSteps, step) {
 		return nil, fmt.Errorf("step %q: %w", step, jobs.ErrUnknownReprocessStep)
 	}
 	if _, err := s.Store(ctx).Objects().Get(ctx, id); err != nil {
 		return nil, err
 	}
-	return s.Queue.EnqueueReprocess(ctx, id, step)
+	return s.enqueueReprocessAdmitted(ctx, t, id, step)
 }
 
 // parsePatchMentions parses the mentions of a patch; nil when the patch

@@ -163,7 +163,7 @@ const CodePrincipalRequired = "PRINCIPAL_REQUIRED"
 
 // writeCaptureError answers a capture submission the service refused.
 func writeCaptureError(w http.ResponseWriter, r *http.Request, err error) {
-	if writeOwnerOnlyField(w, err) || writeElementRefusal(w, err) {
+	if writeOwnerOnlyField(w, err) || writeElementRefusal(w, err) || writeAdmissionRefusal(w, err) {
 		return
 	}
 	switch {

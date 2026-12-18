@@ -217,7 +217,7 @@ func (f ItemFields) data() map[string]any {
 // Existing set, no job. Otherwise the item is enqueued like any capture,
 // keyed on its source, and the worker links it into the list (contains,
 // contained-in back) once stored.
-func (s *Service) captureItem(ctx context.Context, req AnalyzeRequest, item ItemCapture) (ItemResult, error) {
+func (s *Service) captureItem(ctx context.Context, t admitTicket, req AnalyzeRequest, item ItemCapture) (ItemResult, error) {
 	principal := listPrincipal(ctx)
 	if principal == storage.JobPrincipalUnresolved {
 		return ItemResult{}, fmt.Errorf("capture item: %w", ErrItemNoPrincipal)
@@ -254,7 +254,7 @@ func (s *Service) captureItem(ctx context.Context, req AnalyzeRequest, item Item
 		return ItemResult{AnalyzeResult: AnalyzeResult{ObjectID: existing}, ListID: listID, Existing: true}, nil
 	}
 	req.listOf = listID
-	res, err := s.AnalyzeSubmission(ctx, req)
+	res, err := s.analyzeAdmitted(ctx, t, req)
 	if err != nil {
 		return ItemResult{}, err
 	}

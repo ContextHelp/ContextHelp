@@ -87,6 +87,14 @@ func (p *WorkerPool) Handle(jobType string, h TaskHandler) {
 	p.handlers[jobType] = h
 }
 
+type admissionScopeKey struct{}
+
+// WithAdmissionScope carries the admission scope key EnqueueTask records
+// on the task job it creates (jobs.admission_scope).
+func WithAdmissionScope(ctx context.Context, scope string) context.Context {
+	return context.WithValue(ctx, admissionScopeKey{}, scope)
+}
+
 // EnqueueTask enqueues a task job of jobType. Task jobs carry no pipeline,
 // so the pipeline validator does not apply; the pool that acquires the job
 // must have a handler for jobType.
@@ -104,6 +112,7 @@ func (q *Queue) EnqueueTask(ctx context.Context, jobType, payload string, maxRet
 		CreatedAt:  now,
 		UpdatedAt:  now,
 	}
+	job.AdmissionScope, _ = ctx.Value(admissionScopeKey{}).(string)
 	if err := q.store.Create(ctx, job); err != nil {
 		return nil, fmt.Errorf("enqueue task %s: %w", jobType, err)
 	}

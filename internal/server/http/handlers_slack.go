@@ -3,16 +3,13 @@ package http
 import (
 	"encoding/json"
 	"net/http"
-	"time"
-
-	"github.com/google/uuid"
 
 	"github.com/ideacrafterslabs/ctxt/internal/service"
-	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
-// RunSlackImport handles POST /api/v1/importers/slack/run.
-// It enqueues an import.slack pipeline job with the supplied export path config.
+// RunSlackImport handles POST /api/v1/importers/slack/run: one
+// import.slack run over an unpacked export directory on the server
+// (service.RunImporter).
 //
 // Request body:
 //
@@ -25,82 +22,32 @@ import (
 //	  "dry_run":    false
 //	}
 func RunSlackImport(svc *service.Service) http.HandlerFunc {
+	return runImporter(svc, service.ImporterSlack)
+}
+
+// runImporter decodes an importer run request and answers the run: 202
+// with the run, 200 for a dry run.
+func runImporter(svc *service.Service, kind string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Profile   string     `json:"profile"`
-			ExportDir string     `json:"export_dir"`
-			Channel   []string   `json:"channel"`
-			Since     *time.Time `json:"since,omitempty"`
-			MaxItems  int        `json:"max_items"`
-			DryRun    bool       `json:"dry_run"`
-		}
+		var req service.ImporterRunRequest
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "invalid JSON body")
 			return
 		}
-		if req.ExportDir == "" {
-			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "export_dir is required")
-			return
-		}
-
-		now := time.Now().Truncate(time.Second)
-		runID := uuid.New().String()
-
-		meta := map[string]any{
-			"slack_export_dir": req.ExportDir,
-		}
-		if len(req.Channel) > 0 {
-			meta["slack_channel_filter"] = req.Channel
-		}
-		if req.Since != nil {
-			meta["slack_since"] = req.Since.UTC().Format(time.RFC3339)
-		}
-		if req.MaxItems > 0 {
-			meta["slack_max_items"] = req.MaxItems
-		}
-		if req.Profile != "" {
-			meta["profile"] = req.Profile
-		}
-
-		if req.DryRun {
-			WriteJSON(w, http.StatusOK, map[string]any{
-				"run_id":   runID,
-				"dry_run":  true,
-				"status":   "dry_run",
-				"pipeline": "import.slack",
-				"profile":  req.Profile,
-			})
-			return
-		}
-
-		metaJSON, err := json.Marshal(meta)
+		run, err := svc.RunImporter(r.Context(), kind, req)
 		if err != nil {
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", "encode metadata: "+err.Error())
+			importerErrors.write(w, r, err)
 			return
 		}
-
-		job := &storage.Job{
-			ID:         runID,
-			Type:       "importer:slack",
-			Status:     storage.JobPending,
-			Payload:    string(metaJSON),
-			Pipeline:   "import.slack",
-			Source:     "import:slack",
-			MaxRetries: 3,
-			CreatedAt:  now,
-			UpdatedAt:  now,
+		status := http.StatusAccepted
+		if run.DryRun {
+			status = http.StatusOK
 		}
-
-		if err := svc.Store(r.Context()).Jobs().Create(r.Context(), job); err != nil {
-			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
-			return
-		}
-
-		WriteJSON(w, http.StatusAccepted, map[string]any{
-			"run_id":   runID,
-			"status":   string(storage.JobPending),
-			"pipeline": "import.slack",
-			"profile":  req.Profile,
-		})
+		WriteJSON(w, status, run)
 	}
 }
+
+// importerErrors is the importer runs' error table.
+var importerErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	{name: "ErrInvalidSubmission", is: []error{service.ErrInvalidSubmission}, status: http.StatusBadRequest, code: "INVALID_REQUEST"},
+}}

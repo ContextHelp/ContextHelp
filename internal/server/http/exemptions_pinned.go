@@ -105,8 +105,6 @@ var messageTextWaiver = MessageTextWaiver{
 	Sites: []MessageTextSite{
 		{File: "handlers_aliases.go", Func: "writeAliasError"},
 		{File: "handlers_audit_log.go", Func: "ListAuditLog"},
-		{File: "handlers_discord.go", Func: "RunDiscordImport"},
-		{File: "handlers_dropbox.go", Func: "RunDropboxImport"},
 		{File: "handlers_edges.go", Func: "CreateEdge"},
 		{File: "handlers_edges.go", Func: "ObjectEdges"},
 		{File: "handlers_edges.go", Func: "DeleteEdges"},
@@ -151,7 +149,6 @@ var messageTextWaiver = MessageTextWaiver{
 		{File: "handlers_search.go", Func: "Search"},
 		{File: "handlers_search_graph.go", Func: "SearchGraph"},
 		{File: "handlers_share_audit.go", Func: "ListShareAudit"},
-		{File: "handlers_slack.go", Func: "RunSlackImport"},
 		{File: "handlers_stats.go", Func: "Stats"},
 		{File: "handlers_steps.go", Func: "ListSteps"},
 		{File: "handlers_steps.go", Func: "InstallStep"},

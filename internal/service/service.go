@@ -17,6 +17,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	kitbus "hop.top/kit/go/runtime/bus"
@@ -25,6 +26,7 @@ import (
 
 	"hop.top/kit/go/runtime/domain"
 
+	"github.com/ideacrafterslabs/ctxt/internal/admission"
 	"github.com/ideacrafterslabs/ctxt/internal/composition"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/events"
@@ -124,6 +126,11 @@ type Service struct {
 	// startDefault is the default profile the operator chose at start
 	// (WithStartDefaultProfile); nil leaves it to the config.
 	startDefault *string
+
+	// admission is the submission admission state (admission.go), made
+	// on first use.
+	admission *admitter
+	admitOnce sync.Once
 }
 
 func utcTimePtr(t *time.Time) *time.Time {
@@ -446,6 +453,17 @@ var analyzeHook func(AnalyzeRequest)
 // because it bypasses the pipeline entirely and persists the object
 // directly.
 func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (AnalyzeResult, error) {
+	t, err := s.admitLookup(ctx, pathAnalyze)
+	if err != nil {
+		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
+	}
+	return s.analyzeAdmitted(ctx, t, req)
+}
+
+// analyzeAdmitted is AnalyzeSubmission under a ticket an entry already
+// took: the entries that admit before their own checks, and those whose
+// one ticket covers many submissions (a batch, a sync of every feed).
+func (s *Service) analyzeAdmitted(ctx context.Context, t admitTicket, req AnalyzeRequest) (AnalyzeResult, error) {
 	if analyzeHook != nil {
 		analyzeHook(req)
 	}
@@ -469,7 +487,7 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 	// resolve to the job the first attempt enqueued — a response lost in
 	// transit after the enqueue would otherwise duplicate the payload. A
 	// failed job is re-run under the same key instead.
-	if jobID, hit, err := s.dedupeOnIdempotencyKey(ctx, req.IdempotencyKey); err != nil {
+	if jobID, hit, err := s.dedupeOnIdempotencyKey(ctx, t, req.IdempotencyKey); err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	} else if hit {
 		return AnalyzeResult{JobID: jobID, Replayed: true}, nil
@@ -542,11 +560,14 @@ func (s *Service) AnalyzeSubmission(ctx context.Context, req AnalyzeRequest) (An
 		UserElements:     req.Elements,  // forwarded to draft.Metadata["elements"] in worker; none when encrypting.
 	}
 
-	if err := s.Queue.Enqueue(ctx, job); err != nil {
+	if err := s.enqueueAdmitted(ctx, t, job); err != nil {
+		if admission.Refused(err) {
+			return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
+		}
 		// Lost the insert race against a concurrent replay: the partial
 		// unique index on the key rejected this row, so the surviving job
 		// is the answer.
-		if jobID, hit, lerr := s.dedupeOnIdempotencyKey(ctx, req.IdempotencyKey); lerr == nil && hit {
+		if jobID, hit, lerr := s.dedupeOnIdempotencyKey(ctx, t, req.IdempotencyKey); lerr == nil && hit {
 			return AnalyzeResult{JobID: jobID, Replayed: true}, nil
 		}
 		return AnalyzeResult{}, err
@@ -1074,9 +1095,14 @@ func (s *Service) ListJobs(ctx context.Context, filter storage.JobFilter) ([]*st
 	return s.Store(ctx).Jobs().List(ctx, filter)
 }
 
-// RetryJob retries a failed job.
+// RetryJob retries a failed job, once admitted.
 func (s *Service) RetryJob(ctx context.Context, id string) error {
-	return s.Queue.Retry(ctx, id)
+	t, err := s.admitLookup(ctx, pathRetry)
+	if err != nil {
+		return err
+	}
+	_, err = s.rerunAdmitted(ctx, t, id, rerunRetry)
+	return err
 }
 
 // GetEntity retrieves an entity by slug. A stored slug matches exactly
@@ -1350,7 +1376,7 @@ func idempotencyKeyOf(ctx context.Context, key string) string {
 // only ever resolves to a job it submitted, and another principal's use of
 // the same key is neither matched nor revealed (keys are unique per
 // principal, not across them).
-func (s *Service) dedupeOnIdempotencyKey(ctx context.Context, key string) (jobID string, hit bool, err error) {
+func (s *Service) dedupeOnIdempotencyKey(ctx context.Context, t admitTicket, key string) (jobID string, hit bool, err error) {
 	if key == "" {
 		return "", false, nil
 	}
@@ -1363,7 +1389,7 @@ func (s *Service) dedupeOnIdempotencyKey(ctx context.Context, key string) (jobID
 		return "", false, nil
 	}
 	if existing.Status == storage.JobFailed {
-		if err := s.rerunFailed(ctx, existing.ID); err != nil {
+		if err := s.rerunFailed(ctx, t, existing.ID); err != nil {
 			return "", false, err
 		}
 	}
@@ -1377,10 +1403,14 @@ func (s *Service) dedupeOnIdempotencyKey(ctx context.Context, key string) (jobID
 // and announces the enqueue; the others, like a replay of a pending,
 // running or completed job, answer the job as it is. A re-run that fails
 // again may be replayed again. Same unscoped store as the lookup: the job
-// is the caller's own.
-func (s *Service) rerunFailed(ctx context.Context, id string) error {
-	moved, err := s.store.Jobs().Replay(ctx, id)
+// is the caller's own. The re-run is admitted as new work under the
+// submission's ticket; refused, the job stays failed.
+func (s *Service) rerunFailed(ctx context.Context, t admitTicket, id string) error {
+	moved, err := s.rerunAdmitted(ctx, t, id, rerunReplay)
 	if err != nil {
+		if admission.Refused(err) {
+			return err
+		}
 		return fmt.Errorf("idempotency replay: %w", err)
 	}
 	if !moved {
@@ -1394,6 +1424,10 @@ func (s *Service) rerunFailed(ctx context.Context, id string) error {
 }
 
 func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, error) {
+	t, err := s.admitLookup(ctx, pathEnqueue)
+	if err != nil {
+		return "", fmt.Errorf("enqueue: %w", err)
+	}
 	llmTimeout, err := s.validateSubmission(req)
 	if err != nil {
 		return "", fmt.Errorf("enqueue: %w", err)
@@ -1409,7 +1443,7 @@ func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, erro
 	req.IdempotencyKey = idempotencyKeyOf(ctx, req.IdempotencyKey)
 
 	// Same replay contract as Analyze: a key already enqueued wins.
-	if jobID, hit, err := s.dedupeOnIdempotencyKey(ctx, req.IdempotencyKey); err != nil {
+	if jobID, hit, err := s.dedupeOnIdempotencyKey(ctx, t, req.IdempotencyKey); err != nil {
 		return "", fmt.Errorf("enqueue: %w", err)
 	} else if hit {
 		return jobID, nil
@@ -1456,10 +1490,13 @@ func (s *Service) Enqueue(ctx context.Context, req AnalyzeRequest) (string, erro
 		UserLLMTimeout: storage.CallTimeout(llmTimeout),
 	}
 
-	if err := s.Queue.Enqueue(ctx, job); err != nil {
+	if err := s.enqueueAdmitted(ctx, t, job); err != nil {
+		if admission.Refused(err) {
+			return "", fmt.Errorf("enqueue: %w", err)
+		}
 		// Lost the insert race against a concurrent replay; the surviving
 		// job carrying this key is the answer.
-		if jobID, hit, lerr := s.dedupeOnIdempotencyKey(ctx, req.IdempotencyKey); lerr == nil && hit {
+		if jobID, hit, lerr := s.dedupeOnIdempotencyKey(ctx, t, req.IdempotencyKey); lerr == nil && hit {
 			return jobID, nil
 		}
 		return "", err
@@ -2083,12 +2120,21 @@ func (s *Service) ListFeeds(ctx context.Context, filter storage.FeedFilter) ([]*
 // SyncFeed enqueues a feed.sync pipeline job to fetch and process feed items.
 // Deduplication and item enqueueing are handled by the pipeline steps.
 func (s *Service) SyncFeed(ctx context.Context, id string) (string, error) {
+	t, err := s.admitLookup(ctx, pathFeedSync)
+	if err != nil {
+		return "", fmt.Errorf("sync feed: %w", err)
+	}
+	return s.syncFeedAdmitted(ctx, t, id)
+}
+
+// syncFeedAdmitted is SyncFeed under a ticket already taken.
+func (s *Service) syncFeedAdmitted(ctx context.Context, t admitTicket, id string) (string, error) {
 	feed, err := s.Store(ctx).Feeds().Get(ctx, id)
 	if err != nil {
 		return "", fmt.Errorf("feed not found: %w", err)
 	}
 
-	jobID, err := s.Analyze(ctx, AnalyzeRequest{
+	res, err := s.analyzeAdmitted(ctx, t, AnalyzeRequest{
 		Content:  feed.URL,
 		Type:     "url",
 		Pipeline: "feed.sync",
@@ -2097,25 +2143,52 @@ func (s *Service) SyncFeed(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("sync feed: %w", err)
 	}
-	return jobID, nil
+	return res.ID(), nil
 }
 
-// SyncAllFeeds enqueues sync jobs for all active feeds.
-func (s *Service) SyncAllFeeds(ctx context.Context) ([]string, error) {
+// SyncAllFeedsResult is what a sync of every active feed admitted.
+type SyncAllFeedsResult struct {
+	// JobIDs are the feed.sync jobs enqueued, in feed order; nil when
+	// none was.
+	JobIDs []string
+	// NotAdmitted is how many feeds were not synced because admission
+	// refused one; Refusal is that refusal (nil when every feed was
+	// admitted).
+	NotAdmitted int
+	Refusal     error
+}
+
+// SyncAllFeeds enqueues sync jobs for all active feeds under one
+// ticket. It stops at the first admission refusal: the result holds the
+// jobs admitted so far, the feeds left and the refusal; when nothing was
+// admitted the refusal is the error. Any other per-feed error skips that
+// feed, so one broken feed does not stop the rest.
+func (s *Service) SyncAllFeeds(ctx context.Context) (SyncAllFeedsResult, error) {
+	t, err := s.admitLookup(ctx, pathFeedsAll)
+	if err != nil {
+		return SyncAllFeedsResult{}, fmt.Errorf("sync feeds: %w", err)
+	}
 	feeds, err := s.Store(ctx).Feeds().List(ctx, storage.FeedFilter{Status: "active"})
 	if err != nil {
-		return nil, fmt.Errorf("list feeds: %w", err)
+		return SyncAllFeedsResult{}, fmt.Errorf("list feeds: %w", err)
 	}
-	// nil when no feed enqueues: POST /feeds/sync answers job_ids: null.
-	var jobIDs []string //nolint:prealloc // see above; preallocating would answer []
-	for _, f := range feeds {
-		jobID, err := s.SyncFeed(ctx, f.ID)
+	var res SyncAllFeedsResult
+	for i, f := range feeds {
+		jobID, err := s.syncFeedAdmitted(ctx, t, f.ID)
+		if admission.Refused(err) {
+			if len(res.JobIDs) == 0 {
+				return SyncAllFeedsResult{}, err
+			}
+			res.NotAdmitted = len(feeds) - i
+			res.Refusal = err
+			return res, nil
+		}
 		if err != nil {
 			continue
 		}
-		jobIDs = append(jobIDs, jobID)
+		res.JobIDs = append(res.JobIDs, jobID)
 	}
-	return jobIDs, nil
+	return res, nil
 }
 
 // DeleteFeed removes a feed subscription.
@@ -2137,6 +2210,10 @@ func (s *Service) CreateBatch(ctx context.Context, content, format string) (*sto
 		return s.createBatchFromOPML(ctx, content)
 	}
 
+	t, err := s.admitLookup(ctx, pathBatch)
+	if err != nil {
+		return nil, fmt.Errorf("import: %w", err)
+	}
 	records, parseErrors := s.parseBatchRecords(content, format)
 	if len(records)+len(parseErrors) > maxBatchRecords {
 		return nil, fmt.Errorf("batch size %d exceeds limit of %d", len(records)+len(parseErrors), maxBatchRecords)
@@ -2163,12 +2240,13 @@ func (s *Service) CreateBatch(ctx context.Context, content, format string) (*sto
 			batch.Errors = append(batch.Errors, storage.BatchError{Error: "missing content"})
 			continue
 		}
-		jobID, err := s.Analyze(ctx, AnalyzeRequest{
+		res, err := s.analyzeAdmitted(ctx, t, AnalyzeRequest{
 			Content:  rec.Content,
 			Type:     rec.Type,
 			Pipeline: "batch.import",
 			Source:   rec.Source,
 		})
+		jobID := res.ID()
 		if err != nil {
 			batch.Failed++
 			batch.Errors = append(batch.Errors, storage.BatchError{Error: err.Error()})

@@ -207,6 +207,9 @@ func TriageInbox(svc *service.Service) http.HandlerFunc {
 
 		jobID, err := svc.TriageInbox(r.Context(), id, req)
 		if err != nil {
+			if writeAdmissionRefusal(w, err) {
+				return
+			}
 			writeInboxItemError(w, id, err)
 			return
 		}

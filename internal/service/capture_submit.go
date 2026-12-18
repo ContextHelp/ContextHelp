@@ -442,6 +442,10 @@ func invisibleHeadingRune(r rune) bool {
 // on a replay; a failed record keeps the capture (CaptureResult
 // FeedbackErr).
 func (s *Service) SubmitCapture(ctx context.Context, w CaptureWire) (CaptureResult, error) {
+	t, err := s.admitLookup(ctx, pathCapture)
+	if err != nil {
+		return CaptureResult{}, err
+	}
 	req, err := w.analyzeRequest()
 	if err != nil {
 		return CaptureResult{}, err
@@ -450,7 +454,7 @@ func (s *Service) SubmitCapture(ctx context.Context, w CaptureWire) (CaptureResu
 	if err := CheckSuggestionsFeedback(ctx, fb); err != nil {
 		return CaptureResult{}, err
 	}
-	res, err := s.AnalyzeSubmission(ctx, req)
+	res, err := s.analyzeAdmitted(ctx, t, req)
 	if err != nil {
 		return CaptureResult{}, err
 	}
@@ -468,6 +472,10 @@ func (s *Service) SubmitCapture(ctx context.Context, w CaptureWire) (CaptureResu
 // at its link, else at the list URL, and titled by its title field.
 // Feedback is recorded unless the item replayed or was already stored.
 func (s *Service) CaptureItem(ctx context.Context, w CaptureItemWire) (CaptureItemResult, error) {
+	t, err := s.admitLookup(ctx, pathCapture)
+	if err != nil {
+		return CaptureItemResult{}, err
+	}
 	switch {
 	case w.Content == "":
 		return CaptureItemResult{}, ErrCaptureMissingContent
@@ -488,7 +496,7 @@ func (s *Service) CaptureItem(ctx context.Context, w CaptureItemWire) (CaptureIt
 	req := w.apply(w.keep(AnalyzeRequest{
 		Content: w.Content, Type: "text", SuppliedContent: true, Source: source, SourceTitle: w.Fields.Title,
 	}))
-	res, err := s.captureItem(ctx, req, ItemCapture{Source: w.Source, Fields: w.Fields, List: *w.List})
+	res, err := s.captureItem(ctx, t, req, ItemCapture{Source: w.Source, Fields: w.Fields, List: *w.List})
 	if err != nil {
 		return CaptureItemResult{}, err
 	}

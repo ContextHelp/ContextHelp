@@ -1,0 +1,192 @@
+package service
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync"
+	"time"
+
+	"github.com/ideacrafterslabs/ctxt/internal/admission"
+	"github.com/ideacrafterslabs/ctxt/internal/jobs"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
+)
+
+// Admission is the one component every path that creates or re-runs a
+// job goes through, so the rules cannot differ by route. Each entry
+// takes a ticket from admitLookup first, before any hash, lookup or
+// store read; only admitLookup makes a valid ticket, so a path that
+// skips the lookup rule cannot enqueue.
+
+// admitPath names the entry a ticket was taken at.
+type admitPath string
+
+const (
+	pathCapture   admitPath = "capture"
+	pathAnalyze   admitPath = "analyze"
+	pathEnqueue   admitPath = "enqueue"
+	pathBatch     admitPath = "batch"
+	pathFeedSync  admitPath = "feed_sync"
+	pathFeedsAll  admitPath = "feeds_sync_all"
+	pathImporter  admitPath = "importer"
+	pathInbox     admitPath = "inbox"
+	pathTriage    admitPath = "triage"
+	pathReprocess admitPath = "reprocess"
+	pathRetry     admitPath = "retry"
+)
+
+// Admission thresholds. Constants: an operator never raises them.
+const (
+	// LookupsPerMinute is H1: every call to a job-creating path takes a
+	// token at its entry, so dedup and idempotency answers are bounded.
+	LookupsPerMinute = 600
+)
+
+// admitTicket is what admitLookup hands an entry: the caller's scope
+// key and the path. The zero ticket is refused by every gate.
+type admitTicket struct {
+	scope admission.Scope
+	path  admitPath
+	valid bool
+}
+
+// admitter holds the admission state of one Service: the clock and the
+// buckets.
+type admitter struct {
+	mu      sync.Mutex
+	now     func() time.Time
+	lookups *admission.Buckets
+}
+
+func newAdmitter(now func() time.Time) *admitter {
+	if now == nil {
+		now = time.Now
+	}
+	a := &admitter{now: now}
+	clock := func() time.Time { return a.clock() }
+	a.lookups = admission.NewBuckets(admission.Rule{PerMinute: LookupsPerMinute, Burst: LookupsPerMinute}, clock)
+	return a
+}
+
+func (a *admitter) clock() time.Time {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.now()
+}
+
+// admit is the service's admitter, made on first use.
+func (s *Service) admit() *admitter {
+	s.admitOnce.Do(func() {
+		if s.admission == nil {
+			s.admission = newAdmitter(nil)
+		}
+	})
+	return s.admission
+}
+
+// SetAdmissionClock sets the clock admission's buckets and windows read;
+// tests drive it. Buckets already filled keep their tokens.
+func (s *Service) SetAdmissionClock(now func() time.Time) {
+	a := s.admit()
+	a.mu.Lock()
+	a.now = now
+	a.mu.Unlock()
+}
+
+// scopeOf is the caller's scope key. A system mark counts only with the
+// unrestricted viewer: a restricted viewer carrying one keeps its
+// principal key.
+func scopeOf(ctx context.Context) admission.Scope {
+	v, ok := sharing.FromContext(ctx)
+	if !ok || v.IsUnrestricted() {
+		if name := admission.SystemCaller(ctx); name != "" {
+			return admission.Scope{Class: admission.ClassSystem, ID: name}
+		}
+		return admission.Scope{Class: admission.ClassOwner}
+	}
+	if v.PrincipalID() == "" {
+		return admission.Scope{Class: admission.ClassUnresolved}
+	}
+	return admission.Scope{Class: admission.ClassPrincipal, ID: v.PrincipalID()}
+}
+
+// admitLookup resolves the caller's scope key and takes one lookup
+// token. Called first at every entry.
+func (s *Service) admitLookup(ctx context.Context, path admitPath) (admitTicket, error) {
+	scope := scopeOf(ctx)
+	if ok, wait := s.admit().lookups.Take(scope.String()); !ok {
+		return admitTicket{}, &admission.RateLimitedError{
+			Scope: admission.ScopePrincipalLookup, Limit: LookupsPerMinute, Window: time.Minute, RetryAfter: wait,
+		}
+	}
+	return admitTicket{scope: scope, path: path, valid: true}, nil
+}
+
+// errZeroTicket is the internal error a gate answers a ticket not made
+// by admitLookup.
+var errZeroTicket = errors.New("admission: no ticket")
+
+// admitNew runs the gates for new work under t. Nothing is taken when
+// it refuses.
+func (s *Service) admitNew(_ context.Context, t admitTicket) error {
+	if !t.valid {
+		return errZeroTicket
+	}
+	return nil
+}
+
+// enqueueAdmitted admits job under t and enqueues it, recording the
+// ticket's scope on it.
+func (s *Service) enqueueAdmitted(ctx context.Context, t admitTicket, job *storage.Job) error {
+	if err := s.admitNew(ctx, t); err != nil {
+		return err
+	}
+	job.AdmissionScope = t.scope.String()
+	return s.Queue.Enqueue(ctx, job)
+}
+
+// rerun is how rerunAdmitted re-runs a job.
+type rerun int
+
+const (
+	// rerunReplay moves a failed job back to pending under its
+	// idempotency key (counted as a replay).
+	rerunReplay rerun = iota
+	// rerunRetry is an explicit retry of a failed job.
+	rerunRetry
+)
+
+// rerunAdmitted admits a re-run of job id under t, then replays or
+// retries it. moved reports whether a replay moved the job (a replay of
+// a job no longer failed moves nothing).
+func (s *Service) rerunAdmitted(ctx context.Context, t admitTicket, id string, how rerun) (moved bool, err error) {
+	if err := s.admitNew(ctx, t); err != nil {
+		return false, err
+	}
+	switch how {
+	case rerunReplay:
+		return s.store.Jobs().Replay(ctx, id)
+	case rerunRetry:
+		return true, s.Queue.Retry(ctx, id)
+	}
+	return false, fmt.Errorf("admission: unknown rerun %d", how)
+}
+
+// enqueueReprocessAdmitted admits a reprocess task under t and enqueues
+// it, recording the ticket's scope on it.
+func (s *Service) enqueueReprocessAdmitted(ctx context.Context, t admitTicket, id, step string) (*storage.Job, error) {
+	if err := s.admitNew(ctx, t); err != nil {
+		return nil, err
+	}
+	return s.Queue.EnqueueReprocess(jobs.WithAdmissionScope(ctx, t.scope.String()), id, step)
+}
+
+// admitStore admits a write that stores an object and creates no
+// pending job (the inbox): the burst rules only.
+func (s *Service) admitStore(_ context.Context, t admitTicket) error {
+	if !t.valid {
+		return errZeroTicket
+	}
+	return nil
+}

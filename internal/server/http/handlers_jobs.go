@@ -54,6 +54,9 @@ func RetryJob(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		id := chi.URLParam(r, "id")
 		if err := svc.RetryJob(r.Context(), id); err != nil {
+			if writeAdmissionRefusal(w, err) {
+				return
+			}
 			switch {
 			case errors.Is(err, storage.ErrNotFound):
 				WriteError(w, http.StatusNotFound, CodeNotFound, err.Error())
