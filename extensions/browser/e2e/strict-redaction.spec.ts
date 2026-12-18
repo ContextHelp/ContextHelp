@@ -49,7 +49,7 @@ async function choosePreset(extension: { context: { newPage(): Promise<Page> }; 
   const options = await extension.context.newPage();
   await options.goto(extension.getURL('options.html'));
   await settingsPage(options, 'Privacy');
-  await options.getByRole('radiogroup', { name: 'Redact secret-shaped text before sending' }).getByRole('radio', { name: preset }).click();
+  await options.getByRole('radiogroup', { name: 'Redact before sending' }).getByRole('radio', { name: preset }).click();
   await savePage(options);
   await options.close();
 }

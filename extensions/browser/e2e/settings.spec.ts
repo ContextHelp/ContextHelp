@@ -97,7 +97,7 @@ test('Privacy: lookups, domains as chips, the four presets, review of queued cap
   await expect(review).toBeChecked();
   await expect(options.getByText('On: queued captures wait in Recent until you confirm them.')).toBeVisible();
 
-  const presets = options.getByRole('radiogroup', { name: 'Redact secret-shaped text before sending' });
+  const presets = options.getByRole('radiogroup', { name: 'Redact before sending' });
   await expect(presets.getByRole('radio')).toHaveText(['Default', 'Strict', 'Minimal', 'Off']);
   await expect(presets.getByRole('radio', { name: 'Default' })).toBeChecked();
   await expect(options.getByText('Default removes secrets only (best effort).', { exact: false })).toBeVisible();
@@ -156,7 +156,7 @@ test.describe('redaction on the way out', () => {
     const options = await optionsPage(extension);
     await settingsPage(options, 'Privacy');
     await options
-      .getByRole('radiogroup', { name: 'Redact secret-shaped text before sending' })
+      .getByRole('radiogroup', { name: 'Redact before sending' })
       .getByRole('radio', { name: 'Strict' })
       .click();
     await savePage(options);

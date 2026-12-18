@@ -27,7 +27,7 @@ const PRESET_HELP: Record<RedactPreset, string> = {
 
 /** What every preset but Off covers, and what it does not. */
 const PRESET_SCOPE =
-  'Secrets are text shaped like API keys and tokens, passwords, card numbers and US social security numbers. Covers the title, note, hints and captured text this extension sends; page addresses are sent as they are, and pages the server fetches itself are not covered.';
+  'Secrets are text shaped like API keys and tokens, passwords, card numbers and US social security numbers. Covers the title, note, hints, mentions and captured text this extension sends; Strict also clears personal data from the selectors of picked elements. Page addresses are sent as they are, and pages the server fetches itself are not covered.';
 
 /** The tabs grant was refused when lookups were turned on. */
 const TABS_DENIED = 'Lookups stay off: the browser did not allow reading the address of your tabs.';

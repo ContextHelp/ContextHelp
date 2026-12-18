@@ -47,7 +47,7 @@ const mockDb: StorageAdapter = {
   watch: () => () => undefined,
 };
 
-const REDACT_LABEL = 'Redact secret-shaped text before sending';
+const REDACT_LABEL = 'Redact before sending';
 
 let mockToken: BoundToken = { origin: '', token: '' };
 let mockActive: PickedProfile | null = null;
@@ -1003,6 +1003,13 @@ describe('Open ctxt in page', () => {
 });
 
 describe('Privacy page', () => {
+  it('scope: names every field redacted, mentions and Strict selectors included', async () => {
+    await onPage('Privacy');
+    const scope = document.getElementById(presets().getAttribute('aria-describedby')!)!;
+    expect(scope.textContent).toMatch(/title, note, hints, mentions and captured text/);
+    expect(scope.textContent).toMatch(/Strict also clears personal data from the selectors of picked elements/);
+  });
+
   const presets = () => screen.getByRole('radiogroup', { name: REDACT_LABEL });
   const preset = () =>
     within(presets())

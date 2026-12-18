@@ -15,7 +15,7 @@ export const LABELS: Record<keyof SettingsFieldsPatch, string> = {
   domainAllow: 'Only capture on these domains',
   domainDeny: 'Never capture on these domains',
   lookupsEnabled: 'Look up the page you are on',
-  redactPreset: 'Redact secret-shaped text before sending',
+  redactPreset: 'Redact before sending',
   redactCustom: 'Also redact this exact text',
   defaultHighlightStance: 'Default stance for highlights',
   defaultStance: 'Default stance for page and element captures',
