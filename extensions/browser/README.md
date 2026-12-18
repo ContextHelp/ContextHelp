@@ -352,8 +352,9 @@ the worker resends each one to the new server as Resend would (same key,
 the profile and pipeline stamped again for that server, its daily limit
 counted); one the new server refuses stays held and is not tried again
 until the server changes once more. Only captures held after it was turned
-off are resent (with it off already, after the worker started): those held
-before stay held for you to resend or discard.
+off are resent: the time it was turned off is kept in extension storage,
+so a worker restart resends none held before; those stay held for you to
+resend or discard. Turning it on clears that time.
 
 ## Where ctxt opens
 
@@ -367,15 +368,18 @@ calls `runtime.openOptionsPage()` (a test refuses that call anywhere in
 `src/`).
 
 **Settings in the side panel.** The header's gear ("Settings"), and the
-"Open options" button shown under the header while the server is
+"Open settings" button shown under the header while the server is
 unreachable or rejects the token, open no tab: the panel shows the
 settings root in place of the capture form, under the same header (the
 nav and footer hidden), in a region named "Settings"; the root's Back
 returns to the form. The form's draft is kept. Focus moves to the
-settings' title, and closing them returns it to where it was; a route
-handed to the panel (a gesture, a related object) leaves them. Both open
-them with one function, `openSettings`
-(`src/entrypoints/sidepanel/Sidebar.tsx`). The options page and the panel
+settings' title, and closing them returns it to where it was, or to the
+gear when that place is gone; a route handed to the panel (a gesture, a
+related object) leaves them. The gear says whether they are open
+(`aria-expanded`) and closes them when pressed again; "Open settings" is
+hidden while they show. All open them with one function, `openSettings`
+(`src/entrypoints/sidepanel/Sidebar.tsx`), which can open a page directly:
+the lookups-off banner opens Privacy. The options page and the panel
 mount the same view (`Settings`, `src/entrypoints/options/`), whose width
 comes from its container.
 
@@ -513,8 +517,9 @@ background script also toggles the sidebar once.
   `internal/ambient/redact/pii_parity_test.go`). The exception is IPv6:
   both replace a compressed address whole (`2001:db8::8a2e:370:7334` is one
   `<IP>`) and leave a bare `::` alone, but the extension keeps its own
-  pattern, which leaves a zone id (`%eth0`) after the address and, in the
-  full IPv4-mapped form, replaces only the IPv4 part. An element's selector names a place on the page, not
+  pattern, which leaves a zone id (`%eth0`) after the address. A full
+  address with an IPv4 tail (`2001:db8:1:2:3:4:192.0.2.1`) is one `<IP>` in
+  both. An element's selector names a place on the page, not
   page text; under Strict the same rules still run on each id and class in
   it, escapes undone, and a match gives way to its label, CSS-escaped.
   Names and postal addresses are not removed by any preset. The AWS
@@ -523,9 +528,6 @@ background script also toggles the sidebar once.
   read as patterns, and applied with every preset but Off.
 - While the preset cannot be read, captures are sent with Default; while
   the exact text cannot be read, with none.
-- An update from the build with a redaction on/off switch sets Default,
-  whatever the switch held: an update never redacts less, and Off is only
-  ever picked by you. Review of queued captures starts on.
 - The worker enforces both before sending anything about a page, whichever
   page asked (`src/models/outbound.ts`): capture staging, note to inbox and
   the `capture.submit` job check the page host, and an item's link host,
@@ -634,7 +636,12 @@ later full-tab page) and in-page UI. They never import from
   the edge of fields, checkboxes, radios and the switch's off track: their
   only boundary, so 3:1 on every surface. Hover (`--accent`), pressed
   (`--accent-pressed`, a 1.1:1 step past hover), `--raised` and
-  `--disabled` are four different values in each scheme. `src/ui/theme.css` maps them onto the
+  `--disabled` are four different values in each scheme. `--success-border`
+  edges the Captured before banner; `--elevation-pop`, `-card` and `-bar`
+  are the shadows of a list over a field, the in-page card and the picker
+  bar (`shadow-elevation-*`). The side panel paints no background of its
+  own: the page body takes the browser's panel colour (`color-scheme:
+  light dark`), and only cards, fields and banners draw a fill. `src/ui/theme.css` maps them onto the
   Tailwind theme (`bg-primary`, `bg-stance-agree`, `rounded-md`) and holds
   the faces and the type scale (`text-caption` 11, `text-label` 12,
   `text-small` 13, `text-body` 14, `text-title` 16, `text-h1` 20). Change a
@@ -680,9 +687,9 @@ later full-tab page) and in-page UI. They never import from
   the picked stance again (or Delete/Backspace) clears it. Each radio is
   named by position and label ("2 of 5, Lean agree"). Three sizes, each an
   appearance of the control: `full` (in-page card, options defaults: icon
-  and label), `compact` (side panel: swatch with an icon; dashed outlines
-  and "optional · none set" until picked), `toolbar` (capture mode: large).
-  Items sit 6px apart at every size, room for the focus ring. The size sets the scale only; what each stance draws is the
+  and label; 34px tiles), `compact` (side panel: 36px tiles, 8px apart,
+  "keys 1 to 5" beside them), `toolbar` (capture mode: large). Items sit
+  at least 6px apart at every size, room for the focus ring. The size sets the scale only; what each stance draws is the
   stance style from options (swatch, emoji, icon and label, or face), the
   same at every size, read from `StanceStyleProvider` (face when none is
   provided, or for a style not offered). Extension pages provide the saved
@@ -1100,7 +1107,7 @@ fixtures and the options, side panel and badge helpers.
 
 | Spec | Checks | State |
 | --- | --- | --- |
-| `surface` | side panel and the settings root render; no popup; Open ctxt in offers Side panel (chosen) and Window, no Brave hint; with default settings the worker leaves the toolbar click to the browser's side panel; a stored choice that fails the check reads as side panel; the sidebar's "Open options" shows settings in the panel in place of the capture form, no tab, focus on their title, Back from a page to its row and from the root to the form | runs |
+| `surface` | side panel and the settings root render; no popup; Open ctxt in offers Side panel (chosen) and Window, no Brave hint; with default settings the worker leaves the toolbar click to the browser's side panel; a stored choice that fails the check reads as side panel; the sidebar's "Open settings" shows settings in the panel in place of the capture form, no tab, focus on their title, Back from a page to its row and from the root to the form | runs |
 | `settings` | the root, light and dark: four rows with summaries, cards in the scheme's tokens; Tab and Enter open a page, Back returns focus to its row; save bar clean, dirty, Cancel; Open ctxt in tiles, arrows, saved; Privacy: switches, domain chips, presets, review on, kept after a reload; Defaults against dpkms: profile and pipeline lists, the picker open, saved; Strict: an email in a note reaches dpkms as `<EMAIL>` | runs |
 | `options` | Test connection on the Servers page, in the side panel with a server URL that is not valid and on the options page with a token dpkms rejects (401): the result beside the button, the field marked invalid with its message, and focused | runs |
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
@@ -2214,7 +2221,10 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
   the server then updates that object in place, however old. Otherwise
   "Capture page"; Selection always says "Capture selection", and Element
   follows its list (below). With no profile picked or set, it stays
-  "Capture page". The words come from `primaryLabel` in
+  "Capture page". Update and the captured-before date read every match of
+  the lookup, a page of 100 at a time (up to 1,000 for the date); past
+  that, one targeted read for the source key decides Update. The words
+  come from `primaryLabel` in
   `capture/primary.ts`, read through `submitLabel` (below). The page's read carries the canonical URL it was
   looked up for; a read about another page (one from before a tab switch,
   kept while the next read is in flight or has failed) shows no banner and
