@@ -327,8 +327,15 @@ func (s *Service) persistReanalysis(ctx context.Context, draft *storage.Knowledg
 	if err := s.writeUserMentionEdges(ctx, draft); err != nil {
 		slog.Warn("reanalyze: mention edges not written", "object", draft.ID, "err", err)
 	}
+	// The fan-out runs under the system scope the worker marked ctx with
+	// (fanOutContext), as the worker's own fan-out does: the entity pages
+	// and reverse edges it maintains are derived for the store, not
+	// written as the job's principal sees it. Under a restricted principal
+	// it would rewrite a page it sees from the rendered sources only (a
+	// whole-object write the scoped store refuses) and create a second
+	// page beside one hidden from it.
 	if s.Cfg.FanOut.Enabled && !opts.noFanOut {
-		if _, err := s.FanOut(ctx, draft.ID); err != nil {
+		if _, err := s.FanOut(fanOutContext(ctx), draft.ID); err != nil {
 			slog.Warn("reanalyze: fan-out failed", "object", draft.ID, "err", err)
 		}
 	}

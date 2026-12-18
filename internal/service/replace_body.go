@@ -513,16 +513,40 @@ func (s *Service) dropStaleVectors(ctx context.Context, id string) {
 // SetReplaceBody): a refusal is a pipeline.PermanentError, so the job
 // fails at once with its reason instead of retrying. It runs under the
 // viewer the worker bound ctx to (the job's, JobScope); scope gives a
-// context that carries none its viewer.
+// context that carries none its viewer, and is the scope the fan-out
+// after the replacement runs under (withFanOutScope).
 func (s *Service) ReplaceBodyHook(scope func(context.Context) context.Context) func(context.Context, string, storageutil.BodyReplacement) (storageutil.ReplaceOutcome, error) {
 	return func(ctx context.Context, id string, r storageutil.BodyReplacement) (storageutil.ReplaceOutcome, error) {
 		if _, ok := sharing.FromContext(ctx); !ok && scope != nil {
 			ctx = scope(ctx)
 		}
+		ctx = withFanOutScope(ctx, scope)
 		out, err := s.ReplaceBody(ctx, id, r)
 		if errors.Is(err, upgrade.ErrCannotReanalyze) || errors.Is(err, storage.ErrObjectHeld) {
 			return out, &pipeline.PermanentError{Err: err}
 		}
 		return out, err
 	}
+}
+
+type fanOutScopeCtx struct{}
+
+// withFanOutScope marks ctx with scope, the system scope the caller (the
+// worker) runs housekeeping under: the fan-out after a reanalysis runs
+// under it (fanOutContext), as the worker's own fan-out does, whatever
+// viewer the job bound ctx to. A nil scope marks nothing.
+func withFanOutScope(ctx context.Context, scope func(context.Context) context.Context) context.Context {
+	if scope == nil {
+		return ctx
+	}
+	return context.WithValue(ctx, fanOutScopeCtx{}, scope)
+}
+
+// fanOutContext is ctx under the scope withFanOutScope marked it with, or
+// ctx itself when none was.
+func fanOutContext(ctx context.Context) context.Context {
+	if scope, ok := ctx.Value(fanOutScopeCtx{}).(func(context.Context) context.Context); ok {
+		return scope(ctx)
+	}
+	return ctx
 }
