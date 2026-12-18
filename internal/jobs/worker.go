@@ -746,29 +746,41 @@ func (p *WorkerPool) failPanicked(ctx context.Context, job *storage.Job, reason 
 	}
 }
 
+// heldHashHops bounds how many derived hashes (HeldContentHash)
+// reinforceByContentHash follows past objects the submitter cannot see.
+const heldHashHops = 8
+
 // reinforceByContentHash settles job against the object already stored
 // under draft's content hash (in draft's profile), and reports true when
 // it reinforced that object (or a failed lookup settled the job). It
-// reports false, with the job untouched, when no object holds the hash.
+// reports false, with the job untouched but for the hash, when no object
+// the submitter sees holds the hash.
+//
 // An object the submitter cannot see is no match: the submission must
-// not reach it, nor may its outcome tell the submitter it exists, so the
-// job goes on to store an object of its own, without the hash, which
-// stays with the object that holds it, as a body replacement does.
+// not reach it, nor may its outcome tell the submitter it exists. The
+// hash stays with it, and the draft takes the derived hash
+// (storageutil.HeldContentHash) instead, looked up the same way: a
+// repeat of the content then reinforces the submitter's own object,
+// exactly as a repeat of content no one holds does. After heldHashHops
+// hidden holders the draft takes no hash, as a body replacement does.
 func (p *WorkerPool) reinforceByContentHash(ctx context.Context, job *storage.Job, draft *storage.KnowledgeObject, durationMs int64) bool {
-	existing, err := p.store.Objects().GetByContentHash(ctx, draft.ContentHash, draft.ProfileID)
-	if err != nil || existing == nil {
-		return false
+	for range heldHashHops {
+		existing, err := p.store.Objects().GetByContentHash(ctx, draft.ContentHash, draft.ProfileID)
+		if err != nil || existing == nil {
+			return false
+		}
+		hidden, settled := p.hiddenFromSubmitter(ctx, job, existing.ID)
+		if settled {
+			return true
+		}
+		if !hidden {
+			p.reinforceExisting(ctx, job, draft, durationMs)
+			return true
+		}
+		draft.ContentHash = storageutil.HeldContentHash(draft.ContentHash)
 	}
-	hidden, settled := p.hiddenFromSubmitter(ctx, job, existing.ID)
-	if settled {
-		return true
-	}
-	if hidden {
-		draft.ContentHash = ""
-		return false
-	}
-	p.reinforceExisting(ctx, job, draft, durationMs)
-	return true
+	draft.ContentHash = ""
+	return false
 }
 
 func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {

@@ -74,6 +74,17 @@ func draftHashInput(rawContent string, metadata map[string]any) string {
 	return rawContent
 }
 
+// HeldContentHash is the content hash an object takes in place of hash
+// when an object its writer cannot see already holds hash: a one-way
+// derivation, so a repeat of the content finds the writer's object
+// through it, as a repeat of content no one holds finds it through hash,
+// and the writer learns nothing of the hidden holder. It is keyed when
+// hash is (KeyedContentHash), and says no more about the content.
+func HeldContentHash(hash string) string {
+	h := sha256.Sum256([]byte("held\x00" + hash))
+	return hex.EncodeToString(h[:])
+}
+
 type sealHashKeyCtx struct{}
 
 // WithSealHashKey marks ctx as the run of a capture that is to be

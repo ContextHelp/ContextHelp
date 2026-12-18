@@ -224,8 +224,9 @@ func TestReplaceBodyHook_RunsUnderBoundViewer(t *testing.T) {
 // A restricted principal that submits, with no key, content an object it
 // cannot see already holds gets what fresh content gets: the job
 // completes with an object of its own, and nothing in the job or the
-// events names the hidden object, which is left as it was. The new
-// object stores no content hash, the hidden object keeps it.
+// events names the hidden object, which is left as it was. The hidden
+// object keeps the content hash; the new object stores the hash derived
+// from it (storageutil.HeldContentHash), by which a repeat finds it.
 func TestHashJob_HiddenHolderLeavesOutcomeAsFresh(t *testing.T) {
 	const hiddenBody = "okapi browses in the rainforest"
 	for _, c := range []struct{ name, body string }{{"held by hidden object", hiddenBody}, {"fresh", rbBodyV2}} {
@@ -250,7 +251,7 @@ func TestHashJob_HiddenHolderLeavesOutcomeAsFresh(t *testing.T) {
 			assert.Equal(t, c.body, own.RawContent)
 			assert.Equal(t, "writer note", own.InboxNote)
 			if c.body == hiddenBody {
-				assert.Empty(t, own.ContentHash, "the hash stays with the object that holds it")
+				assert.Equal(t, storageutil.HeldContentHash(hidden.ContentHash), own.ContentHash, "the hash stays with the object that holds it")
 			}
 
 			after := regrGet(t, driver, hidden.ID)
