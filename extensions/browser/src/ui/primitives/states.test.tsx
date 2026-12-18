@@ -305,6 +305,28 @@ describe('switch', () => {
     expect(await restingOn(track(), container, ['background', 'background-color'])).toBe('var(--foreground)');
   });
 
+  it('off: the track has an edge in the field edge colour (3:1); on and disabled: none', async () => {
+    const edge = /^inset 0 0 0 1px var\(.*--input\b/;
+    const { container, rerender } = render(<Switch aria-label="x" />);
+    const track = () => screen.getByRole('switch');
+    expect(await restingOn(track(), container, '--tw-shadow')).toMatch(edge);
+    rerender(<Switch aria-label="x" checked />);
+    expect(await restingOn(track(), container, '--tw-shadow')).not.toMatch(edge);
+    rerender(<Switch aria-label="x" disabled />);
+    expect(await restingOn(track(), container, '--tw-shadow')).not.toMatch(edge);
+  });
+
+  it('off: the thumb has the same edge, so its place on the track shows (3:1 on the thumb)', async () => {
+    const edge = /^0 0 0 1px var\(.*--input\b/;
+    const { container, rerender } = render(<Switch aria-label="x" />);
+    const thumb = () => container.querySelector('[data-slot=switch-thumb]')!;
+    expect(await restingOn(thumb(), container, '--tw-shadow')).toMatch(edge);
+    rerender(<Switch aria-label="x" checked />);
+    expect(await restingOn(thumb(), container, '--tw-shadow')).not.toMatch(edge);
+    rerender(<Switch aria-label="x" disabled />);
+    expect(await restingOn(thumb(), container, '--tw-shadow')).not.toMatch(edge);
+  });
+
   it('a checked checkbox, disabled: the disabled fill, not the accent', async () => {
     const { container } = render(<Checkbox aria-label="x" disabled defaultChecked />);
     const c = screen.getByRole('checkbox');
