@@ -75,7 +75,7 @@ describe('SettingsService.get', () => {
       defaultStance: ok(null),
       openIn: ok('panel'),
       reviewQueued: ok(true),
-      stanceStyle: 'face',
+      stanceStyle: 'thumbs',
       hasToken: true,
     });
     expect(JSON.stringify(view)).not.toContain(TOKEN);
@@ -348,15 +348,15 @@ describe('SettingsService: stance style', () => {
     return { adapter, service, onChanged, onWritten };
   }
 
-  it('is face while none is picked, and writes nothing for it', async () => {
+  it('is thumbs and faces while none is picked, and writes nothing for it', async () => {
     const { adapter, service } = onDatabase();
-    expect((await service.get()).stanceStyle).toBe('face');
+    expect((await service.get()).stanceStyle).toBe('thumbs');
     const raw = persisted<unknown>('exo.rating.appearance.stance', null, { adapter });
     await raw.ready;
     expect(raw.get()).toBeNull();
   });
 
-  it('a style stored before the default moved to face stays as stored', async () => {
+  it('a style stored before the default moved to thumbs and faces stays as stored', async () => {
     const adapter = createMemoryStorageAdapter();
     const raw = persisted<unknown>('exo.rating.appearance.stance', null, { adapter });
     await raw.ready;
@@ -381,16 +381,16 @@ describe('SettingsService: stance style', () => {
   it.each(['sparkles', '', 7, null])('refuses %p, writing nothing', async (style) => {
     const { service, onChanged } = onDatabase();
     await expect(service.update({ stanceStyle: style as never })).rejects.toThrow('settings: stanceStyle: not a stance style');
-    expect((await service.get()).stanceStyle).toBe('face');
+    expect((await service.get()).stanceStyle).toBe('thumbs');
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  it('a stored style it does not offer reads as face', async () => {
+  it('a stored style it does not offer reads as thumbs and faces', async () => {
     const adapter = createMemoryStorageAdapter();
     const raw = persisted<unknown>('exo.rating.appearance.stance', null, { adapter });
     await raw.ready;
     await raw.set('sparkles');
-    expect((await onDatabase(adapter).service.get()).stanceStyle).toBe('face');
+    expect((await onDatabase(adapter).service.get()).stanceStyle).toBe('thumbs');
   });
 });
 

@@ -50,10 +50,10 @@ describe('LiveStanceStyle', () => {
     await waitFor(() => expect(drawn()).toBe('emoji'));
   });
 
-  it('face until the worker answers', () => {
+  it('thumbs and faces until the worker answers', () => {
     const w = worker(new Promise<never>(() => undefined));
     page(w);
-    expect(drawn()).toBe('face');
+    expect(drawn()).toBe('thumbs');
   });
 
   it('reads again after a settings write and redraws', async () => {

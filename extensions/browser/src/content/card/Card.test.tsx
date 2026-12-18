@@ -289,19 +289,19 @@ describe('stance style', () => {
     expect(style(w.root())).toBe('face');
   });
 
-  it('face while the answer carries none', async () => {
+  it('thumbs and faces while the answer carries none', async () => {
     w = world();
     select();
     await release();
-    expect(style(w.root())).toBe('face');
+    expect(style(w.root())).toBe('thumbs');
   });
 
-  it('a style it does not know draws face', async () => {
+  it('a style it does not know draws thumbs and faces', async () => {
     w = world();
     w.state.stanceStyle = 'sparkles';
     select();
     await release();
-    expect(style(w.root())).toBe('face');
+    expect(style(w.root())).toBe('thumbs');
   });
 
   it('a style changed in options applies to the next card', async () => {
@@ -1298,7 +1298,7 @@ describe('the card acts only on the user: untrusted events inside it do nothing'
 });
 
 describe('stance', () => {
-  it('named Stance with its keys beside it, drawn in faces by default', async () => {
+  it('named Stance with its keys beside it, drawn in thumbs and faces by default', async () => {
     w = world('neutral');
     select();
     await release();
@@ -1306,7 +1306,7 @@ describe('stance', () => {
     const group = within(w.root()).getByRole('radiogroup', { name: 'Stance' });
     const label = w.root().querySelector(`[id="${group.getAttribute('aria-labelledby')}"]`)!;
     expect(label.parentElement?.textContent).toBe('Stance · keys 1 to 5');
-    expect(group.getAttribute('data-appearance')).toBe('face');
+    expect(group.getAttribute('data-appearance')).toBe('thumbs');
   });
 
   it('the picked face carries a ring in its own colour; no face fades', async () => {

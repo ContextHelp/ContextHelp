@@ -4,7 +4,7 @@ import type { Profile } from '../../api/types';
 import { classesIn, installDomShims } from '../testing/dom';
 import { buildCss, rules } from '../testing/tailwind';
 import type { Stance } from '../stance';
-import { ratingSheet } from '@exo/rating/styles';
+import { ratingCss, ratingSheet } from '@exo/rating/styles';
 import { mountInShadow } from '../shadow';
 import { StanceStyleProvider } from './StancePicker';
 import { STANCE_STYLES } from '../stance';
@@ -396,10 +396,10 @@ describe('StancePicker', () => {
     ['toolbar', 'lg'],
   ] as const;
 
-  it.each(SCALE)('with no style given, %s draws faces at control size %s', (size, controlSize) => {
+  it.each(SCALE)('with no style given, %s draws thumbs and faces at control size %s', (size, controlSize) => {
     render(<StancePicker value={null} onChange={() => {}} size={size} />);
     const group = screen.getByRole('radiogroup', { name: 'Stance' });
-    expect(group.getAttribute('data-appearance')).toBe('face');
+    expect(group.getAttribute('data-appearance')).toBe('thumbs');
     expect(group.getAttribute('data-size')).toBe(controlSize);
   });
 
@@ -418,13 +418,60 @@ describe('StancePicker', () => {
     },
   );
 
-  it('a style it does not know draws faces', () => {
+  it('a style it does not know draws thumbs and faces', () => {
     render(
       <StanceStyleProvider value={'sparkles' as never}>
         <StancePicker value={null} onChange={() => {}} />
       </StanceStyleProvider>,
     );
-    expect(screen.getByRole('radiogroup', { name: 'Stance' }).getAttribute('data-appearance')).toBe('face');
+    expect(screen.getByRole('radiogroup', { name: 'Stance' }).getAttribute('data-appearance')).toBe('thumbs');
+  });
+
+  // The design's line icons, in key order: thumbs up, smile, meh, frown, thumbs down.
+  const THUMBS_PATHS = [
+    ['M7 10v12M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88Z'],
+    ['M8.5 14c1 1.4 2.2 2 3.5 2s2.5-.6 3.5-2M9 9.5h.01M15 9.5h.01'],
+    ['M8.5 15.5h7M9 9.5h.01M15 9.5h.01'],
+    ['M8.5 16.5c1-1.4 2.2-2 3.5-2s2.5.6 3.5 2M9 9.5h.01M15 9.5h.01'],
+    ['M17 14V2M9 18.12 10 14H4.17a2 2 0 0 1-1.92-2.56l2.33-8A2 2 0 0 1 6.5 2H20a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-2.76a2 2 0 0 0-1.79 1.11L12 22a3.13 3.13 0 0 1-3-3.88Z'],
+  ];
+
+  it('the default draws thumbs up at agree, smile, meh, frown, thumbs down at disagree, stroke 2', () => {
+    render(<StancePicker value={null} onChange={() => {}} size="compact" />);
+    const items = screen.getAllByRole('radio');
+    expect(items.map((i) => Array.from(i.querySelectorAll('svg path')).map((p) => p.getAttribute('d')))).toEqual(THUMBS_PATHS);
+    // The three faces are drawn on a circle; the thumbs are not.
+    expect(items.map((i) => i.querySelectorAll('svg circle').length)).toEqual([0, 1, 1, 1, 0]);
+    for (const i of items) expect(i.querySelector('svg')!.getAttribute('stroke-width')).toBe('2');
+  });
+
+  it('in the panel the icons are 18px on the 36px tiles, for thumbs and for faces', () => {
+    for (const style of ['thumbs', 'face'] as const) {
+      const { unmount } = render(
+        <StanceStyleProvider value={style}>
+          <StancePicker value={null} onChange={() => {}} size="compact" />
+        </StanceStyleProvider>,
+      );
+      for (const i of screen.getAllByRole('radio')) expect(i.className.split(/\s+/)).toContain('[&_svg]:size-[18px]');
+      unmount();
+    }
+  });
+
+  it('Faces draws the five faces', () => {
+    render(
+      <StanceStyleProvider value="face">
+        <StancePicker value={null} onChange={() => {}} />
+      </StanceStyleProvider>,
+    );
+    expect(screen.getAllByRole('radio').map((i) => i.querySelectorAll('svg circle').length)).toEqual([1, 1, 1, 1, 1]);
+  });
+
+  it('thumbs and faces share every rule the face set has', () => {
+    const css = ratingCss();
+    const faceRules = css.match(/\[data-appearance=face\][^{]*\{/g) ?? [];
+    const thumbsRules = css.match(/\[data-appearance=thumbs\][^{]*\{/g) ?? [];
+    expect(faceRules.length).toBeGreaterThan(0);
+    expect(thumbsRules.map((r) => r.replace(/thumbs/g, 'face'))).toEqual(faceRules);
   });
 
   it('a new style redraws a picker already shown, keeping its pick', () => {

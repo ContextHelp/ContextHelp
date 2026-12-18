@@ -9,8 +9,8 @@ test.describe.configure({ timeout: GRANTED_TIMEOUT_MS });
 const DISAGREE = 'rgb(214, 64, 58)';
 
 // The side panel's stance picker: picked by click, then by key and arrow;
-// the picked stance goes with the capture. No style saved: faces, each
-// drawn in its stance colour; the picked one gets a ring in that colour
+// the picked stance goes with the capture. No style saved: thumbs and
+// faces, each drawn in its stance colour; the picked one gets a ring in that colour
 // and a tint of it, the others keep full contrast (no fade).
 test('side panel form: a stance picked by click and by key goes with the capture', async ({ extension, server, site, page }) => {
   await configure(extension, server);
@@ -22,7 +22,7 @@ test('side panel form: a stance picked by click and by key goes with the capture
   const stance = panel.getByRole('radiogroup', { name: 'Stance' });
   const checked = stance.getByRole('radio', { checked: true });
   await expect(checked).toHaveCount(0);
-  await expect(stance).toHaveAttribute('data-appearance', 'face');
+  await expect(stance).toHaveAttribute('data-appearance', 'thumbs');
   const disagree = stance.getByRole('radio', { name: '5 of 5, Disagree' });
   const drawn = (el: Element) => {
     const cs = getComputedStyle(el);
@@ -65,8 +65,8 @@ test('options Defaults: two stance pickers, one copy of the control stylesheet',
     );
   await expect.poll(copies).toBe(1);
   const agree = pickers.first().getByRole('radio', { name: '1 of 5, Agree' });
-  // No style saved: faces, drawn in the stance colour (--stance-agree).
-  await expect(pickers.first()).toHaveAttribute('data-appearance', 'face');
+  // No style saved: thumbs and faces, drawn in the stance colour (--stance-agree).
+  await expect(pickers.first()).toHaveAttribute('data-appearance', 'thumbs');
   await expect.poll(() => agree.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(43, 150, 86)');
 });
 
@@ -263,7 +263,7 @@ test('options Stance style: the side panel picker changes live', async ({ extens
   const panel = await openPanel(extension, page);
   await panel.getByRole('tab', { name: 'Page' }).click();
   const stance = panel.getByRole('radiogroup', { name: 'Stance' });
-  await expect(stance).toHaveAttribute('data-appearance', 'face');
+  await expect(stance).toHaveAttribute('data-appearance', 'thumbs');
 
   const options = await extension.context.newPage();
   await options.goto(extension.getURL('options.html'));
@@ -283,12 +283,12 @@ test('picker bar: opened again, it draws the stance style saved in options', asy
 
   await selectParagraph(page);
   await expect.poll(async () => Boolean(await axNamed(cdp, 'button', 'Capture'))).toBe(true);
-  await expect.poll(style).toBe('face');
+  await expect.poll(style).toBe('thumbs');
   // A card opened by a selection ignores clicks for a moment (double-click guard).
   await page.waitForTimeout(600);
   await clickAx(page, cdp, 'button', 'Capture');
   await barOnly(page, cdp);
-  await expect.poll(style).toBe('face');
+  await expect.poll(style).toBe('thumbs');
   await clickAx(page, cdp, 'button', 'Done');
   await expect.poll(async () => Boolean(await axNamed(cdp, 'button', 'Done'))).toBe(false);
 

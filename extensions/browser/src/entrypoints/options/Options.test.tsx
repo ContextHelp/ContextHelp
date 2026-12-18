@@ -858,7 +858,7 @@ describe('Stance defaults', () => {
 
 describe('Stance style', () => {
   const KEY = 'exo.rating.appearance.stance';
-  const STYLES = ['1 of 4, Swatch', '2 of 4, Emoji', '3 of 4, Icon and label', '4 of 4, Face'];
+  const STYLES = ['1 of 5, Thumbs and faces', '2 of 5, Faces', '3 of 5, Swatch', '4 of 5, Emoji', '5 of 5, Icon and label'];
   const styles = () => screen.getByRole('radiogroup', { name: 'Stance style' });
   const chosen = () =>
     within(styles())
@@ -872,40 +872,40 @@ describe('Stance style', () => {
     });
   };
 
-  it('offers the four styles on Defaults, each with a preview of the five stances; face while none is saved', async () => {
+  it('offers the five styles on Defaults, each with a preview of the five stances; thumbs and faces while none is saved', async () => {
     await onPage('Defaults');
     expect(within(styles()).getAllByRole('radio').map((r) => r.getAttribute('aria-label'))).toEqual(STYLES);
-    expect(chosen()).toEqual(['4 of 4, Face']);
+    expect(chosen()).toEqual(['1 of 5, Thumbs and faces']);
     const previews = Array.from(styles().querySelectorAll('[data-slot=rating-preview]'));
-    expect(previews.map((p) => p.getAttribute('data-appearance'))).toEqual(['swatch', 'emoji', 'icon-label', 'face']);
+    expect(previews.map((p) => p.getAttribute('data-appearance'))).toEqual(['thumbs', 'face', 'swatch', 'emoji', 'icon-label']);
     for (const p of previews) expect(p.querySelectorAll('[data-slot=rating-item]')).toHaveLength(5);
   });
 
   it('shows the saved style and draws the stance defaults in it', async () => {
     mockValues.set(KEY, 'swatch');
     await onPage('Defaults');
-    expect(chosen()).toEqual(['1 of 4, Swatch']);
+    expect(chosen()).toEqual(['3 of 5, Swatch']);
     expect(drawnAs('Default stance for highlights')).toBe('swatch');
   });
 
-  it('a saved style it does not offer shows face', async () => {
+  it('a saved style it does not offer shows thumbs and faces', async () => {
     mockValues.set(KEY, 'sparkles');
     await onPage('Defaults');
-    expect(chosen()).toEqual(['4 of 4, Face']);
-    expect(drawnAs('Default stance for page and element captures')).toBe('face');
+    expect(chosen()).toEqual(['1 of 5, Thumbs and faces']);
+    expect(drawnAs('Default stance for page and element captures')).toBe('thumbs');
   });
 
   it('a picked style redraws the stance defaults at once and is written on Save; Cancel puts it back', async () => {
     await onPage('Defaults');
-    await pick('2 of 4, Emoji');
-    expect(chosen()).toEqual(['2 of 4, Emoji']);
+    await pick('4 of 5, Emoji');
+    expect(chosen()).toEqual(['4 of 5, Emoji']);
     expect(drawnAs('Default stance for highlights')).toBe('emoji');
     expect(mockValues.has(KEY)).toBe(false);
     await click('Cancel');
-    expect(chosen()).toEqual(['4 of 4, Face']);
-    expect(drawnAs('Default stance for highlights')).toBe('face');
+    expect(chosen()).toEqual(['1 of 5, Thumbs and faces']);
+    expect(drawnAs('Default stance for highlights')).toBe('thumbs');
 
-    await pick('2 of 4, Emoji');
+    await pick('4 of 5, Emoji');
     await click('Save');
     expect(mockValues.get(KEY)).toBe('emoji');
     expect(mockUpdates.at(-1)).toMatchObject({ stanceStyle: 'emoji' });
@@ -925,9 +925,9 @@ describe('Stance style', () => {
       </LiveStanceStyle>,
     );
     await open('Defaults');
-    await pick('2 of 4, Emoji');
+    await pick('4 of 5, Emoji');
     expect(drawnAs('Default stance for highlights')).toBe('emoji');
-    expect(drawnAs('Panel stance')).toBe('face');
+    expect(drawnAs('Panel stance')).toBe('thumbs');
     await click('Save');
     await waitFor(() => expect(drawnAs('Panel stance')).toBe('emoji'));
   });

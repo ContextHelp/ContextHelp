@@ -3,6 +3,7 @@ import { Rating, type RatingRef } from '@exo/adapter-react/rating';
 import type { RatingItem, RatingOptions } from '@exo/rating';
 import { ratingCss, ratingSheet } from '@exo/rating/styles';
 import { cn } from '../lib/cn';
+import '../stance-thumbs';
 import { STANCE_LABEL, STANCE_STYLE_DEFAULT, STANCES, isStanceStyle, type Stance, type StanceStyle } from '../stance';
 
 /** Shown beside a compact picker: the keys that pick a stance. */
@@ -13,7 +14,7 @@ export type StancePickerSize = 'full' | 'compact' | 'toolbar';
 /**
  * The stance style the pickers below draw in (options' Stance style): a
  * page provides the saved one, the in-page card and bar the one the worker
- * answered. None provided, or one not offered: the default (face).
+ * answered. None provided, or one not offered: the default (thumbs and faces).
  */
 const StanceStyleContext = createContext<StanceStyle>(STANCE_STYLE_DEFAULT);
 
@@ -45,20 +46,27 @@ const ROOT_CLASS: Record<StancePickerSize, string> = { full: 'flex-wrap', compac
  * clear of the tile: outside the picked ring, in --ring, its gap
  * transparent over whatever surface the picker sits on; the focused face
  * paints above its neighbours. The two rings differ in place, not hue: the
- * ring's teal is close to the green, teal and blue stances.
+ * ring's teal is close to the green, teal and blue stances. Thumbs and faces
+ * draw as the faces do.
  */
+const FACE_ITEM = cn(
+  'focus-visible:focus-ring focus-visible:z-10',
+  // Under the pointer: a darker edge, no ring round the tile.
+  'hover:not-data-[state=on]:shadow-none hover:not-data-[state=on]:border-border-stronger',
+  'data-[state=on]:bg-[color-mix(in_oklch,var(--exo-rating-stroke)_var(--stance-tint),var(--background))]',
+  'data-[state=on]:border-[var(--exo-rating-stroke)]',
+  'data-[state=on]:shadow-[inset_0_0_0_1px_var(--exo-rating-stroke)]',
+  'data-[state=on]:after:bg-[var(--exo-rating-stroke)]',
+);
+
 const ITEM_CLASS: Partial<Record<StanceStyle, string>> = {
   'icon-label': 'bg-transparent',
-  face: cn(
-    'focus-visible:focus-ring focus-visible:z-10',
-    // Under the pointer: a darker edge, no ring round the tile.
-    'hover:not-data-[state=on]:shadow-none hover:not-data-[state=on]:border-border-stronger',
-    'data-[state=on]:bg-[color-mix(in_oklch,var(--exo-rating-stroke)_var(--stance-tint),var(--background))]',
-    'data-[state=on]:border-[var(--exo-rating-stroke)]',
-    'data-[state=on]:shadow-[inset_0_0_0_1px_var(--exo-rating-stroke)]',
-    'data-[state=on]:after:bg-[var(--exo-rating-stroke)]',
-  ),
+  thumbs: FACE_ITEM,
+  face: FACE_ITEM,
 };
+
+/** The faces' icons in the side panel: 18px on the 36px tiles. */
+const COMPACT_FACE_ITEM = '[&_svg]:size-[18px]';
 
 /**
  * Extra item utilities for the face style at the full size (in-page card,
@@ -135,7 +143,8 @@ export function StancePicker({
   const ref = useRef<RatingRef>(null);
   const style = useContext(StanceStyleContext);
   const classes = useMemo(() => {
-    const item = style === 'face' && size === 'full' ? cn(ITEM_CLASS.face, FULL_FACE_ITEM) : ITEM_CLASS[style];
+    const faces = style === 'face' || style === 'thumbs';
+    const item = faces ? cn(ITEM_CLASS[style], size === 'full' && FULL_FACE_ITEM, size === 'compact' && COMPACT_FACE_ITEM) : ITEM_CLASS[style];
     return item ? { root: ROOT_CLASS[size], item } : { root: ROOT_CLASS[size] };
   }, [size, style]);
   const showHint = size === 'compact';

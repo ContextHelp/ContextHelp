@@ -1,6 +1,13 @@
-import { STANCE_PICKED_ITEM, STANCES, isStance, stanceForKey, stanceSwatch } from './stance';
+import { STANCE_PICKED_ITEM, STANCE_STYLE_DEFAULT, STANCE_STYLE_LABEL, STANCE_STYLES, STANCES, isStance, stanceForKey, stanceSwatch } from './stance';
 
 describe('stance', () => {
+  it('draws thumbs at the ends and faces between by default; the five faces stay a choice named Faces', () => {
+    expect(STANCE_STYLE_DEFAULT).toBe('thumbs');
+    expect(STANCE_STYLES[0]).toBe('thumbs');
+    expect(STANCE_STYLES).toContain('face');
+    expect(STANCE_STYLE_LABEL.face).toBe('Faces');
+  });
+
   it('orders the five values for keys 1–5', () => {
     expect(['1', '2', '3', '4', '5'].map(stanceForKey)).toEqual([...STANCES]);
     expect(['0', '6', 'a', '1.5', ''].map(stanceForKey)).toEqual([null, null, null, null, null]);

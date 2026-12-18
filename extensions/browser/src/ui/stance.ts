@@ -75,24 +75,26 @@ export function isStance(v: unknown): v is Stance {
 /**
  * How a stance picker draws each stance: the shared rating control's
  * appearances, in the order options offers them. Chosen in options; the
- * same for every picker, whatever its size.
+ * same for every picker, whatever its size. `thumbs` (thumbs at the ends,
+ * faces between) is registered by ./stance-thumbs; `face` is the five faces.
  */
-export const STANCE_STYLES = ['swatch', 'emoji', 'icon-label', 'face'] as const;
+export const STANCE_STYLES = ['thumbs', 'face', 'swatch', 'emoji', 'icon-label'] as const;
 export type StanceStyle = (typeof STANCE_STYLES)[number];
 
 /**
  * The style while none is chosen, and for a stored one no longer offered:
- * themed faces. Nothing stores it, so a style chosen before (swatch
- * included) stays as chosen.
+ * thumbs and faces. Nothing stores it, so a style chosen before stays as
+ * chosen.
  */
-export const STANCE_STYLE_DEFAULT: StanceStyle = 'face';
+export const STANCE_STYLE_DEFAULT: StanceStyle = 'thumbs';
 
 /** Each style's name in options. */
 export const STANCE_STYLE_LABEL: Record<StanceStyle, string> = {
+  thumbs: 'Thumbs and faces',
+  face: 'Faces',
   swatch: 'Swatch',
   emoji: 'Emoji',
   'icon-label': 'Icon and label',
-  face: 'Face',
 };
 
 export function isStanceStyle(v: unknown): v is StanceStyle {
