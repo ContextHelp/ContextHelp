@@ -15,7 +15,7 @@ function noRules() {
   return {
     domainAllow: memoryGuarded<string[]>('domainAllow', []),
     domainDeny: memoryGuarded<string[]>('domainDeny', []),
-    redactEnabled: memoryGuarded('redactEnabled', false),
+    redactPreset: memoryGuarded('redactPreset', 'off' as const),
     redactCustom: memoryGuarded<string[]>('redactCustom', []),
   };
 }
@@ -88,7 +88,7 @@ describe('serverConnection', () => {
       calls.push({ url: String(input), auth: ((init?.headers ?? {}) as Record<string, string>).Authorization });
       return new Response(JSON.stringify({ job_id: 'j' }), { status: 202, headers: { 'Content-Type': 'application/json' } });
     }) as typeof fetch;
-    const rules = { ...noRules(), domainDeny: memoryGuarded('domainDeny', ['x.test']), redactEnabled: memoryGuarded('redactEnabled', true) };
+    const rules = { ...noRules(), domainDeny: memoryGuarded('domainDeny', ['x.test']), redactPreset: memoryGuarded('redactPreset', 'default' as const) };
     const c = await serverConnection({
       serverUrl: memoryGuarded('serverUrl', 'https://ctxt.example.test'),
       token: store<BoundToken>({ origin: 'https://ctxt.example.test', token: 't1' }),
@@ -96,7 +96,7 @@ describe('serverConnection', () => {
       rules,
     });
     expect(c.serverUrl).toBe('https://ctxt.example.test');
-    expect(c.rules).toEqual({ domainAllow: [], domainDeny: ['x.test'], redactEnabled: true, redactCustom: [] });
+    expect(c.rules).toEqual({ domainAllow: [], domainDeny: ['x.test'], redactPreset: 'default' as const, redactCustom: [] });
     await c.api.capturePage({ url: 'https://a.test/', title: 'a', content: 'x' });
     expect(calls).toEqual([{ url: 'https://ctxt.example.test/api/v1/capture/page', auth: 'Bearer t1' }]);
   });
@@ -117,14 +117,24 @@ describe('serverConnection', () => {
     await expect(c).rejects.toMatchObject({ kind: 'settings-unavailable', field: 'domainAllow' });
   });
 
-  it('turns built-in redaction on, with no custom text, while a redaction setting cannot be read', async () => {
-    const rules = { ...noRules(), redactEnabled: memoryGuarded<boolean>('redactEnabled'), redactCustom: memoryGuarded('redactCustom', ['x']) };
+  it('redacts with the Default preset, and the exact text still readable, while the preset cannot be read', async () => {
+    const rules = { ...noRules(), redactPreset: memoryGuarded<'default'>('redactPreset'), redactCustom: memoryGuarded('redactCustom', ['x']) };
     const c = await serverConnection({
       serverUrl: memoryGuarded('serverUrl', 'https://ctxt.example.test'),
       token: store<BoundToken>({ origin: 'https://ctxt.example.test', token: 't1' }),
       rules,
     });
-    expect(c.rules).toMatchObject({ redactEnabled: true, redactCustom: [] });
+    expect(c.rules).toMatchObject({ redactPreset: 'default' as const, redactCustom: ['x'] });
+  });
+
+  it('keeps the preset, with no exact text, while the exact text cannot be read', async () => {
+    const rules = { ...noRules(), redactPreset: memoryGuarded('redactPreset', 'strict' as const), redactCustom: memoryGuarded<string[]>('redactCustom') };
+    const c = await serverConnection({
+      serverUrl: memoryGuarded('serverUrl', 'https://ctxt.example.test'),
+      token: store<BoundToken>({ origin: 'https://ctxt.example.test', token: 't1' }),
+      rules,
+    });
+    expect(c.rules).toMatchObject({ redactPreset: 'strict' as const, redactCustom: [] });
   });
 });
 

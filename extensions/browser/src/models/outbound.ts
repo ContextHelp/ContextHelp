@@ -1,8 +1,9 @@
-import { DEFAULT_RULES, redact, userRules } from '../redact/redact';
+import { redact, userRules } from '../redact/redact';
+import { presetRules } from '../redact/presets';
 import { domainAllowed, type Settings } from './settings';
 
 /** The settings the worker applies to everything it sends about a page. */
-export type OutboundRules = Pick<Settings, 'domainAllow' | 'domainDeny' | 'redactEnabled' | 'redactCustom'>;
+export type OutboundRules = Pick<Settings, 'domainAllow' | 'domainDeny' | 'redactPreset' | 'redactCustom'>;
 
 /** User-facing text of a capture refused by the domain lists. */
 export const CAPTURE_OFF = 'Capture is off for this site in Options.';
@@ -75,12 +76,12 @@ export function linkAllowed(link: string, rules: OutboundRules): boolean {
 }
 
 /**
- * Text redaction per the settings: the bundled secret-shape rules plus
- * the user's exact text when on, the identity when off.
+ * Text redaction per the settings: the preset's rules plus the user's
+ * exact text, the identity when the preset is `off`.
  */
 export function redactor(rules: OutboundRules): (text: string) => string {
-  if (!rules.redactEnabled) return (text) => text;
-  const all = [...DEFAULT_RULES, ...userRules(rules.redactCustom)];
+  if (rules.redactPreset === 'off') return (text) => text;
+  const all = [...presetRules(rules.redactPreset), ...userRules(rules.redactCustom)];
   return (text) => redact(text, all).text;
 }
 

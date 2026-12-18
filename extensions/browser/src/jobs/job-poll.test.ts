@@ -37,7 +37,7 @@ function fakeServer() {
   };
   const connect = () => ({
     serverUrl: server.url,
-    rules: { domainAllow: [], domainDeny: [], redactEnabled: false, redactCustom: [] },
+    rules: { domainAllow: [], domainDeny: [], redactPreset: 'off' as const, redactCustom: [] },
     api: createApiClient({ baseUrl: server.url, token: 'tok', fetchImpl: fetchImpl as unknown as typeof fetch }),
   });
   return { server, connect };

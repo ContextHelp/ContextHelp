@@ -216,11 +216,12 @@ const SETTING_KEYS = [
   'domainAllow',
   'domainDeny',
   'lookupsEnabled',
-  'redactEnabled',
+  'redactPreset',
   'redactCustom',
   'defaultHighlightStance',
   'defaultStance',
   'openIn',
+  'reviewQueued',
 ];
 const SETTINGS_CONTAINER = new RegExp(`\\bpersisted\\s*(<.*?>)?\\s*\\(\\s*['"\`](${SETTING_KEYS.join('|')})['"\`]`);
 

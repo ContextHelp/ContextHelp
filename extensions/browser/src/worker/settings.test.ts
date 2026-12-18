@@ -69,11 +69,12 @@ describe('SettingsService.get', () => {
       domainAllow: ok([]),
       domainDeny: ok([]),
       lookupsEnabled: ok(false),
-      redactEnabled: ok(true),
+      redactPreset: ok('default'),
       redactCustom: ok([]),
       defaultHighlightStance: ok('neutral'),
       defaultStance: ok(null),
       openIn: ok('panel'),
+      reviewQueued: ok(true),
       stanceStyle: 'face',
       hasToken: true,
     });
@@ -113,17 +114,17 @@ describe('SettingsService.update', () => {
       defaultPipeline: ' quick ',
       domainAllow: ['*.Example.com', ''],
       domainDeny: ['ads.example.com'],
-      redactEnabled: false,
+      redactPreset: 'off' as const,
       redactCustom: [' ACME-1 '],
     });
     expect(stores.defaultPipeline.value).toBe('quick');
     expect(stores.domainAllow.value).toEqual(['*.example.com']);
     expect(stores.domainDeny.value).toEqual(['ads.example.com']);
-    expect(stores.redactEnabled.value).toBe(false);
+    expect(stores.redactPreset.value).toBe('off');
     expect(stores.redactCustom.value).toEqual(['ACME-1']);
     expect(res.settings).toMatchObject({
       defaultPipeline: { status: 'ok', value: 'quick' },
-      redactEnabled: { status: 'ok', value: false },
+      redactPreset: { status: 'ok', value: 'off' },
     });
   });
 
@@ -140,11 +141,11 @@ describe('SettingsService.update', () => {
 
   it('rejects a value that is not a stance and saves nothing', async () => {
     const { stores, service } = setup();
-    await expect(service.update({ defaultStance: 'maybe' as never, redactEnabled: false })).rejects.toThrow(
+    await expect(service.update({ defaultStance: 'maybe' as never, redactPreset: 'off' as const })).rejects.toThrow(
       'settings: defaultStance: not a stance',
     );
     expect(stores.defaultStance.value).toBeNull();
-    expect(stores.redactEnabled.value).toBe(true);
+    expect(stores.redactPreset.value).toBe('default');
   });
 
   it('rejects an invalid server URL and saves nothing', async () => {
@@ -159,11 +160,11 @@ describe('SettingsService.update', () => {
 
   it('rejects an invalid domain entry and saves nothing', async () => {
     const { stores, service } = setup();
-    await expect(service.update({ domainAllow: ['https://example.com'], redactEnabled: false })).rejects.toThrow(
+    await expect(service.update({ domainAllow: ['https://example.com'], redactPreset: 'off' as const })).rejects.toThrow(
       /domainAllow/,
     );
     expect(stores.domainAllow.value).toEqual([]);
-    expect(stores.redactEnabled.value).toBe(true);
+    expect(stores.redactPreset.value).toBe('default');
   });
 
   it.each([
@@ -222,7 +223,7 @@ describe('SettingsService.update', () => {
 
   it('restarts the event stream after a server or token write, and announces every write', async () => {
     const { onServerChanged, onChanged, service } = setup();
-    await service.update({ redactEnabled: false });
+    await service.update({ redactPreset: 'off' as const });
     expect(onServerChanged).not.toHaveBeenCalled();
     expect(onChanged).toHaveBeenCalledTimes(1);
     await service.update({ token: 'fresh' });
@@ -248,8 +249,8 @@ describe('SettingsService.update', () => {
   it('refuses a token while the server setting cannot be read; removing it is allowed', async () => {
     const { stores, service } = setup();
     stores.serverUrl.cause = 'invalid';
-    await expect(service.update({ token: 'n', redactEnabled: false })).rejects.toThrow('Save the server address first.');
-    expect(stores.redactEnabled.value).toBe(true);
+    await expect(service.update({ token: 'n', redactPreset: 'off' as const })).rejects.toThrow('Save the server address first.');
+    expect(stores.redactPreset.value).toBe('default');
     await service.update({ token: '' });
     expect(stores.token.value).toEqual(NO_TOKEN);
     expect((await service.get()).hasToken).toBe(false);
@@ -258,7 +259,7 @@ describe('SettingsService.update', () => {
   it('writes only the fields in the patch', async () => {
     const { stores, service } = setup();
     stores.domainDeny.cause = 'unreadable';
-    await service.update({ redactEnabled: false });
+    await service.update({ redactPreset: 'off' as const });
     expect((await service.get()).domainDeny).toEqual({ status: 'unreadable' });
   });
 

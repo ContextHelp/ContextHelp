@@ -34,7 +34,7 @@ type Mode = 'up' | 'down' | 500 | 503 | 429 | 401 | 400 | 'attach-gone' | 'attac
 /** A fake ctxt server behind the real API client. */
 function fakeServer() {
   const calls: { origin: string; path: string; body: Record<string, unknown> }[] = [];
-  const rules: OutboundRules = { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] };
+  const rules: OutboundRules = { domainAllow: [], domainDeny: [], redactPreset: 'default' as const, redactCustom: [] };
   const server = { mode: 'up' as Mode, calls, token: 'tok', url: 'http://h:1', rules, retryAfter: undefined as string | undefined };
   const respond = (status: number, body: unknown) => {
     const text = JSON.stringify(body);
@@ -861,7 +861,7 @@ describe('daily capture limit', () => {
   });
 });
 
-const w0rules = (): OutboundRules => ({ domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] });
+const w0rules = (): OutboundRules => ({ domainAllow: [], domainDeny: [], redactPreset: 'default' as const, redactCustom: [] });
 
 describe('outbound rules on every attempt', () => {
   const CUSTOM = 'Project Nightjar';
@@ -948,7 +948,7 @@ describe('outbound rules on every attempt', () => {
 
   it('redacts nothing when redaction is off', async () => {
     const w = world();
-    Object.assign(w.server.rules, { redactEnabled: false, redactCustom: [CUSTOM] });
+    Object.assign(w.server.rules, { redactPreset: 'off' as const, redactCustom: [CUSTOM] });
     const c = await staged(w, { ...SELECTION, title: CUSTOM }, `${CUSTOM} ${GH}`);
     await w.jobs.submit([c.id]);
     await w.jobs.settled();

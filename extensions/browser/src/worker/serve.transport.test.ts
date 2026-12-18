@@ -132,7 +132,7 @@ function settingsOver(given: {
 const noRules = (domainDeny: Guarded<string[]> = memoryGuarded<string[]>('domainDeny', [])) => ({
   domainAllow: memoryGuarded<string[]>('domainAllow', []),
   domainDeny,
-  redactEnabled: memoryGuarded('redactEnabled', true),
+  redactPreset: memoryGuarded('redactPreset', 'default' as const),
   redactCustom: memoryGuarded<string[]>('redactCustom', []),
 });
 
@@ -305,7 +305,7 @@ describe('note to inbox over the extension transport', () => {
         serverUrl: SERVER,
         profile: '',
         pipeline: '',
-        rules: { domainAllow: [], domainDeny: deny.list, redactEnabled: true, redactCustom: [] },
+        rules: { domainAllow: [], domainDeny: deny.list, redactPreset: 'default' as const, redactCustom: [] },
       }),
     });
     const unused = {} as never;

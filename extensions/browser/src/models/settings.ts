@@ -3,6 +3,7 @@ import { utf8Bytes } from './selection-draft';
 import { isStanceValue, type Stance } from './captures';
 import { isOpenIn, type OpenIn } from '../open-in';
 import { isStanceStyle, type StanceStyle } from '../ui/stance';
+import { isRedactPreset, type RedactPreset } from '../redact/presets';
 
 /**
  * The options-page settings besides the server and instance name. The worker keeps
@@ -20,8 +21,9 @@ export interface Settings {
   domainDeny: string[];
   /** Saved choice; in effect only for a local server (`lookupsAllowed`). */
   lookupsEnabled: boolean;
-  redactEnabled: boolean;
-  /** Exact text to redact, matched literally (src/redact userRules). */
+  /** How much is redacted before sending (src/redact/presets.ts); `off` sends text as it is. */
+  redactPreset: RedactPreset;
+  /** Exact text to redact, matched literally (src/redact userRules); applied unless the preset is `off`. */
   redactCustom: string[];
   /** Stance a new highlight starts with; null = none. */
   defaultHighlightStance: Stance | null;
@@ -29,6 +31,11 @@ export interface Settings {
   defaultStance: Stance | null;
   /** Where ctxt opens: the side panel, or a window. */
   openIn: OpenIn;
+  /**
+   * After a server change, captures queued for the old server wait in
+   * Recent until confirmed (on), or are sent to the new server (off).
+   */
+  reviewQueued: boolean;
 }
 
 export const SETTINGS_DEFAULTS: Readonly<Settings> = Object.freeze({
@@ -37,11 +44,12 @@ export const SETTINGS_DEFAULTS: Readonly<Settings> = Object.freeze({
   domainAllow: [],
   domainDeny: [],
   lookupsEnabled: false,
-  redactEnabled: true,
+  redactPreset: 'default',
   redactCustom: [],
   defaultHighlightStance: 'neutral',
   defaultStance: null,
   openIn: 'panel',
+  reviewQueued: true,
 });
 
 /** Whether `serverUrl` points at this computer (loopback host); false if it does not parse. */
@@ -109,11 +117,12 @@ export const SETTING_FIELDS = [
   'domainAllow',
   'domainDeny',
   'lookupsEnabled',
-  'redactEnabled',
+  'redactPreset',
   'redactCustom',
   'defaultHighlightStance',
   'defaultStance',
   'openIn',
+  'reviewQueued',
 ] as const satisfies readonly (keyof StoredSettings)[];
 
 /** Size and count limits, the same for a page's patch and for a stored value. */
@@ -144,7 +153,7 @@ export type FieldView<T> = { status: 'ok'; value: T } | { status: FieldCause };
 export const UNAVAILABLE_TEXT = {
   domainLists: 'Domain lists unreadable: captures and lookups are off. Save the domain lists again in options.',
   serverUrl: 'Server setting unreadable, re-save in options.',
-  redaction: 'Redaction settings unreadable: built-in redaction is on. Save redaction in options to restore your list.',
+  redaction: 'Redaction settings unreadable: Default redaction is on. Save redaction in options to restore your choice and list.',
   defaultProfile: 'Default profile setting unreadable, re-save in options.',
   defaultPipeline: 'Default pipeline setting unreadable, re-save in options.',
   /** The server changed twice while one request read the settings. */
@@ -230,7 +239,7 @@ export function checkSettingsPatch(patch: SettingsFieldsPatch): SettingsPatchChe
     if (CONTROL.test(t)) return bad(field, 'contains a control character');
     out[field] = t;
   }
-  for (const field of ['lookupsEnabled', 'redactEnabled'] as const) {
+  for (const field of ['lookupsEnabled', 'reviewQueued'] as const) {
     const v = patch[field];
     if (v === undefined) continue;
     if (typeof v !== 'boolean') return bad(field, 'not on or off');
@@ -248,6 +257,10 @@ export function checkSettingsPatch(patch: SettingsFieldsPatch): SettingsPatchChe
     if (list.length > C.domains) return bad(field, `more than ${C.domains} domains`);
     if (list.some((e) => e.length > C.domain)) return bad(field, `a domain longer than ${C.domain} characters`);
     out[field] = list;
+  }
+  if (patch.redactPreset !== undefined) {
+    if (!isRedactPreset(patch.redactPreset)) return bad('redactPreset', 'not a redaction preset');
+    out.redactPreset = patch.redactPreset;
   }
   if (patch.redactCustom !== undefined) {
     const v = patch.redactCustom;

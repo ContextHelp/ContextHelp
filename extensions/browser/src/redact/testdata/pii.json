@@ -1,0 +1,181 @@
+{
+  "description": "Personal-data rules the Strict redaction preset adds, as the server's redaction library ships them (kit core/redact, Presidio pack). Read by src/redact/presets.test.ts and by internal/ambient/redact (Go): the Go side checks each pattern and replacement against the library, and both sides must find these spans and produce this output.",
+  "rules": [
+    {
+      "id": "email",
+      "pattern": "([a-zA-Z0-9._%+\\-]+@[a-zA-Z0-9.\\-]+\\.[a-zA-Z]{2,})",
+      "replacement": "<EMAIL>"
+    },
+    {
+      "id": "phone-e164",
+      "pattern": "\\+[1-9]\\d{6,14}",
+      "replacement": "<PHONE>"
+    },
+    {
+      "id": "phone-us",
+      "pattern": "(?:\\+?1[\\s.\\-]?)?\\(?\\d{3}\\)?[\\s.\\-]\\d{3}[\\s.\\-]\\d{4}",
+      "replacement": "<PHONE>"
+    },
+    {
+      "id": "ipv4",
+      "pattern": "\\b(?:(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\.){3}(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)\\b",
+      "replacement": "<IP>"
+    },
+    {
+      "id": "ipv6",
+      "pattern": "\\b(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}\\b|\\b(?:[0-9a-fA-F]{1,4}:){1,7}:|\\b(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}\\b",
+      "replacement": "<IP>"
+    }
+  ],
+  "cases": [
+    {
+      "name": "clean prose",
+      "input": "Nothing personal in this sentence.",
+      "output": "Nothing personal in this sentence.",
+      "spans": []
+    },
+    {
+      "name": "email with subdomains and a plus tag",
+      "input": "mail jane.doe+news@example.co.uk today",
+      "output": "mail <EMAIL> today",
+      "spans": [
+        {
+          "rule": "email",
+          "text": "jane.doe+news@example.co.uk"
+        }
+      ]
+    },
+    {
+      "name": "two emails",
+      "input": "a@b.io, c@d.dev",
+      "output": "<EMAIL>, <EMAIL>",
+      "spans": [
+        {
+          "rule": "email",
+          "text": "a@b.io"
+        },
+        {
+          "rule": "email",
+          "text": "c@d.dev"
+        }
+      ]
+    },
+    {
+      "name": "address without a top-level domain",
+      "input": "user@localhost and x@y.z",
+      "output": "user@localhost and x@y.z",
+      "spans": []
+    },
+    {
+      "name": "email after an address with no domain",
+      "input": "a@bc@d.com",
+      "output": "a@<EMAIL>",
+      "spans": [
+        {
+          "rule": "email",
+          "text": "bc@d.com"
+        }
+      ]
+    },
+    {
+      "name": "adjacent emails merge into one region",
+      "input": "a@b.com.x@y.com",
+      "output": "<EMAIL>",
+      "spans": [
+        {
+          "rule": "email",
+          "text": "a@b.com.x@y.com"
+        }
+      ]
+    },
+    {
+      "name": "an empty first domain label is no email",
+      "input": "a@.io",
+      "output": "a@.io",
+      "spans": []
+    },
+    {
+      "name": "the next match starts after the previous one",
+      "input": "a@b.io@c.io",
+      "output": "<EMAIL>@c.io",
+      "spans": [
+        {
+          "rule": "email",
+          "text": "a@b.io"
+        }
+      ]
+    },
+    {
+      "name": "international phone number",
+      "input": "call +14155552671 now",
+      "output": "call <PHONE> now",
+      "spans": [
+        {
+          "rule": "phone-e164",
+          "text": "+14155552671"
+        }
+      ]
+    },
+    {
+      "name": "US phone number with an area code in brackets",
+      "input": "call (415) 555-2671 now",
+      "output": "call <PHONE> now",
+      "spans": [
+        {
+          "rule": "phone-us",
+          "text": "(415) 555-2671"
+        }
+      ]
+    },
+    {
+      "name": "US phone number with a country code",
+      "input": "or 1-415-555-2671.",
+      "output": "or <PHONE>.",
+      "spans": [
+        {
+          "rule": "phone-us",
+          "text": "1-415-555-2671"
+        }
+      ]
+    },
+    {
+      "name": "IPv4 address",
+      "input": "server 192.168.1.20 up",
+      "output": "server <IP> up",
+      "spans": [
+        {
+          "rule": "ipv4",
+          "text": "192.168.1.20"
+        }
+      ]
+    },
+    {
+      "name": "dotted numbers that are not an IPv4 address",
+      "input": "version 999.1.1.1 and 1.2.3",
+      "output": "version 999.1.1.1 and 1.2.3",
+      "spans": []
+    },
+    {
+      "name": "full IPv6 address",
+      "input": "ipv6 2001:0db8:85a3:0000:0000:8a2e:0370:7334 end",
+      "output": "ipv6 <IP> end",
+      "spans": [
+        {
+          "rule": "ipv6",
+          "text": "2001:0db8:85a3:0000:0000:8a2e:0370:7334"
+        }
+      ]
+    },
+    {
+      "name": "compressed IPv6 address matches up to the double colon",
+      "input": "loopback fe80::1 here",
+      "output": "loopback <IP>1 here",
+      "spans": [
+        {
+          "rule": "ipv6",
+          "text": "fe80::"
+        }
+      ]
+    }
+  ]
+}

@@ -179,7 +179,7 @@ describe('1: the worker ignores storage.local and storage.sync', () => {
     expect(view.serverUrl).toEqual({ status: 'ok', value: A });
     expect(view.domainDeny).toEqual({ status: 'ok', value: ['denied.example'] });
     expect(view.defaultProfile).toEqual({ status: 'ok', value: 'acme' });
-    expect(view.redactEnabled).toEqual({ status: 'ok', value: true });
+    expect(view.redactPreset).toEqual({ status: 'ok', value: 'default' });
 
     const { req } = await clipAndWait(`quote with ${SECRET}`);
     expect(req.url.startsWith(`${A}/`)).toBe(true);
@@ -268,11 +268,12 @@ describe('5: a field that fails at worker start', () => {
       domainAllow: [],
       domainDeny: [],
       lookupsEnabled: false,
-      redactEnabled: true,
+      redactPreset: 'default' as const,
       redactCustom: [],
       defaultHighlightStance: 'neutral',
       defaultStance: null,
       openIn: 'window',
+      reviewQueued: true,
     });
     const after = await options().get();
     for (const f of Object.values(after).filter((v) => typeof v === 'object')) expect(f).toMatchObject({ status: 'ok' });
@@ -280,10 +281,10 @@ describe('5: a field that fails at worker start', () => {
     expect(sent).toEqual([]);
   });
 
-  it('f: corrupt redaction turns on the built-in patterns only', async () => {
+  it('f: corrupt redaction turns on the Default preset only', async () => {
     await boot();
     await setupA({ redactCustom: [SECRET] });
-    await corrupt('redactEnabled', 'off');
+    await corrupt('redactPreset', 'loud');
     await corrupt('redactCustom', [SECRET, 7]);
     await boot({ install: false });
     const { req } = await clipAndWait(`key ${GH} and ${SECRET}`);
@@ -359,11 +360,11 @@ describe('7: the token while the server setting has failed', () => {
   });
 
   it('refuses a token-only save, writing nothing', async () => {
-    await expect(options().update({ token: 'new', redactEnabled: false })).rejects.toThrow(
+    await expect(options().update({ token: 'new', redactPreset: 'off' as const })).rejects.toThrow(
       /Save the server address first/,
     );
     expect(JSON.stringify([...fake.storage.session.data])).not.toContain('new');
-    expect((await options().get()).redactEnabled).toEqual({ status: 'ok', value: true });
+    expect((await options().get()).redactPreset).toEqual({ status: 'ok', value: 'default' });
   });
 
   it('allows removing the token; hasToken is false', async () => {
@@ -406,6 +407,54 @@ describe('8: the side panel and the profile', () => {
   });
 });
 
+describe('10: an update from a build with the redaction on/off switch', () => {
+  /** The database as the earlier build left it: the switch, no preset, no review setting. */
+  async function asEarlierBuild(redactEnabled: boolean) {
+    const inner = db().inner;
+    await inner.remove('state:redactPreset');
+    await inner.remove('state:reviewQueued');
+    await inner.set('state:redactEnabled', redactEnabled);
+  }
+
+  it('switch on: the Default preset redacts what it did, passwords too, and keeps the exact text', async () => {
+    await boot();
+    await setupA({ redactCustom: [SECRET] });
+    await asEarlierBuild(true);
+    await boot({ install: false });
+    await until(async () => (await db().inner.get('state:redactPreset')) !== undefined, 'migration');
+    const view = await options().get();
+    expect(view.redactPreset).toEqual({ status: 'ok', value: 'default' });
+    expect(view.reviewQueued).toEqual({ status: 'ok', value: true });
+    expect(view.redactCustom).toEqual({ status: 'ok', value: [SECRET] });
+    expect(await db().inner.get('state:redactEnabled')).toBeUndefined();
+    const { req } = await clipAndWait(`key ${GH}, ${SECRET}, password: hunter22`);
+    expect(req.body).not.toContain(GH);
+    expect(req.body).not.toContain(SECRET);
+    expect(req.body).not.toContain('hunter22');
+  });
+
+  it('a restart fills the preset before the first read, with no update event', async () => {
+    await boot();
+    await setupA({ redactCustom: [SECRET] });
+    await asEarlierBuild(true);
+    await boot({ install: false });
+    const view = await options().get();
+    expect(view.redactPreset).toEqual({ status: 'ok', value: 'default' });
+    expect(view.redactCustom).toEqual({ status: 'ok', value: [SECRET] });
+  });
+
+  it('switch off: the Default preset all the same, secrets removed', async () => {
+    await boot();
+    await setupA();
+    await asEarlierBuild(false);
+    await boot({ install: false });
+    await until(async () => (await db().inner.get('state:redactPreset')) !== undefined, 'migration');
+    expect((await options().get()).redactPreset).toEqual({ status: 'ok', value: 'default' });
+    const { req } = await clipAndWait(`key ${GH}`);
+    expect(req.body).not.toContain(GH);
+  });
+});
+
 describe('9: install seeding and the race before it', () => {
   it('before install: refused, zero fetches, never the build default', async () => {
     await boot({ install: false });
@@ -434,7 +483,7 @@ describe('11: settings:changed', () => {
   it('is published after every settings write, with an empty payload', async () => {
     await boot();
     sendMessages.length = 0;
-    await options().update({ redactEnabled: false });
+    await options().update({ redactPreset: 'off' as const });
     const events = sendMessages.filter((m) => (m as { type?: unknown }).type === 'settings:changed');
     expect(events).toHaveLength(1);
     expect((events[0] as { data?: unknown }).data).toEqual({});
@@ -501,7 +550,7 @@ describe('storage.local and storage.sync calls at runtime', () => {
     await clipAndWait();
     await boot({ install: false });
     fake.chrome.runtime.onInstalled.fire({ reason: 'update' });
-    await options().update({ redactEnabled: false });
+    await options().update({ redactPreset: 'off' as const });
     for (let i = 0; i < 10; i++) await tick();
     expect(calls).toEqual([]);
   });
@@ -640,5 +689,36 @@ describe('19: a server-origin change', () => {
   it('i: "make default" (profile alone) keeps it', async () => {
     const res = await options().update({ defaultProfile: 'other' });
     expect(res.settings.defaultProfile).toEqual({ status: 'ok', value: 'other' });
+  });
+});
+
+describe('20: queued captures after a server change', () => {
+  /** A capture staged for A, sent after the server became B: held for the server change. */
+  async function heldFromA() {
+    const { captureId } = await card().stageSelection({ selection: 'staged on A', title: 'A', stance: null });
+    await options().update({ serverUrl: B, token: 'tok-b' });
+    await capture().submit([captureId]);
+    return captureId;
+  }
+
+  it('review on (the default): the capture waits in Recent, nothing reaches B', async () => {
+    await boot();
+    await setupA();
+    expect((await options().get()).reviewQueued).toEqual({ status: 'ok', value: true });
+    const id = await heldFromA();
+    await until(async () => (await capture().list()).find((c) => c.id === id)?.state === 'held', 'held');
+    await tick();
+    expect(captureSends().filter((s) => s.url.startsWith(`${B}/`))).toEqual([]);
+  });
+
+  it('review off: the capture is resent to B, with B’s token', async () => {
+    await boot();
+    await setupA({ reviewQueued: false });
+    const id = await heldFromA();
+    await until(() => captureSends().some((s) => s.url.startsWith(`${B}/`)), 'send to B');
+    const toB = captureSends().find((s) => s.url.startsWith(`${B}/`))!;
+    expect(toB.auth).toBe('Bearer tok-b');
+    expect(toB.body).toContain('staged on A');
+    await until(async () => (await capture().list()).find((c) => c.id === id)?.state !== 'held', 'not held');
   });
 });

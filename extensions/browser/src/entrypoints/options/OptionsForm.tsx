@@ -20,6 +20,7 @@ import { BUILD } from '../../settings';
 import type { ConnectionState, SettingsView } from '../../worker/settings';
 import type { Stance } from '../../models/captures';
 import type { OpenIn } from '../../open-in';
+import type { RedactPreset } from '../../redact/presets';
 import { STANCE_ITEMS, StancePicker, StanceStyleProvider, ensureRatingStyles } from '../../ui/composites/StancePicker';
 import {
   STANCE_PICKED_ITEM,
@@ -49,12 +50,13 @@ const LABELS: Record<keyof SettingsFieldsPatch, string> = {
   domainAllow: 'Only capture on these domains',
   domainDeny: 'Never capture on these domains',
   lookupsEnabled: 'Look up the page you are on',
-  redactEnabled: 'Redact secret-shaped text before sending (best effort)',
+  redactPreset: 'Redact secret-shaped text before sending (best effort)',
   redactCustom: 'Also redact this exact text',
   defaultHighlightStance: 'Default stance for highlights',
   defaultStance: 'Default stance for other captures',
   openIn: 'Open ctxt in',
   stanceStyle: 'Stance style',
+  reviewQueued: 'Review queued captures after a server change',
 };
 
 /** The "Open ctxt in" choices, in the order shown. */
@@ -113,7 +115,7 @@ function unreadableText(f: FieldName): string {
       return UNAVAILABLE_TEXT.domainLists;
     case 'serverUrl':
       return UNAVAILABLE_TEXT.serverUrl;
-    case 'redactEnabled':
+    case 'redactPreset':
     case 'redactCustom':
       return UNAVAILABLE_TEXT.redaction;
     case 'defaultProfile':
@@ -238,7 +240,7 @@ export function OptionsForm() {
   const [lookups, setLookups] = useState(false);
   const [tabsDenied, setTabsDenied] = useState(false);
   const [lookupStatus, setLookupStatus] = useState<LookupStatus | null>(null);
-  const [redact, setRedact] = useState(true);
+  const [redact, setRedact] = useState<RedactPreset>('default');
   const [redactCustom, setRedactCustom] = useState('');
   const [highlightStance, setHighlightStance] = useState<Stance | null>(null);
   const [otherStance, setOtherStance] = useState<Stance | null>(null);
@@ -281,7 +283,7 @@ export function OptionsForm() {
     const lookupsView = view.lookupsEnabled;
     setLookups(lookupsView.status === 'ok' && lookupsView.value);
     if (lookupsView.status !== 'ok' && view.serverUrl.status === 'ok') causes.lookupsEnabled = lookupsView.status;
-    setRedact(value('redactEnabled', true));
+    setRedact(value('redactPreset', 'default'));
     setRedactCustom(lines(value('redactCustom', [])));
     setHighlightStance(value('defaultHighlightStance', null));
     setOtherStance(value('defaultStance', null));
@@ -398,7 +400,7 @@ export function OptionsForm() {
       ...(live('domainDeny') ? { domainDeny: parseList(deny) } : {}),
       // Off while the server is not local.
       ...(serverLive && live('lookupsEnabled') ? { lookupsEnabled: local && lookups } : {}),
-      ...(live('redactEnabled') ? { redactEnabled: redact } : {}),
+      ...(live('redactPreset') ? { redactPreset: redact } : {}),
       ...(live('redactCustom') ? { redactCustom: parseList(redactCustom) } : {}),
       ...(live('defaultHighlightStance') ? { defaultHighlightStance: highlightStance } : {}),
       ...(live('defaultStance') ? { defaultStance: otherStance } : {}),
@@ -783,13 +785,13 @@ export function OptionsForm() {
                 <Check>
                   <Checkbox
                     id="redactEnabled"
-                    checked={redact}
-                    disabled={!live('redactEnabled')}
-                    onCheckedChange={(v) => setRedact(v === true)}
+                    checked={redact !== 'off'}
+                    disabled={!live('redactPreset')}
+                    onCheckedChange={(v) => setRedact(v === true ? 'default' : 'off')}
                   />
                   <label className={LABEL} htmlFor="redactEnabled">Redact secret-shaped text before sending (best effort)</label>
                 </Check>
-                {unreadable('redactEnabled', LABELS.redactEnabled)}
+                {unreadable('redactPreset', LABELS.redactPreset)}
                 <Help>
                   Best effort: masks text shaped like AWS keys, GitHub tokens, OpenAI-style sk- keys, bearer tokens,
                   US social security numbers and Luhn-checked card numbers, plus your exact text below, in the

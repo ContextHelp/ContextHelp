@@ -245,7 +245,7 @@ describe('page capture service over the extension transport', () => {
             rules: {
               domainAllow: memoryGuarded<string[]>('domainAllow', []),
               domainDeny: memoryGuarded<string[]>('domainDeny', []),
-              redactEnabled: memoryGuarded('redactEnabled', true),
+              redactPreset: memoryGuarded('redactPreset', 'default' as const),
               redactCustom: memoryGuarded<string[]>('redactCustom', []),
             },
           }),

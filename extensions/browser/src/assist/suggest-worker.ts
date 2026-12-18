@@ -4,7 +4,8 @@ import { originOf } from '../models/captures';
 import { refusesHosted } from '../models/hosted';
 import { domainAllowed, isLocalhost } from '../models/settings';
 import type { OutboundRules } from '../models/outbound';
-import { DEFAULT_RULES, redact, userRules } from '../redact/redact';
+import { redact, userRules } from '../redact/redact';
+import { presetRules, strongest } from '../redact/presets';
 import { hasCredentialQueryKey, normalizeUrl } from '../url/normalize';
 import { capturableUrl } from '../worker/capture';
 import type { EmbeddingKinds } from '../worker/related';
@@ -101,8 +102,9 @@ export class SuggestWorker implements SuggestService {
     if (!ctx) return null;
     const { tab, rules, serverUrl, api } = ctx;
     const profile = await this.profileOn(serverUrl);
-    // Pre-submit text is always redacted, whatever the capture setting (rule 14).
-    const all = [...DEFAULT_RULES, ...userRules(rules.redactCustom)];
+    // Pre-submit text is always redacted, whatever the capture setting (rule
+    // 14): at least the Default preset, Strict when that is the setting.
+    const all = [...presetRules(strongest(rules.redactPreset, 'default')), ...userRules(rules.redactCustom)];
     const title = redact(tab.title ?? '', all).text.trim();
     const url = hasCredentialQueryKey(tab.url) ? undefined : normalizeUrl(tab.url);
     if (!title && !url) return null;

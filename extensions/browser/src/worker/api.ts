@@ -18,21 +18,21 @@ export interface ApiServiceDeps {
 /**
  * The outbound rules in `stores`, read once each. A domain list that
  * cannot be read refuses (`SettingsUnavailable`), never an empty list;
- * unreadable redaction settings give the built-in patterns only.
+ * an unreadable preset gives the Default preset, and an unreadable exact-text
+ * list no exact text; each part that reads is applied.
  */
 export async function readRules(stores: ApiServiceDeps['rules']): Promise<OutboundRules> {
   const domainAllow = await stores.domainAllow.read();
   if (!domainAllow.ok) throw new SettingsUnavailable('domainAllow');
   const domainDeny = await stores.domainDeny.read();
   if (!domainDeny.ok) throw new SettingsUnavailable('domainDeny');
-  const redactEnabled = await stores.redactEnabled.read();
+  const redactPreset = await stores.redactPreset.read();
   const redactCustom = await stores.redactCustom.read();
-  const redactOk = redactEnabled.ok && redactCustom.ok;
   return {
     domainAllow: domainAllow.value,
     domainDeny: domainDeny.value,
-    redactEnabled: redactOk ? redactEnabled.value : true,
-    redactCustom: redactOk ? redactCustom.value : [],
+    redactPreset: redactPreset.ok ? redactPreset.value : 'default',
+    redactCustom: redactCustom.ok ? redactCustom.value : [],
   };
 }
 

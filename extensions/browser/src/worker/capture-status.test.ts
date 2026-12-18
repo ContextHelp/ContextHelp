@@ -65,7 +65,7 @@ function world() {
   }) as unknown as typeof fetch;
   const connect = () => ({
     serverUrl: server.url,
-    rules: { domainAllow: [], domainDeny: [], redactEnabled: false, redactCustom: [] },
+    rules: { domainAllow: [], domainDeny: [], redactPreset: 'off' as const, redactCustom: [] },
     api: createApiClient({ baseUrl: server.url, token: 'tok', fetchImpl }),
   });
   const captures = createCaptureStore({ adapter, now: clock.now });

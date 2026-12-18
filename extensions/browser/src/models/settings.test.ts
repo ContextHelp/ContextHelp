@@ -11,18 +11,19 @@ import {
 } from './settings';
 
 describe('SETTINGS_DEFAULTS', () => {
-  it('starts with lookups off, redaction on and every list empty', () => {
+  it('starts with lookups off, Default redaction, review of queued captures on and every list empty', () => {
     expect(SETTINGS_DEFAULTS).toEqual({
       defaultProfile: '',
       defaultPipeline: '',
       domainAllow: [],
       domainDeny: [],
       lookupsEnabled: false,
-      redactEnabled: true,
+      redactPreset: 'default' as const,
       redactCustom: [],
       defaultHighlightStance: 'neutral',
       defaultStance: null,
       openIn: 'panel',
+      reviewQueued: true,
     });
   });
 
@@ -104,7 +105,7 @@ describe('checkSettingsPatch', () => {
       domainAllow: [' *.Example.com ', '', 'docs.test.'],
       domainDeny: ['ads.example.com', 'ads.example.com'],
       lookupsEnabled: true,
-      redactEnabled: false,
+      redactPreset: 'off' as const,
       redactCustom: [' acme-[0-9] ', '', 'acme-[0-9]'],
     });
     expect(r).toEqual({
@@ -116,7 +117,7 @@ describe('checkSettingsPatch', () => {
         domainAllow: ['*.example.com', 'docs.test'],
         domainDeny: ['ads.example.com'],
         lookupsEnabled: true,
-        redactEnabled: false,
+        redactPreset: 'off' as const,
         // Exact text: kept as typed (trimmed), never read as a pattern.
         redactCustom: ['acme-[0-9]'],
       },
@@ -124,7 +125,7 @@ describe('checkSettingsPatch', () => {
   });
 
   it('leaves out what the patch does not name', () => {
-    expect(checkSettingsPatch({ redactEnabled: true })).toEqual({ ok: true, patch: { redactEnabled: true } });
+    expect(checkSettingsPatch({ redactPreset: 'default' as const })).toEqual({ ok: true, patch: { redactPreset: 'default' as const } });
   });
 
   it.each([
@@ -201,7 +202,27 @@ describe('checkSettingsPatch', () => {
     });
   });
 
+  it.each(['default', 'strict', 'minimal', 'off'] as const)('accepts the %s redaction preset', (redactPreset) => {
+    expect(checkSettingsPatch({ redactPreset })).toEqual({ ok: true, patch: { redactPreset } });
+  });
+
+  it.each([true, false, 'on', 'Default', '', null, 1])('rejects %p for the redaction preset', (redactPreset) => {
+    expect(checkSettingsPatch({ redactPreset: redactPreset as never })).toEqual({
+      ok: false,
+      field: 'redactPreset',
+      reason: 'not a redaction preset',
+    });
+  });
+
+  it.each([true, false])('accepts %p for reviewing queued captures after a server change', (reviewQueued) => {
+    expect(checkSettingsPatch({ reviewQueued })).toEqual({ ok: true, patch: { reviewQueued } });
+  });
+
   it('rejects a value of the wrong type', () => {
+    expect(checkSettingsPatch({ reviewQueued: 'yes' as unknown as boolean })).toMatchObject({
+      ok: false,
+      field: 'reviewQueued',
+    });
     expect(checkSettingsPatch({ lookupsEnabled: 'yes' as unknown as boolean })).toMatchObject({
       ok: false,
       field: 'lookupsEnabled',

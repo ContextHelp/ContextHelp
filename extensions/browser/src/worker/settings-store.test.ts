@@ -7,12 +7,16 @@
  */
 import { createMemoryStorageAdapter } from '@exo/testing';
 import { persisted } from '@exo/storage';
-import { SETTINGS_DEFAULTS, type StoredSettings } from '../models/settings';
+import type { StorageAdapter } from '@exo/types';
+import { SETTINGS_DEFAULTS, SETTING_FIELDS, type StoredSettings } from '../models/settings';
 import {
   SETTINGS_DATABASE,
+  LEGACY_REDACT_KEY,
   STANCE_STYLE_KEY,
+  allReadable,
   createSettingsStores,
   guarded,
+  migrateSettings,
   seedSettings,
   storedSettingSchema,
 } from './settings-store';
@@ -320,7 +324,11 @@ describe('10: stored-value caps', () => {
     ['redactCustom', [''], false],
     ['redactCustom', Array.from({ length: 70 }, () => 'y'.repeat(250)), false],
     ['lookupsEnabled', 'yes', false],
-    ['redactEnabled', true, true],
+    ['redactPreset', 'strict', true],
+    ['redactPreset', true, false],
+    ['redactPreset', 'on', false],
+    ['reviewQueued', false, true],
+    ['reviewQueued', 'no', false],
     ['defaultStance', null, true],
     ['defaultStance', 'maybe', false],
     ['defaultHighlightStance', 'agree', true],
@@ -329,3 +337,108 @@ describe('10: stored-value caps', () => {
   });
 });
 
+
+describe('11: settings an update brings', () => {
+  /** A database an earlier build wrote: every field it knew, its redaction switch, and meta. */
+  async function earlierBuild(adapter: StorageAdapter, redactEnabled?: unknown) {
+    for (const f of SETTING_FIELDS) {
+      if (f === 'redactPreset' || f === 'reviewQueued') continue;
+      await adapter.set(`state:${f}`, f === 'redactCustom' ? ['ACME-7', 'Project Nightjar'] : DEFAULTS[f]);
+    }
+    if (redactEnabled !== undefined) await adapter.set(LEGACY_REDACT_KEY, redactEnabled);
+    await adapter.set('state:meta', { seeded: true });
+  }
+
+  it.each<[string, unknown]>([
+    ['on', true],
+    ['off', false],
+    ['absent', undefined],
+    ['not on or off', 'yes'],
+  ])('the redaction switch %s: the Default preset, never Off', async (_, legacy) => {
+    const adapter = createMemoryStorageAdapter();
+    await earlierBuild(adapter, legacy);
+    const set = createSettingsStores({ adapter });
+    expect(await migrateSettings(set, adapter)).toEqual(['redactPreset', 'reviewQueued']);
+    expect(await set.stores.redactPreset.read()).toEqual({ ok: true, value: 'default' });
+    expect(await adapter.get(LEGACY_REDACT_KEY)).toBeUndefined();
+  });
+
+  it('the redaction switch unreadable: the Default preset, never Off', async () => {
+    const { adapter, ctl } = controllableAdapter();
+    await earlierBuild(adapter, false);
+    ctl.failGetKeys.add(LEGACY_REDACT_KEY);
+    const set = createSettingsStores({ adapter });
+    expect(await migrateSettings(set, adapter)).toEqual(['redactPreset', 'reviewQueued']);
+    expect(await set.stores.redactPreset.read()).toEqual({ ok: true, value: 'default' });
+  });
+
+  it('keeps the exact text entries, and turns review of queued captures on', async () => {
+    const adapter = createMemoryStorageAdapter();
+    await earlierBuild(adapter, true);
+    const set = createSettingsStores({ adapter });
+    await migrateSettings(set, adapter);
+    expect(await set.stores.redactCustom.read()).toEqual({ ok: true, value: ['ACME-7', 'Project Nightjar'] });
+    expect(await set.stores.reviewQueued.read()).toEqual({ ok: true, value: true });
+    expect(await allReadable(set.stores)).toBe(true);
+  });
+
+  it('a preset already saved is kept; the old switch is dropped', async () => {
+    const adapter = createMemoryStorageAdapter();
+    await earlierBuild(adapter, false);
+    await adapter.set('state:redactPreset', 'strict');
+    await adapter.set('state:reviewQueued', false);
+    const set = createSettingsStores({ adapter });
+    expect(await migrateSettings(set, adapter)).toEqual([]);
+    expect(await set.stores.redactPreset.read()).toEqual({ ok: true, value: 'strict' });
+    expect(await set.stores.reviewQueued.read()).toEqual({ ok: true, value: false });
+    expect(await adapter.get(LEGACY_REDACT_KEY)).toBeUndefined();
+  });
+
+  it('a second run writes nothing', async () => {
+    const { adapter, ctl } = controllableAdapter();
+    await earlierBuild(adapter, true);
+    await migrateSettings(createSettingsStores({ adapter }), adapter);
+    ctl.sets.length = 0;
+    expect(await migrateSettings(createSettingsStores({ adapter }), adapter)).toEqual([]);
+    expect(ctl.sets).toEqual([]);
+  });
+
+  it('a fresh install (nothing stored) is left to install seeding', async () => {
+    const { adapter, ctl } = controllableAdapter();
+    expect(await migrateSettings(createSettingsStores({ adapter }), adapter)).toEqual([]);
+    expect(ctl.sets).toEqual([]);
+  });
+
+  it.each([true, false])('without meta, the old switch (%s) brings the Default preset and review on', async (legacy) => {
+    const adapter = createMemoryStorageAdapter();
+    await earlierBuild(adapter, legacy);
+    await adapter.remove('state:meta');
+    const set = createSettingsStores({ adapter });
+    expect(await migrateSettings(set, adapter)).toEqual(['redactPreset', 'reviewQueued']);
+    expect(await set.stores.redactPreset.read()).toEqual({ ok: true, value: 'default' });
+    expect(await set.stores.reviewQueued.read()).toEqual({ ok: true, value: true });
+    expect(await adapter.get(LEGACY_REDACT_KEY)).toBeUndefined();
+  });
+
+  it('a failed write keeps the old switch for the next run', async () => {
+    const { adapter, ctl } = controllableAdapter();
+    await earlierBuild(adapter, false);
+    ctl.failSetKeys.add('state:redactPreset');
+    const set = createSettingsStores({ adapter });
+    await expect(migrateSettings(set, adapter)).rejects.toThrow();
+    expect(await adapter.get(LEGACY_REDACT_KEY)).toBe(false);
+    ctl.failSetKeys.clear();
+    expect(await migrateSettings(createSettingsStores({ adapter }), adapter)).toEqual(['redactPreset', 'reviewQueued']);
+    expect(await adapter.get(LEGACY_REDACT_KEY)).toBeUndefined();
+  });
+
+  it('a read while it runs waits for it: never lost', async () => {
+    const adapter = createMemoryStorageAdapter();
+    await earlierBuild(adapter, false);
+    const set = createSettingsStores({ adapter });
+    const running = migrateSettings(set, adapter);
+    const read = set.stores.redactPreset.read();
+    await running;
+    expect(await read).toEqual({ ok: true, value: 'default' });
+  });
+});

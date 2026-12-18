@@ -707,7 +707,7 @@ describe('readCaptureSettings', () => {
     rules: {
       domainAllow: memoryGuarded<string[]>('domainAllow', []),
       domainDeny: memoryGuarded('domainDeny', ['x.test']),
-      redactEnabled: memoryGuarded('redactEnabled', true),
+      redactPreset: memoryGuarded('redactPreset', 'default' as const),
       redactCustom: memoryGuarded<string[]>('redactCustom', []),
     },
   });
@@ -717,7 +717,7 @@ describe('readCaptureSettings', () => {
       serverUrl: 'https://kb.example',
       profile: 'work',
       pipeline: '',
-      rules: { domainAllow: [], domainDeny: ['x.test'], redactEnabled: true, redactCustom: [] },
+      rules: { domainAllow: [], domainDeny: ['x.test'], redactPreset: 'default' as const, redactCustom: [] },
     });
   });
 

@@ -156,11 +156,12 @@ function seed(url: string, token: string) {
   mockValues.set('domainAllow', []);
   mockValues.set('domainDeny', []);
   mockValues.set('lookupsEnabled', false);
-  mockValues.set('redactEnabled', true);
+  mockValues.set('redactPreset', 'default');
   mockValues.set('redactCustom', []);
   mockValues.set('defaultHighlightStance', 'neutral');
   mockValues.set('defaultStance', null);
   mockValues.set('openIn', 'panel');
+  mockValues.set('reviewQueued', true);
   mockMeta.set('meta', { seeded: true });
   mockWatchers.clear();
   mockShared = undefined;
@@ -319,7 +320,7 @@ describe('Options', () => {
     expect(mockValues.get('defaultPipeline')).toBe('quick');
     expect(mockValues.get('domainAllow')).toEqual(['*.example.com', 'docs.test']);
     expect(mockValues.get('domainDeny')).toEqual(['ads.example.com']);
-    expect(mockValues.get('redactEnabled')).toBe(false);
+    expect(mockValues.get('redactPreset')).toBe('off');
     expect(mockValues.get('redactCustom')).toEqual(['ACME-[0-9]', 'project x']);
     expect(screen.getByRole('status').textContent).toBe('Saved.');
   });
@@ -953,7 +954,7 @@ describe('Options', () => {
       fireEvent.click(field(REDACT_LABEL));
       await click('Save');
       expect(last()).not.toHaveProperty('domainDeny');
-      expect(last()).toMatchObject({ redactEnabled: false });
+      expect(last()).toMatchObject({ redactPreset: 'off' });
       expect(mockMeta.has('meta')).toBe(false);
     });
 

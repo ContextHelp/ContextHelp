@@ -46,7 +46,7 @@ function world({
       serverUrl: SERVER,
       profile: '',
       pipeline: '',
-      rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] },
+      rules: { domainAllow: [], domainDeny: [], redactPreset: 'default' as const, redactCustom: [] },
       ...settings,
     }),
     content: {
@@ -114,7 +114,7 @@ describe('shown while held', () => {
     ['URL withheld', { incognito: false }, {}],
     ['the configured server', { url: `${SERVER}/objects`, incognito: false }, {}],
     ['refused by the domain lists', { url: ARTICLE, incognito: false }, {
-      rules: { domainAllow: [], domainDeny: ['news.example.com'], redactEnabled: true, redactCustom: [] },
+      rules: { domainAllow: [], domainDeny: ['news.example.com'], redactPreset: 'default' as const, redactCustom: [] },
     }],
   ])('a page never captured (%s): no preview, no dry run, the tab is not asked', async (_, tab, settings) => {
     const w = world({ tab, settings });
@@ -126,7 +126,7 @@ describe('shown while held', () => {
   it('a server-fetched URL on a refused domain is not dry-run', async () => {
     const w = world({
       tab: { url: REPO, incognito: false },
-      settings: { rules: { domainAllow: [], domainDeny: ['github.com'], redactEnabled: true, redactCustom: [] } },
+      settings: { rules: { domainAllow: [], domainDeny: ['github.com'], redactPreset: 'default' as const, redactCustom: [] } },
     });
     await expect(w.previews.hold(4, FORM_HOLDER)).resolves.toBe(false);
     expect(w.dryRuns).toEqual([]);

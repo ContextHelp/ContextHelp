@@ -300,7 +300,7 @@ function serverBehind(probeKind: string) {
   const worker = new RelatedWorker({
     connect: async () => ({
       serverUrl: LOCAL,
-      rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] },
+      rules: { domainAllow: [], domainDeny: [], redactPreset: 'default' as const, redactCustom: [] },
       api: createApiClient({ baseUrl: LOCAL, token: 't', fetchImpl }),
     }),
     lookupsEnabled: async () => true,

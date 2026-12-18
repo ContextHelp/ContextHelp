@@ -31,7 +31,7 @@ export function world() {
     // Stamped by the worker: the session's pick on this server, else the options default.
     profile: '',
     pipeline: '',
-    rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] } as OutboundRules,
+    rules: { domainAllow: [], domainDeny: [], redactPreset: 'default' as const, redactCustom: [] } as OutboundRules,
   };
   let dailyLimit = 500;
   /** The options default a highlight starts with, as the worker reads it. */

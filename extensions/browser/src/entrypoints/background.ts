@@ -48,7 +48,8 @@ import { KnowledgeWorker } from '../worker/knowledge';
 import { ActiveTabBroadcaster, PageWorker, SidepanelWorker, probeUi } from '../worker/page';
 import { RevisitWorker } from '../worker/revisit';
 import { TabAccessWorker } from '../worker/tab-access';
-import { SETTINGS_DATABASE, createSettingsStores, seedSettings } from '../worker/settings-store';
+import { SETTINGS_DATABASE, createSettingsStores, migrateSettings, seedSettings } from '../worker/settings-store';
+import { createAutoResend } from '../worker/auto-resend';
 import { apiToken } from '../worker/token';
 
 declare const chrome: {
@@ -139,6 +140,15 @@ export default defineBackground(() => {
       .catch(() => undefined);
   // Seeded on install only: an update or a restart never fills a field
   // that cannot be read.
+  // Every start fills the settings this build brings in an existing
+  // database (the redaction preset from the earlier on/off switch, never
+  // less redaction): queued before any read, so the first drain waits for
+  // it. A fresh database is left to install seeding.
+  migrateSettings(settingsSet, settingsDb)
+    .then((written) => {
+      if (written.length > 0) settingsChanged();
+    })
+    .catch((err: unknown) => console.error('settings: migration:', err instanceof Error ? err.message : String(err)));
   chrome.runtime.onInstalled.addListener(({ reason }) => {
     if (reason !== 'install') return;
     seedSettings(settingsSet, INSTALL_DEFAULTS)
@@ -171,7 +181,7 @@ export default defineBackground(() => {
     rules: {
       domainAllow: stored.domainAllow,
       domainDeny: stored.domainDeny,
-      redactEnabled: stored.redactEnabled,
+      redactPreset: stored.redactPreset,
       redactCustom: stored.redactCustom,
     },
   };
@@ -404,6 +414,16 @@ export default defineBackground(() => {
     heldPage: (tabId, url) => pending.heldPage(tabId, url),
     embedding: (origin) => embeddings.get(origin),
   });
+  // With "Review queued captures after a server change" off, captures held
+  // for an earlier server are resent to the one saved now; tried after any
+  // capture write and after the server or the setting changes.
+  const autoResend = createAutoResend({ reviewQueued: stored.reviewQueued, captures, resend: (id) => capture.resend(id) });
+  const runAutoResend = () =>
+    void autoResend.run().catch((err: unknown) => console.warn('captures: auto resend:', (err as Error)?.name ?? 'error'));
+  onCaptures.changed = () => {
+    void badge.statusChanged();
+    runAutoResend();
+  };
   // Note to inbox: the source is the tab the panel shows, read here by id.
   // Its URL is withheld without host access or activeTab, and a note from a
   // tab whose URL is withheld is refused.
@@ -474,6 +494,8 @@ export default defineBackground(() => {
           void forgetLookups();
         else if (written.has('defaultProfile')) void badge.refresh();
         if (written.has('openIn')) void readOpenIn().then((openIn) => opener.load({ openIn }));
+        if (written.has('serverUrl')) autoResend.serverChanged();
+        if (written.has('serverUrl') || written.has('reviewQueued')) runAutoResend();
       },
     },
   );

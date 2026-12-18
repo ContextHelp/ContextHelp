@@ -62,7 +62,7 @@ async function world() {
     serverUrl: s.serverUrl,
     token,
     fetchImpl,
-    rules: { domainAllow: s.domainAllow, domainDeny: s.domainDeny, redactEnabled: s.redactEnabled, redactCustom: s.redactCustom },
+    rules: { domainAllow: s.domainAllow, domainDeny: s.domainDeny, redactPreset: s.redactPreset, redactCustom: s.redactCustom },
   };
   const adapter = createMemoryStorageAdapter();
   const captures = createCaptureStore({ adapter, now: clock.now });
@@ -263,7 +263,7 @@ describe('19f: reads and writes interleaved', () => {
       ...w.stores,
       defaultProfile: profileStore,
       activeProfile: w.activeProfile,
-      rules: { domainAllow: w.stores.domainAllow, domainDeny: w.stores.domainDeny, redactEnabled: w.stores.redactEnabled, redactCustom: w.stores.redactCustom },
+      rules: { domainAllow: w.stores.domainAllow, domainDeny: w.stores.domainDeny, redactPreset: w.stores.redactPreset, redactCustom: w.stores.redactCustom },
     });
     expect(s.serverUrl).toBe(B);
     expect(s.profile).toBe('');
@@ -290,7 +290,7 @@ describe('19f: reads and writes interleaved', () => {
       ...w.stores,
       defaultProfile: profileStore,
       activeProfile: w.activeProfile,
-      rules: { domainAllow: w.stores.domainAllow, domainDeny: w.stores.domainDeny, redactEnabled: w.stores.redactEnabled, redactCustom: w.stores.redactCustom },
+      rules: { domainAllow: w.stores.domainAllow, domainDeny: w.stores.domainDeny, redactPreset: w.stores.redactPreset, redactCustom: w.stores.redactCustom },
     });
     expect(reads).toBe(2);
     expect(s.serverUrl).toBe(B);
@@ -315,7 +315,7 @@ describe('19f: reads and writes interleaved', () => {
         ...w.stores,
         defaultProfile: profileStore,
         activeProfile: w.activeProfile,
-        rules: { domainAllow: w.stores.domainAllow, domainDeny: w.stores.domainDeny, redactEnabled: w.stores.redactEnabled, redactCustom: w.stores.redactCustom },
+        rules: { domainAllow: w.stores.domainAllow, domainDeny: w.stores.domainDeny, redactPreset: w.stores.redactPreset, redactCustom: w.stores.redactCustom },
       }),
     ).rejects.toMatchObject({ kind: 'settings-unavailable', field: 'serverUrl', message: expect.stringMatching(/try again/i) });
   });

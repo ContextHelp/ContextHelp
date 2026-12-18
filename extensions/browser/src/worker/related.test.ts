@@ -67,7 +67,7 @@ function world(
     return new Response(JSON.stringify(answer), { status: 200 });
   }) as unknown as typeof fetch;
   let serverUrl = opts.serverUrl ?? LOCAL;
-  const rules: OutboundRules = { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [], ...opts.rules };
+  const rules: OutboundRules = { domainAllow: [], domainDeny: [], redactPreset: 'default' as const, redactCustom: [], ...opts.rules };
   const tabs = new Map<number, TabFacts & { title?: string }>([[TAB, { url: PAGE, incognito: false, title: `Orbital ${GH}` }]]);
   const embeddings = new EmbeddingKinds();
   const profileAsked: string[] = [];
@@ -250,7 +250,7 @@ describe('related worker: the server refuses a hosted embedder too', () => {
     const worker = new RelatedWorker({
       connect: async () => ({
         serverUrl: LOCAL,
-        rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] },
+        rules: { domainAllow: [], domainDeny: [], redactPreset: 'default' as const, redactCustom: [] },
         api: createApiClient({ baseUrl: LOCAL, token: 't', fetchImpl }),
       }),
       lookupsEnabled: async () => true,

@@ -54,7 +54,7 @@ function setup({
   const profileAsked: string[] = [];
   const worker = new SuggestWorker({
     connect: async () => ({ serverUrl: server, api: createApiClient({ baseUrl: server, token: 't1', fetchImpl }) }),
-    rules: async () => ({ domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [], ...rules }),
+    rules: async () => ({ domainAllow: [], domainDeny: [], redactPreset: 'default' as const, redactCustom: [], ...rules }),
     lookupsEnabled: async () => lookups,
     tab: async () => {
       if (tab === null) throw new Error('No tab with id');
@@ -123,7 +123,7 @@ describe('suggest worker: draft (match-only)', () => {
 
   it('redacts the title whatever the redaction setting, and canonicalises the URL', async () => {
     const { worker, calls } = setup({
-      rules: { redactEnabled: false, redactCustom: ['Secret Project'] },
+      rules: { redactPreset: 'off' as const, redactCustom: ['Secret Project'] },
       tab: { url: 'https://example.com/a/#x', title: `Secret Project ${AWS_ACCESS}`, incognito: false },
     });
     await worker.draft({ tabId: 5 });
@@ -249,7 +249,7 @@ describe('suggest worker: prefix', () => {
     let impl = fetchImpl;
     const worker = new SuggestWorker({
       connect: async () => ({ serverUrl: server, api: createApiClient({ baseUrl: server, fetchImpl: (i, n) => impl(i, n) }) }),
-      rules: async () => ({ domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] }),
+      rules: async () => ({ domainAllow: [], domainDeny: [], redactPreset: 'default' as const, redactCustom: [] }),
       lookupsEnabled: async () => false,
       tab: async () => ({ url: 'https://example.com/', title: 'A', incognito: false }),
       embeddings: new EmbeddingKinds(),

@@ -48,7 +48,7 @@ function world(defaultProfile: string) {
       rules: {
         domainAllow: stores.domainAllow,
         domainDeny: stores.domainDeny,
-        redactEnabled: stores.redactEnabled,
+        redactPreset: stores.redactPreset,
         redactCustom: stores.redactCustom,
       },
     });

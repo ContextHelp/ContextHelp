@@ -43,7 +43,7 @@ function world() {
     // The worker's rule: the session's pick on this server, else the options default.
     profile: 'work',
     pipeline: '',
-    rules: { domainAllow: [], domainDeny: [], redactEnabled: true, redactCustom: [] } as OutboundRules,
+    rules: { domainAllow: [], domainDeny: [], redactPreset: 'default' as const, redactCustom: [] } as OutboundRules,
   };
   let dailyLimit = 500;
   const fetchImpl = async (url: string, init: RequestInit) => {
