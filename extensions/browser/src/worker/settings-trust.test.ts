@@ -407,51 +407,21 @@ describe('8: the side panel and the profile', () => {
   });
 });
 
-describe('10: an update from a build with the redaction on/off switch', () => {
-  /** The database as the earlier build left it: the switch, no preset, no review setting. */
-  async function asEarlierBuild(redactEnabled: boolean) {
+describe('10: a restart fills nothing; only install seeds', () => {
+  it('a field the database lacks stays lost after a restart, and a stray key is left alone', async () => {
+    await boot();
+    await setupA({ redactCustom: [SECRET] });
     const inner = db().inner;
     await inner.remove('state:redactPreset');
     await inner.remove('state:reviewQueued');
-    await inner.set('state:redactEnabled', redactEnabled);
-  }
-
-  it('switch on: the Default preset redacts what it did, passwords too, and keeps the exact text', async () => {
-    await boot();
-    await setupA({ redactCustom: [SECRET] });
-    await asEarlierBuild(true);
-    await boot({ install: false });
-    await until(async () => (await db().inner.get('state:redactPreset')) !== undefined, 'migration');
-    const view = await options().get();
-    expect(view.redactPreset).toEqual({ status: 'ok', value: 'default' });
-    expect(view.reviewQueued).toEqual({ status: 'ok', value: true });
-    expect(view.redactCustom).toEqual({ status: 'ok', value: [SECRET] });
-    expect(await db().inner.get('state:redactEnabled')).toBeUndefined();
-    const { req } = await clipAndWait(`key ${GH}, ${SECRET}, password: hunter22`);
-    expect(req.body).not.toContain(GH);
-    expect(req.body).not.toContain(SECRET);
-    expect(req.body).not.toContain('hunter22');
-  });
-
-  it('a restart fills the preset before the first read, with no update event', async () => {
-    await boot();
-    await setupA({ redactCustom: [SECRET] });
-    await asEarlierBuild(true);
+    await inner.set('state:redactEnabled', true);
     await boot({ install: false });
     const view = await options().get();
-    expect(view.redactPreset).toEqual({ status: 'ok', value: 'default' });
+    expect(view.redactPreset).toEqual({ status: 'lost' });
+    expect(view.reviewQueued).toEqual({ status: 'lost' });
     expect(view.redactCustom).toEqual({ status: 'ok', value: [SECRET] });
-  });
-
-  it('switch off: the Default preset all the same, secrets removed', async () => {
-    await boot();
-    await setupA();
-    await asEarlierBuild(false);
-    await boot({ install: false });
-    await until(async () => (await db().inner.get('state:redactPreset')) !== undefined, 'migration');
-    expect((await options().get()).redactPreset).toEqual({ status: 'ok', value: 'default' });
-    const { req } = await clipAndWait(`key ${GH}`);
-    expect(req.body).not.toContain(GH);
+    expect(await db().inner.get('state:redactPreset')).toBeUndefined();
+    expect(await db().inner.get('state:redactEnabled')).toBe(true);
   });
 });
 

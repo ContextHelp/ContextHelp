@@ -48,7 +48,7 @@ import { KnowledgeWorker } from '../worker/knowledge';
 import { ActiveTabBroadcaster, PageWorker, SidepanelWorker, probeUi } from '../worker/page';
 import { RevisitWorker } from '../worker/revisit';
 import { TabAccessWorker } from '../worker/tab-access';
-import { SETTINGS_DATABASE, createSettingsStores, migrateSettings, seedSettings } from '../worker/settings-store';
+import { SETTINGS_DATABASE, createSettingsStores, seedSettings } from '../worker/settings-store';
 import { createAutoResend } from '../worker/auto-resend';
 import { apiToken } from '../worker/token';
 
@@ -140,15 +140,6 @@ export default defineBackground(() => {
       .catch(() => undefined);
   // Seeded on install only: an update or a restart never fills a field
   // that cannot be read.
-  // Every start fills the settings this build brings in an existing
-  // database (the redaction preset from the earlier on/off switch, never
-  // less redaction): queued before any read, so the first drain waits for
-  // it. A fresh database is left to install seeding.
-  migrateSettings(settingsSet, settingsDb)
-    .then((written) => {
-      if (written.length > 0) settingsChanged();
-    })
-    .catch((err: unknown) => console.error('settings: migration:', err instanceof Error ? err.message : String(err)));
   chrome.runtime.onInstalled.addListener(({ reason }) => {
     if (reason !== 'install') return;
     seedSettings(settingsSet, INSTALL_DEFAULTS)
