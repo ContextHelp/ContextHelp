@@ -564,10 +564,13 @@ server:
   `read:*` and `write:*` scope, `reader` every `read:*` scope.
 - Every `/api/v1` route and gRPC method requires one scope (`read:objects`,
   `write:objects`, `delete:edges`, `read:mcp`, `admin:audit`, ...), except
-  `GET /api/v1/whoami`, which any valid token may call: it shows the
-  caller's own principal, roles and scopes and nothing else. A missing or
-  invalid token gets `401`; a token without the scope gets
-  `403 INSUFFICIENT_SCOPE`.
+  `GET /api/v1/whoami`, which any valid token may call. It shows only the
+  caller itself: its principal, roles, scopes and how it signed in, the
+  browser session for a web UI session, and, for a shared viewer whose
+  token holds a `read:*` scope, the sharing banner (the owner's name and
+  the policies in force). A route that declares no scope is refused to
+  every token. A missing or invalid token gets `401`; a token without the
+  scope gets `403 INSUFFICIENT_SCOPE`.
 - On non-private instances the federation push route also needs the
   `federation.token` credential.
 

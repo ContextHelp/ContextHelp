@@ -94,7 +94,7 @@ The key is printed once. Every principal is a row in the instance database: `own
 
 A `protected` or `public` instance refuses to start until the owner holds an active key, or a `server.auth.keys` entry names one. The refusal names `dpkms auth key create --principal owner --maintenance-override`. `server.auth.keys` takes hashes only, for infrastructure as code: a key written in the clear fails `ctxt config validate` and stops `dpkms serve`, naming the entry. A key declared in config cannot sign a browser in, since there is no identity row to bind the session to; use a created key for `ctxt ui open`. `server.public_url` is the base of every invite and sign-in link, so it is required whenever `sign_in` lists `invite` or `link`, which the default does. Set `sign_in: []` on an instance that mints no links.
 
-Every `/api/v1` route and gRPC method requires one scope. A role is a fixed bundle of scopes:
+Every `/api/v1` route and gRPC method requires one scope, except `GET /api/v1/whoami`, which any valid key may call. A route that declares no scope is refused to every key. A role is a fixed bundle of scopes:
 
 | Role | Scopes |
 |---|---|
