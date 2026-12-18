@@ -306,21 +306,27 @@ test('in-page card and element picker on a page', async ({ extension, server, si
   await page.goto(site.other);
   const panel = await panelFor(extension, page, 'Reading list');
 
-  /** A new tab on the article in `scheme`, active, so the panel acts on it. */
-  async function articleTab(scheme: 'light' | 'dark'): Promise<Page> {
+  /**
+   * A new tab on the article in `scheme`, active, so the panel acts on it:
+   * the Page tab names it (Selection and Element show no page summary),
+   * then the panel goes back to `kind`.
+   */
+  async function articleTab(scheme: 'light' | 'dark', kind: 'Selection' | 'Element'): Promise<Page> {
     const tab = await extension.context.newPage();
     await tab.setViewportSize(VIEWPORT);
     await tab.emulateMedia({ colorScheme: scheme });
     await tab.goto(site.article);
     await tab.bringToFront();
+    await panel.getByRole('tab', { name: 'Page' }).click();
     await expect(panel.getByRole('region', { name: 'Current page' }).first()).toContainText(TITLE);
+    await panel.getByRole('tab', { name: kind }).click();
     return tab;
   }
 
   // Selection: the panel holds no page preview, so only the card is drawn.
   await panel.getByRole('tab', { name: 'Selection' }).click();
   for (const { scheme, suffix } of THEMES) {
-    const tab = await articleTab(scheme);
+    const tab = await articleTab(scheme, 'Selection');
     const para = (await tab.locator('p').first().boundingBox())!;
     await tab.mouse.move(para.x + 1, para.y + 6);
     await tab.mouse.down();
@@ -335,7 +341,7 @@ test('in-page card and element picker on a page', async ({ extension, server, si
 
   await panel.getByRole('tab', { name: 'Element' }).click();
   for (const { scheme, suffix } of THEMES) {
-    const tab = await articleTab(scheme);
+    const tab = await articleTab(scheme, 'Element');
     await panel.getByRole('button', { name: 'Pick an element' }).click();
     await tab.bringToFront();
     const figure = (await tab.locator('figure').boundingBox())!;
