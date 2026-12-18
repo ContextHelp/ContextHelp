@@ -101,16 +101,22 @@ export interface RouteRootProps {
 /**
  * Root of the shared route components, for any surface: the sidebar with
  * memory history, a full-tab page with hash history. Width comes from the
- * container; it fills the viewport's height, the footer at its bottom. It
+ * container; it is the viewport's height, the view scrolling in its own
+ * region between the header and the footer (so the footer covers nothing
+ * and needs no ground of its own). It
  * brings the shared stylesheet (src/ui/styles.css).
  */
 export function RouteRoot({ history, home, header, view, footer, frame = (v) => v }: RouteRootProps) {
   const shown = useRef<string | null>(null);
   return (
     <RouterProvider history={history}>
-      <div data-testid="route-root" className="flex min-h-dvh w-full min-w-0 flex-col">
+      <div data-testid="route-root" className="flex h-dvh w-full min-w-0 flex-col">
         {header}
-        {frame(<main className="flex min-w-0 flex-1 flex-col gap-3 p-4">{view ?? <RouteView home={home} shown={shown} />}</main>)}
+        {frame(
+          <main className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+            {view ?? <RouteView home={home} shown={shown} />}
+          </main>,
+        )}
         {footer}
       </div>
     </RouterProvider>

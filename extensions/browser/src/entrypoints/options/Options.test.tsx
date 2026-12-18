@@ -366,6 +366,13 @@ describe('Settings root', () => {
 });
 
 describe('Save bar', () => {
+  it('paints no ground of its own: the panel shows through, as on the page above it', async () => {
+    await onPage('Servers');
+    await hydrated();
+    const bar = document.getElementById('save-status')!.closest('div.border-t')!;
+    expect(bar.className).not.toMatch(/\bbg-[\w-]+/);
+  });
+
   it('clean: says so, Save is off, no Cancel', async () => {
     await onPage('Servers');
     await hydrated();

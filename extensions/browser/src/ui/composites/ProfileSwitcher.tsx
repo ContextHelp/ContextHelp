@@ -99,7 +99,7 @@ export function ProfileSwitcher({
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="outline"
-                  className="h-10 max-w-full min-w-0 justify-start gap-2 bg-background pr-2 pl-2.5 text-left font-normal"
+                  className="h-10 max-w-full min-w-0 justify-start gap-2 bg-transparent pr-2 pl-2.5 text-left font-normal"
                   aria-keyshortcuts={shortcut ? ariaShortcut(shortcut) : undefined}
                 >
                   <span className="flex min-w-0 flex-col">

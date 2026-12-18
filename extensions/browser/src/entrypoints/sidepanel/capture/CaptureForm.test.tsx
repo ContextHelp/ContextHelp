@@ -193,6 +193,17 @@ beforeEach(() => {
   mockSaved.defaultHighlightStance = 'neutral';
 });
 
+describe('capture form: on the panel', () => {
+  it('sits on the panel itself: no card, no ground of its own; sections 14px apart', async () => {
+    setup();
+    await ready();
+    const form = screen.getByRole('form', { name: 'Capture' });
+    expect(form.querySelector('[data-slot="card"]')).toBeNull();
+    expect(form.className).not.toMatch(/\bbg-[\w-]+/);
+    expect(form.className).toMatch(/\bgap-3\.5\b/);
+  });
+});
+
 describe('capture form: profile', () => {
   /** The panel footer's target: the fake source names no server, so the profile alone. */
   const footer = (name: string) => screen.getByRole('button', { name: `Saving to ${name}` });

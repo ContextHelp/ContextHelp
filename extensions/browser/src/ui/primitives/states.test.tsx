@@ -327,12 +327,12 @@ describe('switch', () => {
     expect(changes).toEqual([true]);
   });
 
-  it('off: strong line track; on: ink track; the thumb rides on the background', async () => {
+  it('off: strong line track; on: ink track; the thumb is the raised white (the page paints no ground)', async () => {
     const { container, rerender } = render(<Switch aria-label="x" />);
     const track = () => screen.getByRole('switch');
     const thumb = () => container.querySelector('[data-slot=switch-thumb]')!;
     expect(await restingOn(track(), container, ['background', 'background-color'])).toBe('var(--border-strong)');
-    expect(await restingOn(thumb(), container, ['background', 'background-color'])).toBe('var(--background)');
+    expect(await restingOn(thumb(), container, ['background', 'background-color'])).toBe('var(--raised)');
     rerender(<Switch aria-label="x" checked />);
     expect(await restingOn(track(), container, ['background', 'background-color'])).toBe('var(--foreground)');
   });

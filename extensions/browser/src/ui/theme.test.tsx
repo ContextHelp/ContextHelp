@@ -42,6 +42,14 @@ describe('theme', () => {
     css = await buildCss(classes);
   });
 
+  it('the page paints no ground of its own: the browser panel shows through, in its scheme; in-page roots keep theirs', async () => {
+    const base = rules(await buildCss([]));
+    const on = (sel: string) => base.filter((r) => r.selector.split(',').map((x) => x.trim()).includes(sel)).flatMap((r) => r.decls);
+    expect(on('body').filter(([p]) => p.startsWith('background'))).toEqual([]);
+    expect(on(':host').filter(([p]) => p.startsWith('background'))).toEqual([['background-color', 'var(--background)']]);
+    expect(on(':root')).toContainEqual(['color-scheme', 'light dark']);
+  });
+
   it('every color a composite paints comes from a token', () => {
     const literal: string[] = [];
     for (const c of classes) {

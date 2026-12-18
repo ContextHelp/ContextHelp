@@ -103,7 +103,15 @@
   * {
     @apply border-border outline-ring;
   }
-  body,
+  /* The page paints no ground: the browser's own panel colour shows
+     through, in the scheme the page declares. In-page roots float over
+     web pages and keep the theme's ground. */
+  :root {
+    color-scheme: light dark;
+  }
+  body {
+    @apply font-sans text-foreground;
+  }
   :host {
     @apply bg-background font-sans text-foreground;
   }

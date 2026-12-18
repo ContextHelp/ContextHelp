@@ -164,7 +164,7 @@ test.describe('online', () => {
     });
   }
 
-  test('light: Tab from the nav goes into the view; its last control scrolls clear of the footer', async ({ extension, server, site, page }) => {
+  test('light: Tab from the nav goes into the view; it scrolls above the footer, its last control clear of it', async ({ extension, server, site, page }) => {
     await configure(extension, server);
     await page.goto(site.article);
     const panel = await openPanel(extension, page);
@@ -183,10 +183,10 @@ test.describe('online', () => {
     await expect(view).not.toBeFocused();
     await expect(main.locator(':focus')).toHaveCount(1);
 
-    // The scroll padding is the footer as drawn, and keeps the view's last control clear of it.
-    const padding = () => panel.evaluate(() => getComputedStyle(document.documentElement).scrollPaddingBottom);
-    const drawn = await footer(panel).evaluate((el) => `${(el as HTMLElement).offsetHeight}px`);
-    expect(await padding()).toBe(drawn);
+    // The view scrolls in its own region, which ends where the footer starts: the footer covers nothing.
+    expect(await main.evaluate((el) => getComputedStyle(el).overflowY)).toBe('auto');
+    const region = await box(main);
+    expect(region.y + region.height).toBeLessThanOrEqual((await box(footer(panel))).y + 0.5);
     const controls = main.locator('button:visible, input:visible, textarea:visible, select:visible, a[href]:visible');
     const last = controls.last();
     await last.focus();

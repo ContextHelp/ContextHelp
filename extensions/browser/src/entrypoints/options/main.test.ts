@@ -11,6 +11,12 @@ export {};
 const source = (f: string) => readFileSync(join(__dirname, f), 'utf8');
 
 describe('options page', () => {
+  it('a tab of its own paints the page colour; the side panel paints none', () => {
+    const body = (html: string) => /<body([^>]*)>/.exec(html)![1];
+    expect(body(source('index.html'))).toMatch(/class="[^"]*\bbg-background\b/);
+    expect(body(source('../sidepanel/index.html'))).not.toMatch(/bg-background/);
+  });
+
   it('loads the shared stylesheet, not ui.css', () => {
     const main = source('main.tsx');
     expect(main).toContain("import '../../ui/styles.css';");

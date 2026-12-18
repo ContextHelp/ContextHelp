@@ -67,7 +67,7 @@ export function SaveBar({ dirty, invalid, message, onCancel }: SaveBarProps) {
   const warning = invalid > 0 ? fixText(invalid) : failedSave ? message.text : '';
   const status = warning ? '' : dirty ? 'Unsaved changes' : (message?.text ?? 'No unsaved changes');
   return (
-    <div className="flex min-w-0 items-center gap-3 border-t border-border bg-background px-4 py-3">
+    <div className="flex min-w-0 items-center gap-3 border-t border-border px-4 py-3">
       <div className="min-w-0 grow basis-0 text-small">
         <p id="save-status" role="status" className={dirty ? 'font-medium text-warning' : 'text-muted-foreground'}>
           {status}

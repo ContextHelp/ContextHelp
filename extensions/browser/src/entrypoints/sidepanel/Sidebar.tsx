@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type RefObject } from 'react';
 import { useRetestConnection } from '../../data/capture-hooks';
 import type { EventFeed } from '../../data/events';
 import { useProfiles, useSession } from '../../data/hooks';
@@ -81,7 +81,8 @@ interface FooterProps {
 }
 
 /**
- * The Capture view's footer, kept at the bottom of the panel: where
+ * The Capture view's footer, at the bottom of the panel under the view's
+ * scrolling region, on the panel's own ground: where
  * captures go ("Saving to server › profile", which opens the profile list)
  * and, at the end, the view's primary action.
  */
@@ -89,29 +90,8 @@ function SidebarFooter({ shortcut, open, onOpenChange, slot }: FooterProps) {
   const profiles = useProfiles();
   const session = useSession();
   const loading = profiles.isLoading || session.isLoading;
-  const ref = useRef<HTMLElement>(null);
-  // A field scrolled into view (focus, find) stops above the footer, not
-  // under it: the page's scroll padding is the footer as tall as it is drawn.
-  useLayoutEffect(() => {
-    const root = document.documentElement;
-    const el = ref.current;
-    if (!el) return;
-    const fit = () => {
-      root.style.scrollPaddingBottom = `${el.offsetHeight}px`;
-    };
-    fit();
-    const watch = new ResizeObserver(fit);
-    watch.observe(el);
-    return () => {
-      watch.disconnect();
-      root.style.scrollPaddingBottom = '';
-    };
-  }, []);
   return (
-    <footer
-      ref={ref}
-      className="sticky bottom-0 mt-auto flex min-w-0 items-center gap-3 border-t border-border bg-background px-4 py-3"
-    >
+    <footer className="flex min-w-0 shrink-0 items-center gap-3 border-t border-border px-4 py-3">
       {loading ? (
         <Skeleton role="status" aria-label="Loading" className="h-10 w-40 min-w-0" />
       ) : (
@@ -221,7 +201,7 @@ export function Sidebar({ source, routes, switcher, windowId, shortcut, options,
                 frame={(view) =>
                   tab && !showOptions ? (
                     // No tab stop of its own: Tab from the nav goes into the view, not to a ring round it.
-                    <TabsContent value={tab} tabIndex={-1} className="flex min-w-0 flex-1 flex-col">
+                    <TabsContent value={tab} tabIndex={-1} className="flex min-h-0 min-w-0 flex-1 flex-col">
                       {view}
                     </TabsContent>
                   ) : (

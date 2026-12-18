@@ -18,7 +18,7 @@ import type { SettingsView } from '../../../worker/settings';
 import { StancePicker } from '../../../ui/composites/StancePicker';
 import { Alert, AlertDescription } from '../../../ui/primitives/alert';
 import { Button } from '../../../ui/primitives/button';
-import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/primitives/card';
+import { CardTitle } from '../../../ui/primitives/card';
 import { FooterAction } from '../footer-action';
 import { Skeleton } from '../../../ui/primitives/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/primitives/tabs';
@@ -508,129 +508,123 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
     <form
       id={`${ids}-form`}
       aria-labelledby={`${ids}-title`}
-      className="flex min-w-0 flex-col gap-3"
+      className="flex min-w-0 flex-col gap-3.5"
       onSubmit={(e) => {
         e.preventDefault();
         void submit();
       }}
     >
-      <Card className="gap-4">
-        {/* Named for the form; the server sits in the panel header, the target in its footer. */}
-        <CardHeader className="sr-only">
-          <CardTitle id={`${ids}-title`} role="heading" aria-level={1}>
-            Capture
-          </CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <Tabs value={kind} onValueChange={edit((v: string) => setKind(v as ExtractKind))}>
-            <TabsList className="w-full">
-              {KINDS.map((k) => (
-                <TabsTrigger key={k.kind} value={k.kind}>
-                  {k.tab}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-            {KINDS.map((k) => (
-              <TabsContent key={k.kind} value={k.kind}>
-                {k.kind === 'page' ? (
-                  <div ref={pageTab} tabIndex={-1} className="flex flex-col gap-3.5 outline-none">
-                    <PageSummary page={page} />
-                    <PageBanner services={services} page={page} fallback={pageTab} />
-                  </div>
-                ) : k.kind === 'selection' ? (
-                  <div className="flex flex-col gap-3.5">
-                    <PageSummary page={page} />
-                    {page?.captureUrl && <SelectionPreview peek={peek} />}
-                  </div>
-                ) : k.kind === 'element' ? (
-                  page === null ? (
-                    <Skeleton role="status" aria-label="Loading" className="h-10 w-full" />
-                  ) : (
-                    <div className="flex flex-col gap-4">
-                      {!page.captureUrl && <Refusal text={PAGE_REFUSED} />}
-                      <ElementSection
-                        elements={elements}
-                        picking={picking}
-                        pickOff={!page.captureUrl || page.tabId === undefined}
-                        elsewhere={elements.length > 0 && !elementsHere}
-                        atLimit={atLimit}
-                        onPick={() => void pick()}
-                        onDone={donePicking}
-                        onRemove={removeElement}
-                        onClearAll={() => {
-                          setAtLimit(false);
-                          setElementFocus({ to: 'pick' });
-                          edit((v: StagedElement[]) => updateDraft({ elements: v }))([]);
-                        }}
-                        id={`${ids}-elements`}
-                        focus={elementFocus}
-                        onFocused={focusUsed}
-                      />
-                    </div>
-                  )
-                ) : null}
-              </TabsContent>
-            ))}
-          </Tabs>
-          <Field>
-            <HintField
-              label={kind === 'element' && elements.length > 1 ? `Hints · applied to all ${elements.length}` : undefined}
-              value={hint}
-              onChange={edit(setHint)}
-              forceValidate={submitted}
-              completions={hintCompletions}
-              onCreate={created.onCreate}
-            />
-            <TagChips chips={newInHints} label="New in hints" />
-            <SuggestedChips
-              chips={suggestions.chips}
-              onAccept={(value) => {
-                const row = suggestions.accept(value);
-                if (row) edit(setHint)(withToken(hint, row.value));
-              }}
-              onDismiss={suggestions.dismiss}
-            />
-            {backends.model === 'hosted' && <Help>{MATCH_ONLY_HOSTED}</Help>}
-          </Field>
-          <Field>
-            <Autocomplete
-              label="Note (optional)"
-              multiline
-              value={note}
-              describedBy={`${ids}-note-hint`}
-              onChange={edit(setNote)}
-              items={noteCompletions.items}
-              onQuery={noteCompletions.onQuery}
-              onCreate={created.onCreate}
-            />
-            <Help id={`${ids}-note-hint`}>{owner ? OWNER_NOTE_HINT : RESTRICTED_NOTE_HINT}</Help>
-            <TagChips chips={created.chipsIn(note)} label="New in note" />
-          </Field>
-          <Field>
-            <span id={`${ids}-stance`} className={LABEL}>
-              Stance
-            </span>
-            <StancePicker
-              size="compact"
-              value={stance}
-              labelledBy={`${ids}-stance`}
-              onChange={(v) => edit(setPickedStance)({ ...pickedStance, [kind]: v })}
-            />
-          </Field>
-          <RelatedSection
-            answer={related.answer}
-            isLoading={related.isLoading}
-            onOpen={(id) => navigate({ kind: 'object', id })}
-          />
-          {unreadable && <Help>{UNAVAILABLE_TEXT.defaultProfile}</Help>}
-        </CardContent>
-        {/* Where it goes and the submit sit in the panel footer: the target there, this button at its end. */}
-        <FooterAction>
-          <Button type="submit" form={`${ids}-form`} size="lg" disabled={!ready || sending} aria-busy={sending || undefined}>
-            {label.text}
-          </Button>
-        </FooterAction>
-      </Card>
+      {/* On the panel itself, no card. Named for the form; the server sits in the panel header, the target in its footer. */}
+      <CardTitle id={`${ids}-title`} role="heading" aria-level={1} className="sr-only">
+        Capture
+      </CardTitle>
+      <Tabs value={kind} onValueChange={edit((v: string) => setKind(v as ExtractKind))}>
+        <TabsList className="w-full">
+          {KINDS.map((k) => (
+            <TabsTrigger key={k.kind} value={k.kind}>
+              {k.tab}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+        {KINDS.map((k) => (
+          <TabsContent key={k.kind} value={k.kind}>
+            {k.kind === 'page' ? (
+              <div ref={pageTab} tabIndex={-1} className="flex flex-col gap-3.5 outline-none">
+                <PageSummary page={page} />
+                <PageBanner services={services} page={page} fallback={pageTab} />
+              </div>
+            ) : k.kind === 'selection' ? (
+              <div className="flex flex-col gap-3.5">
+                <PageSummary page={page} />
+                {page?.captureUrl && <SelectionPreview peek={peek} />}
+              </div>
+            ) : k.kind === 'element' ? (
+              page === null ? (
+                <Skeleton role="status" aria-label="Loading" className="h-10 w-full" />
+              ) : (
+                <div className="flex flex-col gap-4">
+                  {!page.captureUrl && <Refusal text={PAGE_REFUSED} />}
+                  <ElementSection
+                    elements={elements}
+                    picking={picking}
+                    pickOff={!page.captureUrl || page.tabId === undefined}
+                    elsewhere={elements.length > 0 && !elementsHere}
+                    atLimit={atLimit}
+                    onPick={() => void pick()}
+                    onDone={donePicking}
+                    onRemove={removeElement}
+                    onClearAll={() => {
+                      setAtLimit(false);
+                      setElementFocus({ to: 'pick' });
+                      edit((v: StagedElement[]) => updateDraft({ elements: v }))([]);
+                    }}
+                    id={`${ids}-elements`}
+                    focus={elementFocus}
+                    onFocused={focusUsed}
+                  />
+                </div>
+              )
+            ) : null}
+          </TabsContent>
+        ))}
+      </Tabs>
+      <Field>
+        <HintField
+          label={kind === 'element' && elements.length > 1 ? `Hints · applied to all ${elements.length}` : undefined}
+          value={hint}
+          onChange={edit(setHint)}
+          forceValidate={submitted}
+          completions={hintCompletions}
+          onCreate={created.onCreate}
+        />
+        <TagChips chips={newInHints} label="New in hints" />
+        <SuggestedChips
+          chips={suggestions.chips}
+          onAccept={(value) => {
+            const row = suggestions.accept(value);
+            if (row) edit(setHint)(withToken(hint, row.value));
+          }}
+          onDismiss={suggestions.dismiss}
+        />
+        {backends.model === 'hosted' && <Help>{MATCH_ONLY_HOSTED}</Help>}
+      </Field>
+      <Field>
+        <Autocomplete
+          label="Note (optional)"
+          multiline
+          value={note}
+          describedBy={`${ids}-note-hint`}
+          onChange={edit(setNote)}
+          items={noteCompletions.items}
+          onQuery={noteCompletions.onQuery}
+          onCreate={created.onCreate}
+        />
+        <Help id={`${ids}-note-hint`}>{owner ? OWNER_NOTE_HINT : RESTRICTED_NOTE_HINT}</Help>
+        <TagChips chips={created.chipsIn(note)} label="New in note" />
+      </Field>
+      <Field>
+        <span id={`${ids}-stance`} className={LABEL}>
+          Stance
+        </span>
+        <StancePicker
+          size="compact"
+          value={stance}
+          labelledBy={`${ids}-stance`}
+          onChange={(v) => edit(setPickedStance)({ ...pickedStance, [kind]: v })}
+        />
+      </Field>
+      <RelatedSection
+        answer={related.answer}
+        isLoading={related.isLoading}
+        onOpen={(id) => navigate({ kind: 'object', id })}
+      />
+      {unreadable && <Help>{UNAVAILABLE_TEXT.defaultProfile}</Help>}
+      {/* Where it goes and the submit sit in the panel footer: the target there, this button at its end. */}
+      <FooterAction>
+        <Button type="submit" form={`${ids}-form`} size="lg" disabled={!ready || sending} aria-busy={sending || undefined}>
+          {label.text}
+        </Button>
+      </FooterAction>
       {(status.kind === 'done' || status.kind === 'error') && (
         <Alert role={status.kind === 'done' ? 'status' : 'alert'} variant={status.kind === 'done' ? 'default' : 'destructive'}>
           {status.text}

@@ -222,17 +222,17 @@ describe('sidebar', () => {
       expect(within(footer).getByRole('button', { name: 'Capture page' }).getAttribute('form')).toBe('home-form');
     });
 
-    it('while the footer shows, a field scrolled into view keeps clear of it: the padding is the footer as tall as it is drawn', async () => {
-      const height = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
-        return this.tagName === 'FOOTER' ? 73 : 0;
-      });
+    it('the view scrolls in its own region between the nav and the footer; the footer paints nothing and covers nothing', async () => {
       render(<Sidebar source={source()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={() => <p>options view</p>} windowId={3} home={<HomeWithAction />} />);
-      await screen.findByRole('contentinfo');
-      expect(document.documentElement.style.scrollPaddingBottom).toBe('73px');
-      height.mockRestore();
-      pick(screen.getByRole('tab', { name: 'Recent' }));
-      await screen.findByRole('heading', { name: 'Recent captures' });
-      expect(document.documentElement.style.scrollPaddingBottom).toBe('');
+      const footer = await screen.findByRole('contentinfo');
+      const root = screen.getByTestId('route-root');
+      expect(root.className).toMatch(/\bh-dvh\b/);
+      expect(root.className).not.toMatch(/\bmin-h-dvh\b/);
+      expect(screen.getByRole('main').className).toMatch(/\boverflow-y-auto\b/);
+      expect(footer.className).not.toMatch(/\b(sticky|bg-[\w-]+)\b/);
+      expect(footer.className).toMatch(/\bshrink-0\b/);
+      // The target switcher in it is drawn on the same ground: no fill of its own.
+      expect((await screen.findByRole('button', { name: /^Saving to / })).className).not.toMatch(/\bbg-background\b/);
     });
 
     it('not on Recent, nor while options show', async () => {
