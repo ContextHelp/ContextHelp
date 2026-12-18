@@ -32,7 +32,7 @@ const flush = () => new Promise((r) => setTimeout(r, 0));
 
 describe('sidebar', () => {
   it('opens on the start view (the capture form) with no route handed over', () => {
-    render(<Sidebar source={fakeSource()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<p>capture form</p>} />);
+    render(<Sidebar source={fakeSource()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={() => <p>options view</p>} windowId={3} home={<p>capture form</p>} />);
     expect(screen.getByText('capture form')).toBeTruthy();
   });
 
@@ -45,7 +45,7 @@ describe('sidebar', () => {
         source={fakeSource({ objects: [object('o1', { summaries: ['First object'] })] })}
         routes={routes}
         switcher={memorySwitcherStore()}
-        options={<p>options view</p>}
+        options={() => <p>options view</p>}
         windowId={3}
         home={<p>capture form</p>}
       />,
@@ -62,7 +62,7 @@ describe('sidebar', () => {
         source={fakeSource({ entities: [{ slug: 'people.ada', title: 'Ada' }] })}
         routes={routes}
         switcher={memorySwitcherStore()}
-        options={<p>options view</p>}
+        options={() => <p>options view</p>}
         windowId={3}
         home={<p>capture form</p>}
       />,
@@ -84,7 +84,7 @@ describe('sidebar', () => {
         source={fakeSource({ entities: [{ slug: 'people.ada', title: 'Ada' }] })}
         routes={routes}
         switcher={memorySwitcherStore()}
-        options={<p>options view</p>}
+        options={() => <p>options view</p>}
         windowId={windowId}
         home={<p>capture form</p>}
       />
@@ -100,7 +100,7 @@ describe('sidebar', () => {
 
   describe('nav: Capture and Recent', () => {
     const shell = (source = fakeSource({ profiles: [{ slug: 'research', description: '', tags: [], default: true }], activeProfile: 'research', server: 'ctxt.example.test' })) => (
-      <Sidebar source={source} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<HomeWithAction />} />
+      <Sidebar source={source} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={() => <p>options view</p>} windowId={3} home={<HomeWithAction />} />
     );
     const tabs = () => screen.getByRole('tablist', { name: 'Views' });
     const tab = (name: string) => within(tabs()).getByRole('tab', { name });
@@ -152,7 +152,7 @@ describe('sidebar', () => {
           source={fakeSource({ objects: [object('o1', { summaries: ['First object'] })] })}
           routes={routes}
           switcher={memorySwitcherStore()}
-          options={<p>options view</p>}
+          options={() => <p>options view</p>}
           windowId={3}
           home={<HomeWithAction />}
         />,
@@ -182,7 +182,7 @@ describe('sidebar', () => {
         source={fakeSource({ objects: [object('o1', { summaries: ['First object'] })] })}
         routes={routes}
         switcher={memorySwitcherStore()}
-        options={null}
+        options={() => null}
         windowId={3}
         home={
           <div role="tablist" aria-label="Kind">
@@ -211,7 +211,7 @@ describe('sidebar', () => {
       });
 
     it('on Capture: "Saving to server › profile" beside the view\'s primary action, in the footer', async () => {
-      render(<Sidebar source={source()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<HomeWithAction />} />);
+      render(<Sidebar source={source()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={() => <p>options view</p>} windowId={3} home={<HomeWithAction />} />);
       const footer = screen.getByRole('contentinfo');
       await waitFor(() => expect(within(footer).getByRole('button', { name: 'Saving to ctxt.example.test › research' })).toBeTruthy());
       // The primary action sits after the trigger, at the end of the row.
@@ -225,7 +225,7 @@ describe('sidebar', () => {
       const height = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
         return this.tagName === 'FOOTER' ? 73 : 0;
       });
-      render(<Sidebar source={source()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<HomeWithAction />} />);
+      render(<Sidebar source={source()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={() => <p>options view</p>} windowId={3} home={<HomeWithAction />} />);
       await screen.findByRole('contentinfo');
       expect(document.documentElement.style.scrollPaddingBottom).toBe('73px');
       height.mockRestore();
@@ -235,7 +235,7 @@ describe('sidebar', () => {
     });
 
     it('not on Recent, nor while options show', async () => {
-      render(<Sidebar source={fakeSource({ connection: 'unreachable' })} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<HomeWithAction />} />);
+      render(<Sidebar source={fakeSource({ connection: 'unreachable' })} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={() => <p>options view</p>} windowId={3} home={<HomeWithAction />} />);
       pick(screen.getByRole('tab', { name: 'Recent' }));
       expect(await screen.findByRole('heading', { name: 'Recent captures' })).toBeTruthy();
       expect(screen.queryByRole('contentinfo')).toBeNull();
@@ -249,7 +249,7 @@ describe('sidebar', () => {
 
     it('the switch-profile command from Recent comes back to Capture with the list open', async () => {
       const switcher = memorySwitcherStore();
-      render(<Sidebar source={source()} routes={memoryRouteStore()} switcher={switcher} options={<p>options view</p>} windowId={3} home={<HomeWithAction />} />);
+      render(<Sidebar source={source()} routes={memoryRouteStore()} switcher={switcher} options={() => <p>options view</p>} windowId={3} home={<HomeWithAction />} />);
       pick(screen.getByRole('tab', { name: 'Recent' }));
       expect(await screen.findByRole('heading', { name: 'Recent captures' })).toBeTruthy();
       await act(async () => {
@@ -270,7 +270,7 @@ describe('sidebar', () => {
         server: 'ctxt.example.test',
         objects: [object('o1', { summaries: ['First object'] })],
       });
-      render(<Sidebar source={src} routes={routes} switcher={switcher} options={<p>options view</p>} windowId={3} home={<HomeWithAction />} />);
+      render(<Sidebar source={src} routes={routes} switcher={switcher} options={() => <p>options view</p>} windowId={3} home={<HomeWithAction />} />);
       await act(async () => {
         await flush();
         await switcher.set({ windowId: 3, at: 1 });
@@ -293,7 +293,7 @@ describe('sidebar', () => {
     let n = 0;
     const events = { subscribe: () => (subs.push(++n), () => void subs.pop()) };
     const { unmount } = render(
-      <Sidebar source={fakeSource()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<p>capture form</p>} events={events} />,
+      <Sidebar source={fakeSource()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={() => <p>options view</p>} windowId={3} home={<p>capture form</p>} events={events} />,
     );
     expect(subs).toHaveLength(1);
     unmount();
@@ -306,8 +306,8 @@ describe('sidebar', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Open options' }));
     };
 
-    it('"Open options" shows the options view in place of the capture form; Back returns to the form', async () => {
-      render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<p>capture form</p>} />);
+    it('"Open options" shows settings in place of the capture form; their Back returns to the form', async () => {
+      render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={(close) => <><button type="button" onClick={close}>Back</button><p>options view</p></>} windowId={3} home={<p>capture form</p>} />);
       await openOptions();
       expect(screen.getByText('options view')).toBeTruthy();
       expect(screen.queryByText('capture form')).toBeNull();
@@ -318,15 +318,14 @@ describe('sidebar', () => {
       expect(screen.queryByText('options view')).toBeNull();
     });
 
-    it('moves focus to the options view when it opens', async () => {
-      render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<p>capture form</p>} />);
+    it('shows settings in a region named Settings', async () => {
+      render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={(close) => <><button type="button" onClick={close}>Back</button><p>options view</p></>} windowId={3} home={<p>capture form</p>} />);
       await openOptions();
-      expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Options' }));
-      expect(screen.getByRole('region', { name: 'Options' }).contains(screen.getByText('options view'))).toBe(true);
+      expect(screen.getByRole('region', { name: 'Settings' }).contains(screen.getByText('options view'))).toBe(true);
     });
 
-    it('Back returns focus to where it was when options opened', async () => {
-      render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<p>capture form</p>} />);
+    it('closing settings returns focus to where it was when they opened', async () => {
+      render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={(close) => <><button type="button" onClick={close}>Back</button><p>options view</p></>} windowId={3} home={<p>capture form</p>} />);
       const opener = await screen.findByRole('button', { name: 'Open options' });
       opener.focus();
       fireEvent.click(opener);
@@ -341,7 +340,7 @@ describe('sidebar', () => {
           source={fakeSource({ connection: 'unreachable', entities: [{ slug: 'people.ada', title: 'Ada' }] })}
           routes={routes}
           switcher={memorySwitcherStore()}
-          options={<p>options view</p>}
+          options={(close) => <><button type="button" onClick={close}>Back</button><p>options view</p></>}
           windowId={3}
           home={<p>capture form</p>}
         />,

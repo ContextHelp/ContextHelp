@@ -1,5 +1,5 @@
 import { createApiClient } from '../api/client';
-import { OWNER_PRINCIPAL, type EntitySummary, type Profile, type TagSummary } from '../api/types';
+import { OWNER_PRINCIPAL, type EntitySummary, type PipelineSummary, type Profile, type TagSummary } from '../api/types';
 import type { CaptureConnection } from '../jobs/capture-submit';
 import type { OutboundRules } from '../models/outbound';
 import { SettingsUnavailable } from '../models/settings';
@@ -95,6 +95,11 @@ export class ApiService {
 
   async profiles(): Promise<Profile[]> {
     return (await this.connect()).profiles();
+  }
+
+  /** The server's pipelines in use, for the default pipeline picker. */
+  async pipelines(): Promise<PipelineSummary[]> {
+    return (await this.connect()).pipelines();
   }
 
   /**

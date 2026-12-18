@@ -21,7 +21,7 @@ import { createFormDraft } from '../../assist/related-draft';
 import { watchSettingsChanged } from '../../data/settings-events';
 import { LiveStanceStyle } from '../../data/stance-style';
 import { settingsService } from '../../services/settings';
-import { OptionsForm } from '../options/OptionsForm';
+import { Settings } from '../options/Settings';
 import { CaptureForm, type FormServices } from './capture/CaptureForm';
 import { ActivePending } from './capture/Pending';
 import { Sidebar, type SidebarProps } from './Sidebar';
@@ -106,8 +106,8 @@ void Promise.all([followed, shortcut]).then(([w, keys]) => {
         routes={pendingRoute}
         switcher={pendingSwitcher}
         shortcut={keys}
-        // "Open options" shows the options view here, in place of the capture form.
-        options={<OptionsForm />}
+        // Settings open here, in place of the capture form; their root's Back closes them.
+        options={(close) => <Settings onClose={close} />}
         home={
           <>
             <PageSearch />

@@ -1,6 +1,7 @@
 import type { CDPSession, Page } from '@playwright/test';
 import { E2E_TOKEN } from './dpkms';
 import { GRANTED_TIMEOUT_MS, captureGrants, configure, expect, registeredContentScripts, test } from './fixtures';
+import { settingsPage } from './settings';
 
 // The worker's and the content script's extension APIs, as these tests call
 // them; there is no @types/chrome in this project.
@@ -21,7 +22,7 @@ const SAVED = 'An API token is saved.';
 async function optionsSayTokenSaved(open: () => Promise<Page>): Promise<boolean> {
   const options = await open();
   try {
-    await expect(options.getByRole('button', { name: 'Save' })).toBeEnabled();
+    await settingsPage(options, 'Servers');
     await expect(options.getByLabel('Server URL')).not.toHaveValue('');
     return (await options.getByText(SAVED).count()) > 0;
   } finally {

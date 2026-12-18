@@ -124,7 +124,7 @@ function setup(data: FakeData = {}, related?: KnowledgeSource['related'], pages 
       routes={memoryRouteStore()}
       switcher={memorySwitcherStore()}
       windowId={3}
-      options={<p>options view</p>}
+      options={(close) => <><button type="button" onClick={close}>Back</button><p>options view</p></>}
       home={<CaptureForm services={services} draft={draft} />}
     />,
   );

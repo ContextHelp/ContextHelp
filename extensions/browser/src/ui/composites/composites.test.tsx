@@ -10,7 +10,14 @@ import { StanceStyleProvider } from './StancePicker';
 import { STANCE_STYLES } from '../stance';
 import {
   Autocomplete,
+  ChipInput,
+  Field,
+  FieldHelp,
+  FieldLabel,
+  NavCard,
   ObjectRow,
+  Select,
+  SwitchRow,
   ProfileSwitcher,
   RelatedList,
   SearchBox,
@@ -68,6 +75,20 @@ const SAMPLES: Array<[name: string, el: () => ReactElement]> = [
   ['SearchBox', () => <SearchBox value="q" onChange={() => {}} onSubmit={() => {}} />],
   ['TagChips', () => <TagChips label="Suggested" chips={[{ value: '#ml', state: 'suggested', isNew: true }]} />],
   ['Autocomplete', () => <Autocomplete label="Note" value="" onChange={() => {}} items={[]} onQuery={() => {}} />],
+  ['NavCard', () => <NavCard title="Privacy" summary="Page lookups off · redaction default" />],
+  ['SwitchRow', () => <SwitchRow title="Review" help="On: they wait." checked onCheckedChange={() => {}} />],
+  ['ChipInput', () => <ChipInput label="Domains" values={['example.com']} onChange={() => {}} placeholder="add a domain" />],
+  ['Select', () => <Select value="" options={[{ value: '', label: 'Server default' }, { value: 'a', label: 'a' }]} onValueChange={() => {}} />],
+  [
+    'Field',
+    () => (
+      <Field>
+        <FieldLabel htmlFor="f">Label</FieldLabel>
+        <input id="f" />
+        <FieldHelp>Help</FieldHelp>
+      </Field>
+    ),
+  ],
 ];
 
 describe('composites fit any container', () => {
@@ -713,5 +734,146 @@ describe('Autocomplete', () => {
     fireEvent.keyDown(field, { key: 'Tab' });
     expect(field.value).toBe('#gox ');
     expect(created).toEqual(['#gox']);
+  });
+});
+
+describe('NavCard', () => {
+  it('is one button named by its title and described by its summary', () => {
+    const onClick = jest.fn();
+    render(<NavCard title="Defaults" summary="server profile" onClick={onClick} />);
+    const b = screen.getByRole('button', { name: 'Defaults' });
+    expect(document.getElementById(b.getAttribute('aria-describedby')!)!.textContent).toBe('server profile');
+    fireEvent.click(b);
+    expect(onClick).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('SwitchRow', () => {
+  it('a switch named by the title, described by the help; on, the card takes the selected look', () => {
+    function Row() {
+      const [on, setOn] = useState(false);
+      return <SwitchRow title="Review" help={on ? 'On.' : 'Off.'} checked={on} onCheckedChange={setOn} />;
+    }
+    const { container } = render(<Row />);
+    const sw = screen.getByRole('switch', { name: 'Review' });
+    expect(document.getElementById(sw.getAttribute('aria-describedby')!)!.textContent).toBe('Off.');
+    fireEvent.click(sw);
+    expect(sw.getAttribute('aria-checked')).toBe('true');
+    expect(document.getElementById(sw.getAttribute('aria-describedby')!)!.textContent).toBe('On.');
+    expect(container.firstElementChild!.className).toMatch(/bg-info-bg/);
+  });
+
+  it('disabled: no flip, no selected look', () => {
+    const onChange = jest.fn();
+    const { container } = render(<SwitchRow title="Lookups" help="Local only." checked onCheckedChange={onChange} disabled />);
+    fireEvent.click(screen.getByRole('switch', { name: 'Lookups' }));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(container.firstElementChild!.className).not.toMatch(/bg-info-bg/);
+  });
+});
+
+describe('ChipInput', () => {
+  function Chips({ accept, initial = [] }: { accept?: (s: string) => string | null; initial?: string[] }) {
+    const [values, setValues] = useState(initial);
+    return <ChipInput label="Domains" values={values} onChange={setValues} accept={accept} />;
+  }
+  const input = () => screen.getByRole('textbox', { name: 'Domains' }) as HTMLInputElement;
+  const chips = () => within(screen.getByRole('list', { name: 'Domains' })).getAllByRole('listitem').map((li) => li.textContent);
+
+  it('Enter and comma add a trimmed entry once; each chip has its own remove button', () => {
+    render(<Chips />);
+    fireEvent.change(input(), { target: { value: ' a.test ' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    fireEvent.change(input(), { target: { value: 'b.test' } });
+    fireEvent.keyDown(input(), { key: ',' });
+    fireEvent.change(input(), { target: { value: 'a.test' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(chips()).toEqual(['a.test', 'b.test']);
+    expect(input().value).toBe('');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove a.test' }));
+    expect(chips()).toEqual(['b.test']);
+  });
+
+  it('an entry `accept` refuses stays in the field', () => {
+    render(<Chips accept={(s) => (s.includes('.') ? s.toLowerCase() : null)} />);
+    fireEvent.change(input(), { target: { value: 'nodot' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(screen.queryByRole('list', { name: 'Domains' })).toBeNull();
+    expect(input().value).toBe('nodot');
+    fireEvent.change(input(), { target: { value: 'A.Test' } });
+    fireEvent.blur(input());
+    expect(chips()).toEqual(['a.test']);
+  });
+
+  it('Backspace in an empty field takes the last chip back to edit', () => {
+    render(<Chips initial={['a.test', 'b.test']} />);
+    fireEvent.keyDown(input(), { key: 'Backspace' });
+    expect(input().value).toBe('b.test');
+    expect(chips()).toEqual(['a.test']);
+  });
+
+  it('removing a chip moves focus to the next remove button, else the previous, else the field', () => {
+    render(<Chips initial={['a.test', 'b.test', 'c.test']} />);
+    const remove = (v: string) => screen.getByRole('button', { name: `Remove ${v}` });
+    fireEvent.click(remove('b.test'));
+    expect(document.activeElement).toBe(remove('c.test'));
+    fireEvent.click(remove('c.test'));
+    expect(document.activeElement).toBe(remove('a.test'));
+    fireEvent.click(remove('a.test'));
+    expect(document.activeElement).toBe(input());
+  });
+
+  it('each change is announced', () => {
+    render(<Chips initial={['a.test']} />);
+    const said = () => screen.getByRole('status').textContent;
+    fireEvent.change(input(), { target: { value: 'b.test' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(said()).toBe('Added b.test');
+    fireEvent.change(input(), { target: { value: 'a.test' } });
+    fireEvent.keyDown(input(), { key: 'Enter' });
+    expect(said()).toBe('a.test is already in the list');
+    fireEvent.click(screen.getByRole('button', { name: 'Remove a.test' }));
+    expect(said()).toBe('Removed a.test');
+    fireEvent.keyDown(input(), { key: 'Backspace' });
+    expect(said()).toBe('b.test moved back to the field');
+  });
+
+  it('disabled: no typing, no removing', () => {
+    render(<ChipInput label="Domains" values={['a.test']} onChange={() => {}} disabled />);
+    expect(input().disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'Remove a.test' }) as HTMLButtonElement).disabled).toBe(true);
+  });
+});
+
+describe('Select', () => {
+  function Pick() {
+    const [v, setV] = useState('');
+    return (
+      <>
+        <label htmlFor="p">Pipeline</label>
+        <Select id="p" value={v} options={[{ value: '', label: 'Server default' }, { value: 'quick', label: 'quick' }]} onValueChange={setV} />
+        <output>{JSON.stringify(v)}</output>
+      </>
+    );
+  }
+
+  it('a combobox named by its label; the empty choice comes back as empty text', async () => {
+    render(<Pick />);
+    const trigger = screen.getByRole('combobox', { name: 'Pipeline' });
+    expect(trigger.textContent).toBe('Server default');
+    await act(async () => {
+      fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('option', { name: 'quick' }));
+    });
+    expect(screen.getByRole('status').textContent).toBe('"quick"');
+    await act(async () => {
+      fireEvent.keyDown(trigger, { key: 'ArrowDown' });
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole('option', { name: 'Server default' }));
+    });
+    expect(screen.getByRole('status').textContent).toBe('""');
   });
 });

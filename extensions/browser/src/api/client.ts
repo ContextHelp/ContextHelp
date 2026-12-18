@@ -18,6 +18,7 @@ import type {
   Job,
   PageCapturesResponse,
   KnowledgeObject,
+  PipelineSummary,
   Profile,
   RecentCapturesResponse,
   RelatedDraftRequest,
@@ -151,6 +152,12 @@ export function createApiClient({
     health: (): Promise<Health> => request('GET', '/healthz'),
 
     profiles: (): Promise<Profile[]> => request('GET', '/api/v1/profiles'),
+
+    /** The pipelines in use (archived ones left out), by name; listing needs the read:pipelines scope. */
+    async pipelines(): Promise<PipelineSummary[]> {
+      const res = await request<{ pipelines: { name: string; description?: string; archived?: boolean }[] | null }>('GET', '/api/v1/pipelines');
+      return (res.pipelines ?? []).filter((p) => !p.archived).map((p) => ({ name: p.name, description: p.description ?? '' }));
+    },
 
     whoami: (): Promise<Whoami> => request('GET', '/api/v1/whoami'),
 

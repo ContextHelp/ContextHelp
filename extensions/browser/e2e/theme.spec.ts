@@ -1,5 +1,6 @@
 import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
+import { settingsPage, settingsRoot } from './settings';
 
 // The theme as the built extension draws it, light and dark (the OS
 // scheme): the page and ink colours, the bundled faces, and the primary
@@ -34,7 +35,8 @@ async function optionsIn(
   const options = await extension.context.newPage();
   await options.emulateMedia({ colorScheme: scheme, reducedMotion });
   await options.goto(extension.getURL('options.html'));
-  await expect(options.getByRole('button', { name: 'Save' })).toBeVisible();
+  await settingsPage(options, 'Servers');
+  await expect(options.getByLabel('Server URL')).toBeVisible();
   return options;
 }
 
@@ -74,7 +76,10 @@ for (const scheme of ['light', 'dark'] as const) {
 
   test(`${scheme}: primary button rest, hover, pressed, keyboard focus`, async ({ extension }) => {
     const options = await optionsIn(extension, scheme);
+    // Save is on once something changed.
+    await options.getByLabel('Instance name').fill('themed');
     const save = options.getByRole('button', { name: 'Save' });
+    await expect(save).toBeEnabled();
     const [rest, hover, pressed, ring] = await Promise.all(
       ['--primary', '--primary-hover', '--primary-pressed', '--ring'].map((t) => tokenColor(options, t)),
     );
@@ -125,6 +130,9 @@ for (const scheme of ['light', 'dark'] as const) {
 test('reduced motion: transitions off under a reduce preference, on without it', async ({ extension }) => {
   const durations = async (reducedMotion: 'reduce' | 'no-preference') => {
     const options = await optionsIn(extension, 'light', reducedMotion);
+    // The stance faces are on Defaults.
+    await settingsRoot(options);
+    await settingsPage(options, 'Defaults');
     const seconds = (l: Locator) => l.evaluate((el) => Math.max(...getComputedStyle(el).transitionDuration.split(',').map(parseFloat)));
     const face = options.getByRole('radiogroup', { name: /^Default stance for / }).first().getByRole('radio').first();
     const got = { button: await seconds(options.getByRole('button', { name: 'Save' })), face: await seconds(face) };

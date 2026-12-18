@@ -1,0 +1,87 @@
+import { Check, ChevronDown } from 'lucide-react';
+import { Select as SelectPrimitive } from 'radix-ui';
+import { usePortalContainer } from '../portal';
+import { cn } from '../lib/cn';
+
+export interface SelectOption {
+  /** May be '' (none, the server's default): it is mapped for Radix, which takes no empty value. */
+  value: string;
+  label: string;
+}
+
+export interface SelectProps {
+  id?: string;
+  value: string;
+  options: readonly SelectOption[];
+  onValueChange: (value: string) => void;
+  disabled?: boolean;
+  'aria-invalid'?: boolean;
+  'aria-describedby'?: string;
+  /** The choices are still loading. */
+  'aria-busy'?: boolean;
+  className?: string;
+}
+
+const NONE = '\u0000none';
+const toRadix = (v: string) => (v === '' ? NONE : v);
+const fromRadix = (v: string) => (v === NONE ? '' : v);
+
+/**
+ * A closed list of choices: the field-like trigger shows the chosen label
+ * and a chevron; open, the list sits under it in a raised card with the
+ * chosen item filled and bold. Arrow keys, typeahead, Enter and Escape as
+ * a native select. Named by a `<label htmlFor={id}>`.
+ */
+export function Select({ id, value, options, onValueChange, disabled, className, ...aria }: SelectProps) {
+  const container = usePortalContainer();
+  return (
+    <SelectPrimitive.Root value={toRadix(value)} onValueChange={(v) => onValueChange(fromRadix(v))} disabled={disabled}>
+      <SelectPrimitive.Trigger
+        id={id}
+        aria-invalid={aria['aria-invalid'] || undefined}
+        aria-describedby={aria['aria-describedby']}
+        aria-busy={aria['aria-busy'] || undefined}
+        className={cn(
+          'flex w-full min-w-0 items-center gap-2 rounded-md border border-border bg-muted px-3 py-2.5 text-left text-body text-foreground outline-none',
+          'hover:border-border-strong focus-visible:focus-ring data-[state=open]:border-[1.5px] data-[state=open]:border-primary-strong data-[state=open]:bg-secondary',
+          'disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-foreground aria-invalid:border-destructive',
+          className,
+        )}
+      >
+        <span className="min-w-0 grow basis-0 truncate">
+          <SelectPrimitive.Value />
+        </span>
+        <SelectPrimitive.Icon asChild>
+          <ChevronDown aria-hidden className="size-3 shrink-0 text-muted-foreground" />
+        </SelectPrimitive.Icon>
+      </SelectPrimitive.Trigger>
+      <SelectPrimitive.Portal container={container}>
+        <SelectPrimitive.Content
+          position="popper"
+          sideOffset={4}
+          className="z-50 max-h-(--radix-select-content-available-height) w-(--radix-select-trigger-width) overflow-hidden rounded-lg border border-border bg-popover text-popover-foreground shadow-lg"
+        >
+          <SelectPrimitive.Viewport className="py-1">
+            {options.map((o) => (
+              <SelectPrimitive.Item
+                key={o.value}
+                value={toRadix(o.value)}
+                className={cn(
+                  'flex cursor-default items-center gap-2 px-3 py-2.5 text-small outline-none select-none',
+                  'data-[state=checked]:bg-info-bg data-[state=checked]:font-semibold data-highlighted:bg-accent',
+                  // The keyboard's place in the list: the focus ring, inside the item.
+                  'data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-ring',
+                )}
+              >
+                <SelectPrimitive.ItemText>{o.label}</SelectPrimitive.ItemText>
+                <SelectPrimitive.ItemIndicator className="ml-auto">
+                  <Check aria-hidden className="size-3.5" />
+                </SelectPrimitive.ItemIndicator>
+              </SelectPrimitive.Item>
+            ))}
+          </SelectPrimitive.Viewport>
+        </SelectPrimitive.Content>
+      </SelectPrimitive.Portal>
+    </SelectPrimitive.Root>
+  );
+}

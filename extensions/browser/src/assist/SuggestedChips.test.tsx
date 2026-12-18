@@ -91,7 +91,7 @@ function setup({ data = {}, draft }: { data?: FakeData; draft?: () => Promise<Su
       routes={memoryRouteStore()}
       switcher={memorySwitcherStore()}
       windowId={3}
-      options={null}
+      options={() => null}
       home={<CaptureForm services={services} />}
     />,
   );

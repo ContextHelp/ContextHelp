@@ -19,8 +19,9 @@ import { mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { Locator, Page } from '@playwright/test';
-import { E2E_TOKEN, apiGet, startServer, type Server } from './dpkms';
+import { E2E_TOKEN, apiGet, apiPost, startServer, type Server } from './dpkms';
 import { configure, expect, openPanel, startSite, test as base, type Site } from './fixtures';
+import { settingsPage, settingsRoot } from './settings';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const OUT = process.env.SHOTS_DIR ?? path.join(here, '..', 'docs', 'screenshots');
@@ -238,6 +239,7 @@ test('side panel: capture form per kind, seen before and related, profile switch
 
   const options = await extension.openOptions();
   await options.setViewportSize(VIEWPORT);
+  await settingsPage(options, 'Servers');
   await expect(options.getByText('An API token is saved.', { exact: false })).toBeVisible();
   const serverField = options.getByLabel('Server URL').locator('xpath=..');
   for (const { scheme, suffix } of THEMES) {
@@ -252,6 +254,7 @@ test('side panel: capture form per kind, seen before and related, profile switch
 test('options page and site access on first run', async ({ extension }) => {
   const options = await extension.openOptions();
   await options.setViewportSize(VIEWPORT);
+  await settingsPage(options, 'Servers');
   await expect(options.getByText('Access is requested when you save.', { exact: false })).toBeVisible();
   const serverField = options.getByLabel('Server URL').locator('xpath=..');
   for (const { scheme, suffix } of THEMES) {
@@ -260,6 +263,44 @@ test('options page and site access on first run', async ({ extension }) => {
     await shot(options, `options-first-run${suffix}`);
     await shotOf(options, serverField, `site-access${suffix}`);
   }
+});
+
+test('settings: the root, Defaults with the pipeline list open, Open ctxt in, Privacy', async ({ extension, server }) => {
+  // A fresh server has no pipelines of its own: two for the list.
+  for (const name of ['notes', 'research-digest']) {
+    await apiPost(server, '/api/v1/pipelines', { name, description: name, steps: JSON.stringify([{ name: 'textcleaner' }]) });
+  }
+  await configure(extension, server, { lookups: true, profile: PROFILE });
+  const options = await extension.openOptions();
+  await options.setViewportSize(PANEL);
+  // fullPage resizes the viewport, which closes an open list: a shot with one open stays at the panel's size.
+  const page = async (name: Parameters<typeof settingsPage>[1], shotName: string, before?: () => Promise<void>, fullPage = true) => {
+    await settingsPage(options, name);
+    await before?.();
+    await settle(options);
+    mkdirSync(OUT, { recursive: true });
+    await options.screenshot({ path: path.join(OUT, `${shotName}.png`), animations: 'disabled', caret: 'hide', fullPage });
+  };
+  for (const { scheme, suffix } of THEMES) {
+    await options.emulateMedia({ colorScheme: scheme });
+    await settle(options);
+    await shot(options, `settings-root${suffix}`);
+  }
+  await options.emulateMedia({ colorScheme: 'light' });
+  await page('Defaults', 'settings-defaults', async () => {
+    const pipeline = options.getByRole('combobox', { name: 'Pipeline', exact: true });
+    await expect(pipeline).not.toHaveAttribute('aria-busy', 'true');
+    await pipeline.click();
+    await expect(options.getByRole('listbox')).toBeVisible();
+  }, false);
+  await options.keyboard.press('Escape');
+  await expect(options.getByRole('listbox')).toHaveCount(0);
+  await options.screenshot({ path: path.join(OUT, 'settings-defaults-full.png'), animations: 'disabled', caret: 'hide', fullPage: true });
+  await settingsRoot(options);
+  await page('Open ctxt in', 'settings-open-in');
+  await settingsRoot(options);
+  await page('Privacy', 'settings-privacy');
+  await shotOf(options, options.getByRole('switch', { name: 'Review queued captures after a server change' }).locator('xpath=../..'), 'settings-review-on');
 });
 
 test('in-page card and element picker on a page', async ({ extension, server, site, page }) => {

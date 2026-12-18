@@ -9,6 +9,7 @@ import type net from 'node:net';
 import { test as base, expect, type ExtensionFixture } from '@exo/e2e';
 import type { Page } from '@playwright/test';
 import { E2E_PROFILE, E2E_TOKEN, apiGet, startServer, type Server } from './dpkms';
+import { pickServerChoice, savePage, settingsPage, settingsRoot } from './settings';
 
 /**
  * Test timeout for a granted scenario: dpkms starts, then the browser
@@ -153,9 +154,9 @@ export const test = base.extend<{ server: Server; site: Site; setUpStart: number
 export { expect };
 
 /**
- * Save the settings on the options page, as a user does: server URL (the
- * proxy), API token, default profile (`profile`, E2E_PROFILE unless given)
- * and the lookups checkbox.
+ * Save the settings on the options page, as a user does: on Servers the
+ * server URL (the proxy) and API token; on Defaults the profile
+ * (`profile`, E2E_PROFILE unless given); on Privacy the lookups switch.
  */
 export async function configure(
   extension: ExtensionFixture,
@@ -167,16 +168,22 @@ export async function configure(
   }: { token?: string; lookups?: boolean; profile?: string } = {},
 ): Promise<void> {
   const options = await extension.openOptions();
+  await settingsPage(options, 'Servers');
   await options.getByLabel('Server URL').fill(server.url);
   await options.getByLabel('API token').fill(token);
-  await options.getByLabel('Default profile (optional)').fill(profile);
-  const lookupsBox = options.getByRole('checkbox', { name: 'Look up the page you are on' });
+  await savePage(options); // asks for the server's host grant
+  await settingsRoot(options);
+  await settingsPage(options, 'Defaults');
+  await pickServerChoice(options, 'Profile', profile);
+  await savePage(options);
   if (lookups) {
-    await lookupsBox.click(); // asks for the tabs grant
-    await expect(lookupsBox).toBeChecked();
+    await settingsRoot(options);
+    await settingsPage(options, 'Privacy');
+    const lookupsSwitch = options.getByRole('switch', { name: 'Look up the page you are on' });
+    await lookupsSwitch.click(); // asks for the tabs grant
+    await expect(lookupsSwitch).toBeChecked();
+    await savePage(options);
   }
-  await options.getByRole('button', { name: 'Save' }).click(); // asks for the server's host grant
-  await expect(options.getByRole('status')).toHaveText(/^Saved\./);
   await options.close();
 }
 

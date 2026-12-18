@@ -30,7 +30,14 @@ function setup(data: FakeData = {}, opts: { windowId?: number; shortcut?: string
       switcher={switcher}
       windowId={opts.windowId ?? 3}
       shortcut={opts.shortcut}
-      options={<p>options view</p>}
+      options={(close) => (
+        <>
+          <button type="button" onClick={close}>
+            Back
+          </button>
+          <p>options view</p>
+        </>
+      )}
       home={<p>capture form</p>}
     />
   );
@@ -99,7 +106,7 @@ describe('sidebar header: on every screen', () => {
     let answer: (s: 'connected') => void = () => {};
     const source = fakeSource({ profiles: PROFILES, activeProfile: 'personal', server: 'ctxt.example.test' });
     source.connection = { test: () => new Promise((r) => (answer = r)) };
-    render(<Sidebar source={source} routes={memoryRouteStore()} switcher={memorySwitcherStore()} windowId={3} options={null} home={<p>capture form</p>} />);
+    render(<Sidebar source={source} routes={memoryRouteStore()} switcher={memorySwitcherStore()} windowId={3} options={() => null} home={<p>capture form</p>} />);
     await waitFor(() => expect(shown()).toBe('ctxt.example.testconnecting…'));
     expect(pill().querySelector('[data-health="pending"]')).toBeTruthy();
     await act(async () => answer('connected'));
@@ -237,7 +244,7 @@ describe('sidebar header: switching', () => {
         routes={memoryRouteStore()}
         switcher={switcher}
         windowId={3}
-        options={null}
+        options={() => null}
         home={<p>capture form</p>}
       />,
     );

@@ -17,15 +17,17 @@ describe('options page', () => {
     expect(main).not.toMatch(/ui\.css/);
   });
 
-  it.each(['Options.tsx', 'OptionsForm.tsx'])('%s writes no raw button, heading or ui.css class', (f) => {
+  it.each(['Options.tsx', 'Settings.tsx', 'SettingsPage.tsx', 'ServerPage.tsx', 'DefaultsPage.tsx', 'OpenInPage.tsx', 'PrivacyPage.tsx'])('%s writes no raw button, heading or ui.css class', (f) => {
     const page = source(f);
     expect(page).not.toMatch(/<(button|h1|input|textarea)\b/);
     expect(page).not.toMatch(/className="(field|check|badge|wide|warn)"/);
   });
 
-  it('the page and the side panel mount the same options view; its width comes from the container', () => {
-    expect(source('Options.tsx')).toContain('<OptionsForm />');
-    expect(source('../sidepanel/main.tsx')).toMatch(/options=\{<OptionsForm \/>\}/);
-    expect(source('OptionsForm.tsx')).not.toMatch(/(?<![\w-])(max-)?w-(\[|lg|md|sm|xl|\d)/);
+  it('the page and the side panel mount the same settings; their width comes from the container', () => {
+    expect(source('Options.tsx')).toContain('<Settings />');
+    expect(source('../sidepanel/main.tsx')).toMatch(/options=\{\(close\) => <Settings onClose=\{close\} \/>\}/);
+    for (const f of ['Settings.tsx', 'ServerPage.tsx', 'DefaultsPage.tsx', 'OpenInPage.tsx', 'PrivacyPage.tsx']) {
+      expect(source(f)).not.toMatch(/(?<![\w-])(max-)?w-(\[|lg|md|sm|xl|\d)/);
+    }
   });
 });

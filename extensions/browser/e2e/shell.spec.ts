@@ -158,7 +158,7 @@ test.describe('online', () => {
       await gear.hover();
       await expect(panel.getByRole('tooltip')).toHaveText('Settings');
       await gear.click();
-      await expect(panel.getByRole('region', { name: 'Options' })).toBeVisible();
+      await expect(panel.getByRole('region', { name: 'Settings' })).toBeVisible();
       await expect(nav).toHaveCount(0);
       await expect(footer(panel)).toHaveCount(0);
     });

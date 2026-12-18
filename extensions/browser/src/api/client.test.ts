@@ -93,6 +93,7 @@ describe('cookies', () => {
   const calls: Array<[string, (c: ReturnType<typeof client>) => Promise<unknown>]> = [
     ['health', (c) => c.health()],
     ['profiles', (c) => c.profiles()],
+    ['pipelines', (c) => c.pipelines()],
     ['whoami', (c) => c.whoami()],
     ['capturePage', (c) => c.capturePage(page)],
     ['capturePreview', (c) => c.capturePreview({ url: 'u' })],
@@ -301,6 +302,26 @@ describe('endpoints', () => {
     const f = fakeFetch(respond(200, rows));
     await expect(client(f).profiles()).resolves.toEqual(rows);
     expect(call(f)[0]).toBe('http://h:1/api/v1/profiles');
+  });
+
+  it('pipelines reads the names of the pipelines in use: archived ones left out, null as none', async () => {
+    const f = fakeFetch(
+      respond(200, {
+        pipelines: [
+          { id: '1', name: 'article', description: 'Articles', archived: false, is_built_in: true },
+          { id: '2', name: 'old', description: '', archived: true },
+          { id: '3', name: 'paper', description: '' },
+        ],
+        total: 3,
+      }),
+    );
+    await expect(client(f).pipelines()).resolves.toEqual([
+      { name: 'article', description: 'Articles' },
+      { name: 'paper', description: '' },
+    ]);
+    expect(call(f)[0]).toBe('http://h:1/api/v1/pipelines');
+    expect(call(f)[1].method).toBe('GET');
+    await expect(client(fakeFetch(respond(200, { pipelines: null, total: 0 }))).pipelines()).resolves.toEqual([]);
   });
 
   it('recentCaptures reads items', async () => {

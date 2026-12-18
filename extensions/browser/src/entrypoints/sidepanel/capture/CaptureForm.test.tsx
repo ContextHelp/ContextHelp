@@ -107,7 +107,7 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
       routes={memoryRouteStore()}
       switcher={memorySwitcherStore()}
       windowId={3}
-      options={null}
+      options={() => null}
       home={<CaptureForm services={services} />}
     />,
   );

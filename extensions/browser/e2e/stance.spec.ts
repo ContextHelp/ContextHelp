@@ -1,5 +1,6 @@
 import type { CDPSession, Page } from '@playwright/test';
 import { ARTICLE_TITLE, GRANTED_TIMEOUT_MS, captureGrants, configure, expect, openPanel, test } from './fixtures';
+import { savePage, settingsPage } from './settings';
 
 test.use({ exoGrants: captureGrants('tabs', 'scripting') });
 test.describe.configure({ timeout: GRANTED_TIMEOUT_MS });
@@ -50,11 +51,12 @@ test('side panel form: a stance picked by click and by key goes with the capture
   expect(JSON.parse(post.body)).toMatchObject({ url: site.article, stance: 'lean-agree' });
 });
 
-// The options page draws two stance pickers (the defaults); the control's
-// stylesheet is adopted into the page once, and both are painted from it.
-test('options: two stance pickers, one copy of the control stylesheet', async ({ extension }) => {
+// The Defaults settings page draws two stance pickers (the defaults); the
+// control's stylesheet is adopted into the page once, and both are painted from it.
+test('options Defaults: two stance pickers, one copy of the control stylesheet', async ({ extension }) => {
   const options = await extension.context.newPage();
   await options.goto(extension.getURL('options.html'));
+  await settingsPage(options, 'Defaults');
   const pickers = options.getByRole('radiogroup', { name: /^Default stance for / });
   await expect(pickers).toHaveCount(2);
   const copies = () =>
@@ -75,6 +77,7 @@ test('options: keyboard focus on the picked face is the focus ring, apart from t
   const options = await extension.context.newPage();
   await options.emulateMedia({ reducedMotion: 'reduce' });
   await options.goto(extension.getURL('options.html'));
+  await settingsPage(options, 'Defaults');
   const picker = options.getByRole('radiogroup', { name: /^Default stance for / }).first();
   const disagree = picker.getByRole('radio', { name: '5 of 5, Disagree' });
   await disagree.click();
@@ -231,13 +234,13 @@ async function axAttribute(cdp: CDPSession, role: string, name: string, attr: st
   return result.value;
 }
 
-/** Choose `style` under Stance style on the options page and save. */
+/** Choose `style` under Stance style on the Defaults settings page and save. */
 async function saveStanceStyle(options: Page, style: string): Promise<void> {
+  await settingsPage(options, 'Defaults');
   const styles = options.getByRole('radiogroup', { name: 'Stance style' });
   await styles.getByRole('radio', { name: new RegExp(`, ${style}$`) }).click();
   await expect(styles.getByRole('radio', { checked: true })).toHaveAccessibleName(new RegExp(`, ${style}$`));
-  await options.getByRole('button', { name: 'Save' }).click();
-  await expect(options.getByRole('status')).toHaveText('Saved.');
+  await savePage(options);
 }
 
 /** Select most of the first paragraph with the mouse, as a user would. */

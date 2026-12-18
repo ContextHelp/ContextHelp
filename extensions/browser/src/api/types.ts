@@ -322,6 +322,12 @@ export interface Profile {
   default: boolean;
 }
 
+/** A pipeline as the picker shows it (GET /pipelines, which also sends steps and more). */
+export interface PipelineSummary {
+  name: string;
+  description: string;
+}
+
 export type HealthStatus = 'healthy' | 'degraded' | 'failed' | 'upgrading';
 
 /** GET /healthz (subset; a redacted instance may send only `health`). */

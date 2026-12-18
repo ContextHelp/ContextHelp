@@ -74,6 +74,12 @@ describe('ApiService', () => {
     expect(calls).toEqual([]);
   });
 
+  it('lists pipelines from the configured server with the stored token', async () => {
+    const { api, calls } = setup({ pipelines: [{ name: 'raw', description: '' }], total: 1 });
+    expect(await api.pipelines()).toEqual([{ name: 'raw', description: '' }]);
+    expect(calls).toEqual([{ url: 'https://ctxt.example.test/api/v1/pipelines', auth: 'Bearer t1' }]);
+  });
+
   it('lists profiles from the configured server with the stored token', async () => {
     const { api, calls } = setup();
     expect(await api.profiles()).toEqual([]);

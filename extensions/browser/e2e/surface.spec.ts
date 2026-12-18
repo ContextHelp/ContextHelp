@@ -1,5 +1,6 @@
 import { test, expect, type ExtensionFixture } from '@exo/e2e';
 import type { Page } from '@playwright/test';
+import { settingsPage, settingsRoot } from './settings';
 
 // The fixture has no side panel opener yet; the panel document is an
 // ordinary extension page, so open it by URL.
@@ -11,9 +12,10 @@ test('the side panel renders the capture form', async ({ extension }) => {
   await expect(page.getByRole('combobox', { name: 'Hints' })).toBeVisible();
 });
 
-test('the options page renders', async ({ extension }) => {
+test('the options page renders the settings root', async ({ extension }) => {
   const options = await extension.openOptions();
-  await expect(options.getByRole('heading', { name: /ctxt options/, level: 1 })).toBeVisible();
+  await expect(options.getByRole('heading', { name: 'Settings', level: 1 })).toBeVisible();
+  await expect(options.getByRole('navigation', { name: 'Settings pages' }).getByRole('button')).toHaveCount(4);
 });
 
 test('there is no popup', async ({ extension }) => {
@@ -49,6 +51,7 @@ async function openInChoice(options: Page): Promise<string[]> {
   await expect
     .poll(async () => {
       await options.reload();
+      await settingsPage(options, 'Open ctxt in');
       checked = await group.getByRole('radio', { checked: true }).allTextContents();
       return checked.length;
     })
@@ -58,10 +61,10 @@ async function openInChoice(options: Page): Promise<string[]> {
 
 test('the options page offers where ctxt opens, side panel by default', async ({ extension }) => {
   const options = await extension.openOptions();
+  expect(await openInChoice(options)).toEqual(['Side panel']);
   const group = options.getByRole('radiogroup', { name: 'Open ctxt in' });
   await expect(group.getByRole('radio')).toHaveText(['Side panel', 'Window']);
-  expect(await openInChoice(options)).toEqual(['Side panel']);
-  await expect(options.getByText(/If the side panel stays empty in Brave, choose Window\./)).toBeVisible();
+  await expect(options.getByText(/Brave/)).toHaveCount(0);
 });
 
 // The toolbar cannot be clicked from Playwright: what a click does is the
@@ -101,19 +104,22 @@ test('a stored automatic choice from an older build reads as side panel', async 
 });
 
 // The sidebar's "Open options" (shown while the server is unreachable)
-// shows options in the panel, in place of the capture form: no tab opens.
-test('"Open options" in the side panel replaces the capture form with options; Back returns to it', async ({ extension }) => {
+// shows settings in the panel, in place of the capture form: no tab opens.
+test('"Open options" in the side panel replaces the capture form with settings; their Back returns to it', async ({ extension }) => {
   const panel = await extension.context.newPage();
   await panel.goto(extension.getURL('sidepanel.html'));
   await expect(panel.getByRole('heading', { name: 'Capture', level: 1 })).toBeAttached();
   const pages = extension.context.pages().length;
   await panel.getByRole('button', { name: 'Open options' }).click();
-  const options = panel.getByRole('region', { name: 'Options' });
-  await expect(options.getByRole('heading', { name: /ctxt options/, level: 1 })).toBeVisible();
-  await expect(options.getByLabel('Server URL')).toBeVisible();
+  const settings = panel.getByRole('region', { name: 'Settings' });
+  await expect(settings.getByRole('heading', { name: 'Settings', level: 1 })).toBeFocused();
+  await settingsPage(settings, 'Servers');
+  await expect(settings.getByLabel('Server URL')).toBeVisible();
   await expect(panel.getByRole('heading', { name: 'Capture', level: 1 })).toHaveCount(0);
   expect(extension.context.pages()).toHaveLength(pages);
-  await panel.getByRole('button', { name: 'Back' }).click();
+  await settingsRoot(settings);
+  await expect(settings.getByRole('button', { name: 'Servers', exact: true })).toBeFocused();
+  await settings.getByRole('button', { name: 'Back' }).click();
   await expect(panel.getByRole('heading', { name: 'Capture', level: 1 })).toBeAttached();
-  await expect(panel.getByRole('region', { name: 'Options' })).toHaveCount(0);
+  await expect(panel.getByRole('region', { name: 'Settings' })).toHaveCount(0);
 });

@@ -1,4 +1,3 @@
-import { ArrowLeft } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useRetestConnection } from '../../data/capture-hooks';
 import type { EventFeed } from '../../data/events';
@@ -10,7 +9,6 @@ import { createMemoryHistory } from '../../routes/history';
 import { ROUTE_NAV, RouteRoot } from '../../routes/RouteRoot';
 import { HOME, toPath } from '../../routes/targets';
 import { ProfileSwitcher } from '../../ui/composites/ProfileSwitcher';
-import { Button } from '../../ui/primitives/button';
 import { Skeleton } from '../../ui/primitives/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/primitives/tabs';
 import { FooterSlotProvider } from './footer-action';
@@ -27,8 +25,11 @@ export interface SidebarProps {
   windowId: number | undefined;
   /** The switch-profile shortcut as the browser shows it; empty: none assigned. */
   shortcut?: string;
-  /** The settings view, shown in place of the view from the header's gear. */
-  options: ReactNode;
+  /**
+   * Settings, shown in place of the view by `openSettings`; given the
+   * function that closes them (their root's Back).
+   */
+  options: (close: () => void) => ReactNode;
   /** The start view: the capture form. Its primary action goes to the footer (FooterAction). */
   home: ReactNode;
   /** The server's events as the worker relays them; holding it keeps the worker's stream open. */
@@ -44,31 +45,24 @@ const NAV = [
 ] as const;
 
 /**
- * Options in the panel, with a way back. Focus moves to it when it opens,
- * as it does to a new route's view, and back to where it was on Back.
- * Closing it tests the connection again: the server or token may be fixed.
+/**
+ * Settings in the panel. Focus moves into them when they open (their
+ * heading takes it), and back to where it was when they close. Closing
+ * them tests the connection again: the server or token may be fixed.
  */
-function OptionsView({ children, onBack }: { children: ReactNode; onBack: () => void }) {
-  const ref = useRef<HTMLElement>(null);
+function SettingsView({ children }: { children: ReactNode }) {
   const retest = useRetestConnection();
   useEffect(() => {
     const before = document.activeElement;
-    ref.current?.focus();
     return () => {
       retest();
       if (before instanceof HTMLElement && before.isConnected) before.focus();
     };
   }, [retest]);
   return (
-    <>
-      <Button type="button" variant="ghost" size="sm" className="self-start" onClick={onBack}>
-        <ArrowLeft aria-hidden />
-        Back
-      </Button>
-      <section ref={ref} tabIndex={-1} aria-label="Options" className="flex min-w-0 flex-col gap-3 outline-none">
-        {children}
-      </section>
-    </>
+    <section aria-label="Settings" className="-m-4 flex min-w-0 flex-col">
+      {children}
+    </section>
   );
 }
 
@@ -139,10 +133,10 @@ function SidebarFooter({ shortcut, open, onOpenChange, slot }: FooterProps) {
  * in-memory history (the panel URL never changes), opened on whatever
  * route navigate() hands over. On Capture the footer says where captures
  * go and holds the form's primary action. The gear shows settings in
- * place of the view until Back, or until a route is handed over. The
- * switch-profile command comes back to Capture with the profile list
- * open. A render error anywhere in it shows the error view, never a blank
- * panel.
+ * place of the view (`openSettings`) until their root's Back, or until a
+ * route is handed over. The switch-profile command comes back to Capture
+ * with the profile list open. A render error anywhere in it shows the
+ * error view, never a blank panel.
  */
 export function Sidebar({ source, routes, switcher, windowId, shortcut, options, home, events }: SidebarProps) {
   const [history] = useState(() => createMemoryHistory());
@@ -193,7 +187,7 @@ export function Sidebar({ source, routes, switcher, windowId, shortcut, options,
             <RouteRoot
               history={history}
               home={home}
-              view={showOptions ? <OptionsView onBack={() => setShowOptions(false)}>{options}</OptionsView> : undefined}
+              view={showOptions ? <SettingsView>{options(() => setShowOptions(false))}</SettingsView> : undefined}
               header={
                 <>
                   <SidebarHeader openSettings={openSettings} />

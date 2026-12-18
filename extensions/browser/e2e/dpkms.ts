@@ -6,13 +6,14 @@
  *   directory, once per process. The suite's global setup (warmup.ts)
  *   does this before the workers start and hands them DPKMS_BIN.
  * - Config: sqlite store in the temp directory; protected access bound to
- *   loopback, with one API key declared by hash (E2E_TOKEN, principal
- *   owner, roles reader and writer), no sign-in ceremonies; profile
+ *   loopback, with two API keys declared by hash (E2E_TOKEN, principal
+ *   owner, roles reader and writer: the extension's; ADMIN_TOKEN, role
+ *   admin: test setup only), no sign-in ceremonies; profile
  *   `work` is the default, unless the caller declares its own profiles;
  *   every provider role pinned to the stub, so nothing calls a hosted
  *   model.
- * - Secrets: E2E_TOKEN and BUS_TOKEN are random per run (per worker
- *   process); only the key's hash is written to disk.
+ * - Secrets: E2E_TOKEN, ADMIN_TOKEN and BUS_TOKEN are random per run (per
+ *   worker process); only the keys' hashes are written to disk.
  * - Env: an allowlist (PATH, TMPDIR, locale, TZ, user name) plus HOME and
  *   XDG roots under the temp directory. No *_API_KEY, CTXT_*, DPKMS_* or
  *   other caller setting reaches dpkms.
@@ -46,6 +47,8 @@ import { promisify } from 'node:util';
 /** The API key the e2e dpkms accepts: random per run, never written to disk. */
 export const E2E_TOKEN = randomBytes(32).toString('hex');
 /** The event bus token dpkms requires: random per run. */
+/** A second owner key with the admin role, for test setup only (apiPost); the extension never holds it. */
+export const ADMIN_TOKEN = randomBytes(32).toString('hex');
 export const BUS_TOKEN = randomBytes(32).toString('hex');
 /** The profile the e2e dpkms marks default. */
 export const E2E_PROFILE = 'work';
@@ -147,6 +150,9 @@ server:
       - hash: "sha256:${sha256(E2E_TOKEN)}"
         principal: owner
         roles: [reader, writer]
+      - hash: "sha256:${sha256(ADMIN_TOKEN)}"
+        principal: owner
+        roles: [admin]
 profile:
   profiles:
 ${profiles
@@ -428,5 +434,16 @@ export async function startServer({
 export async function apiGet<T>(server: Server, pathAndQuery: string): Promise<T> {
   const res = await fetch(`${server.dpkms.url}${pathAndQuery}`, { headers: { Authorization: `Bearer ${E2E_TOKEN}` } });
   if (!res.ok) throw new Error(`GET ${pathAndQuery}: ${res.status} ${await res.text()}`);
+  return (await res.json()) as T;
+}
+
+/** POST JSON to a dpkms API path with the admin key, straight to dpkms (not counted): setup the extension's key may not do. */
+export async function apiPost<T>(server: Server, path: string, body: unknown): Promise<T> {
+  const res = await fetch(`${server.dpkms.url}${path}`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${ADMIN_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) throw new Error(`POST ${path}: ${res.status} ${await res.text()}`);
   return (await res.json()) as T;
 }
