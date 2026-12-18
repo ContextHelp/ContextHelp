@@ -200,14 +200,14 @@ describe('worker RPC knowledge source', () => {
     const s = createRpcSource({
       ...deps(),
       session: {
-        get: async () => (calls.push('session.get'), { activeProfile: 'work', defaultProfile: { status: 'ok' as const, value: 'work' } }),
+        get: async () => (calls.push('session.get'), { activeProfile: 'work', defaultProfile: { status: 'ok' as const, value: 'work' }, server: 'ctxt.example.test' }),
         setActiveProfile: async (slug) => (
           calls.push(`session.setActiveProfile ${String(slug)}`),
-          { activeProfile: slug, defaultProfile: { status: 'ok' as const, value: 'work' } }
+          { activeProfile: slug, defaultProfile: { status: 'ok' as const, value: 'work' }, server: 'ctxt.example.test' }
         ),
       },
     });
-    await expect(s.session.get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: 'work' });
+    await expect(s.session.get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: 'work', server: 'ctxt.example.test' });
     await s.session.setActiveProfile('research');
     expect(calls).toEqual(['session.get', 'session.setActiveProfile research']);
   });
@@ -235,9 +235,20 @@ describe('worker RPC knowledge source', () => {
   it('an unreadable default reaches pages as no value, flagged', async () => {
     const s = createRpcSource({
       ...deps(),
-      session: { get: async () => ({ activeProfile: null, defaultProfile: { status: 'invalid' as const } }), setActiveProfile: async () => never() },
+      session: { get: async () => ({ activeProfile: null, defaultProfile: { status: 'invalid' as const }, server: null }), setActiveProfile: async () => never() },
     });
-    await expect(s.session.get()).resolves.toEqual({ activeProfile: null, defaultProfile: null, defaultUnreadable: true });
+    await expect(s.session.get()).resolves.toEqual({ activeProfile: null, defaultProfile: null, defaultUnreadable: true, server: null });
+  });
+
+  it('a server that cannot be named reaches pages flagged unknown', async () => {
+    const s = createRpcSource({
+      ...deps(),
+      session: {
+        get: async () => ({ activeProfile: null, defaultProfile: { status: 'ok' as const, value: '' }, server: null, serverUnknown: true as const }),
+        setActiveProfile: async () => never(),
+      },
+    });
+    await expect(s.session.get()).resolves.toEqual({ activeProfile: null, defaultProfile: null, server: null, serverUnknown: true });
   });
 
   it('a settings change reaches subscribers as a session change, until they leave', () => {

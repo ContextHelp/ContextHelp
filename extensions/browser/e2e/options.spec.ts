@@ -9,7 +9,7 @@ test('in the side panel, a server URL that is not valid is marked and focused; t
 }) => {
   const panel = await extension.context.newPage();
   await panel.goto(extension.getURL('sidepanel.html'));
-  await panel.getByRole('button', { name: 'Open options' }).click();
+  await panel.getByRole('button', { name: 'Settings' }).click();
   const options = panel.getByRole('region', { name: 'Options' });
   const url = options.getByLabel('Server URL');
   await expect(url).not.toHaveValue('');

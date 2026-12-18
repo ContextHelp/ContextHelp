@@ -25,6 +25,25 @@ function checkSlug(slug: unknown): string | null {
 }
 
 /**
+ * The saved server as the panel names it: its host, with the port when set.
+ * An address that is no URL ("example.com:8080") is named by what is left
+ * once a scheme, credentials, path, query and fragment are cut, so neither
+ * credentials nor a token in the query ever reach a page; null when no host
+ * is left.
+ */
+function serverName(url: string): string | null {
+  const raw = url.trim();
+  try {
+    const host = new URL(raw).host;
+    if (host) return host;
+  } catch {
+    // Not a URL: named from the text below.
+  }
+  const rest = raw.replace(/^[a-z][a-z0-9+.-]*:\/\//i, '').split(/[/?#]/)[0] ?? '';
+  return rest.slice(rest.lastIndexOf('@') + 1).trim() || null;
+}
+
+/**
  * Served from the worker: the only reader and writer of the session's
  * profile. A pick is kept with the saved server and read only on that
  * server's origin; on any other the options default applies. While the
@@ -40,9 +59,16 @@ export class SessionWorker implements SessionService {
     const saved = await defaultProfile.read();
     await activeProfile.ready;
     const view: FieldView<string> = saved.ok ? { status: 'ok', value: saved.value.trim() } : { status: saved.cause };
-    if (!server.ok) return { activeProfile: null, defaultProfile: view };
+    if (!server.ok) return { activeProfile: null, defaultProfile: view, server: null, serverUnknown: true };
     const fallback = saved.ok ? saved.value.trim() || null : null;
-    return { activeProfile: profileFor(activeProfile.get(), server.value) ?? fallback, defaultProfile: view };
+    const name = serverName(server.value);
+    return {
+      activeProfile: profileFor(activeProfile.get(), server.value) ?? fallback,
+      defaultProfile: view,
+      server: name,
+      // Saved, but nothing left to name it by.
+      ...(name === null && server.value.trim() !== '' ? { serverUnknown: true } : {}),
+    };
   }
 
   async setActiveProfile(slug: string | null): Promise<SessionView> {

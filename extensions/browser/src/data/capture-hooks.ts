@@ -1,8 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
+import { useCallback } from 'react';
 import { keys } from './keys';
 import { useData } from './provider';
 import { NotSupported, type ConnectionState } from './source';
-import type { Loadable } from './hooks';
+import { useSession, type Loadable } from './hooks';
 
 /** How long a connection test answers for. */
 export const CONNECTION_TTL_MS = 30_000;
@@ -12,22 +13,31 @@ function loadable<T>(q: { data: T | undefined; isLoading: boolean; error: unknow
 }
 
 /**
- * The saved server and token as the connection test finds them, tested at
- * most once per 30 s however many views ask; unsupported without a test.
+ * The saved server and token as the connection test finds them; unsupported
+ * without a test. Kept per saved server, so a new server never shows the old
+ * one's answer. However many views ask, one test answers for 30 s; a
+ * settings change (and `useRetestConnection`) tests again at once.
  */
 export function useConnection(): Loadable<ConnectionState> {
   const { source, client } = useData();
+  const session = useSession();
   const test = source.connection?.test;
   const q = useQuery(
     {
-      queryKey: keys.connection(),
+      queryKey: keys.connection(session.server),
       queryFn: () => (test ? source.connection!.test() : Promise.reject(new NotSupported('connection test'))),
       staleTime: CONNECTION_TTL_MS,
-      enabled: !!test,
+      enabled: !!test && !session.isLoading,
     },
     client,
   );
   return loadable(q, !!test);
+}
+
+/** Tests the connection again now, for every view (settings closed: the token may be fixed). */
+export function useRetestConnection(): () => void {
+  const { client } = useData();
+  return useCallback(() => void client.invalidateQueries({ queryKey: keys.connection() }), [client]);
 }
 
 /**

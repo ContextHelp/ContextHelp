@@ -75,6 +75,8 @@ export function toSession(v: SessionView): Session {
     activeProfile: v.activeProfile,
     defaultProfile: d.status === 'ok' ? d.value || null : null,
     ...(d.status === 'ok' ? {} : { defaultUnreadable: true }),
+    server: v.server,
+    ...(v.serverUnknown ? { serverUnknown: true } : {}),
   };
 }
 

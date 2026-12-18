@@ -1,4 +1,5 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { useSyncExternalStore, type ReactNode } from 'react';
 import { DataProvider } from '../data/provider';
 import { fakeSource, object, type FakeData } from '../data/testing/fake-source';
 import { createHashHistory, createMemoryHistory, type RouteHistory } from './history';
@@ -153,5 +154,93 @@ describe('route container', () => {
     const root = screen.getByTestId('route-root');
     expect(root.className).toContain('w-full');
     expect(root.className).not.toMatch(/\bw-\[|\bmax-w-/);
+  });
+
+  it('the view is the main landmark, between the header and footer slots', () => {
+    render(
+      <DataProvider source={fakeSource(DATA)}>
+        <RouteRoot history={createMemoryHistory('/')} home={<p>capture form</p>} header={<header>top</header>} footer={<footer>bottom</footer>} />
+      </DataProvider>,
+    );
+    const root = screen.getByTestId('route-root');
+    expect(Array.from(root.children).map((e) => e.tagName)).toEqual(['HEADER', 'MAIN', 'FOOTER']);
+    expect(within(screen.getByRole('main')).getByText('capture form')).toBeTruthy();
+    expect(screen.getByRole('banner').textContent).toBe('top');
+    expect(screen.getByRole('contentinfo').textContent).toBe('bottom');
+  });
+
+  it('a frame wraps the main landmark; a view given in place of the route fills it', () => {
+    render(
+      <DataProvider source={fakeSource(DATA)}>
+        <RouteRoot
+          history={createMemoryHistory('/')}
+          home={<p>capture form</p>}
+          view={<p>options view</p>}
+          frame={(v) => <section aria-label="Frame">{v}</section>}
+        />
+      </DataProvider>,
+    );
+    const main = within(screen.getByRole('region', { name: 'Frame' })).getByRole('main');
+    expect(within(main).getByText('options view')).toBeTruthy();
+    expect(screen.queryByText('capture form')).toBeNull();
+  });
+});
+
+describe('focus after a route change', () => {
+  /** A surface whose frame and header follow the route, as the sidebar's do. */
+  function Surface({ history, header }: { history: RouteHistory; header: ReactNode }) {
+    const location = useSyncExternalStore(history.subscribe, history.location, history.location);
+    return (
+      <RouteRoot
+        history={history}
+        home={<p>capture form</p>}
+        header={header}
+        frame={(v) => (location === '/' ? <div data-testid="home-frame">{v}</div> : v)}
+      />
+    );
+  }
+
+  function mountSurface(header: ReactNode = null) {
+    const history = createMemoryHistory('/');
+    render(
+      <DataProvider source={fakeSource(DATA)}>
+        <Surface history={history} header={header} />
+      </DataProvider>,
+    );
+    return history;
+  }
+
+  it('moves to the new view, also when the frame around it changes with the route', async () => {
+    const history = mountSurface();
+    act(() => history.push('/objects/o1'));
+    const title = await screen.findByRole('heading', { name: 'First object' });
+    await waitFor(() => expect(document.activeElement).toBe(title.closest('main > [tabindex="-1"], main [tabindex="-1"]')));
+  });
+
+  it("stays on the nav's tab, so arrow keys go on through the nav; any other tab gives way to the view", async () => {
+    const history = mountSurface(
+      <>
+        <div role="tablist" aria-label="Nav" data-route-nav="">
+          <button role="tab" aria-selected="true">
+            Nav tab
+          </button>
+        </div>
+        <div role="tablist" aria-label="Other">
+          <button role="tab" aria-selected="true">
+            Other tab
+          </button>
+        </div>
+      </>,
+    );
+    const nav = screen.getByRole('tab', { name: 'Nav tab' });
+    act(() => nav.focus());
+    act(() => history.push('/objects/o1'));
+    await screen.findByRole('heading', { name: 'First object' });
+    expect(document.activeElement).toBe(nav);
+
+    act(() => screen.getByRole('tab', { name: 'Other tab' }).focus());
+    act(() => history.push('/objects/o2'));
+    const title = await screen.findByRole('heading', { name: 'Second object' });
+    await waitFor(() => expect(document.activeElement).toBe(title.closest('main > [tabindex="-1"], main [tabindex="-1"]')));
   });
 });

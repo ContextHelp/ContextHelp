@@ -23,6 +23,7 @@ export {
 export {
   CONNECTION_TTL_MS,
   useConnection,
+  useRetestConnection,
   useIsOwner,
 } from './capture-hooks';
 export { keys } from './keys';

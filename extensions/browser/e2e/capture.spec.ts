@@ -194,7 +194,7 @@ async function clipWithMention(panel: Page, server: Server, article: string) {
   const thisPage = panel.getByRole('region', { name: 'This page' });
   await expect(thisPage.getByRole('button', { name: '@person/ada' })).toBeVisible();
   await expect(panel.getByRole('status').filter({ hasText: 'Captured.' })).toBeVisible();
-  await expect(panel.getByRole('button', { name: 'Recent captures' })).toBeVisible();
+  await expect(panel.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: 'Recent' })).toBeVisible();
   await expect(panel.getByRole('alert')).toHaveCount(0);
 }
 

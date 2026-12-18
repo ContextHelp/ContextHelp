@@ -47,10 +47,12 @@ describe('session service', () => {
     await expect(new SessionWorker(stores(null, 'work')).get()).resolves.toEqual({
       activeProfile: 'work',
       defaultProfile: ok('work'),
+      server: 'a.example.test',
     });
     await expect(new SessionWorker(stores(null, '')).get()).resolves.toEqual({
       activeProfile: null,
       defaultProfile: ok(''),
+      server: 'a.example.test',
     });
   });
 
@@ -60,6 +62,7 @@ describe('session service', () => {
     await expect(session.setActiveProfile('research')).resolves.toEqual({
       activeProfile: 'research',
       defaultProfile: ok('work'),
+      server: 'a.example.test',
     });
     expect(s.activeProfile.writes).toEqual([on('research')]);
     expect(s.defaultProfile.value).toBe('work');
@@ -71,6 +74,7 @@ describe('session service', () => {
     await expect(new SessionWorker(s).setActiveProfile(null)).resolves.toEqual({
       activeProfile: 'work',
       defaultProfile: ok('work'),
+      server: 'a.example.test',
     });
     expect(s.activeProfile.writes).toEqual([null]);
   });
@@ -91,9 +95,9 @@ describe('session service', () => {
     const s = stores(null, 'work');
     await new SessionWorker(s).setActiveProfile('client-acme');
     await s.serverUrl.set(`${B}/`);
-    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: ok('work') });
+    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: 'work', defaultProfile: ok('work'), server: 'b.example.test' });
     await s.defaultProfile.set('');
-    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: null, defaultProfile: ok('') });
+    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: null, defaultProfile: ok(''), server: 'b.example.test' });
     // Back on the server it was picked on, the pick holds again.
     await s.serverUrl.set(A);
     await expect(new SessionWorker(s).get()).resolves.toMatchObject({ activeProfile: 'client-acme' });
@@ -108,7 +112,7 @@ describe('session service', () => {
   it('with the server setting unreadable: no active profile, and a pick is refused, nothing written', async () => {
     const s = stores(on('research'), 'work');
     s.serverUrl.cause = 'invalid';
-    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: null, defaultProfile: ok('work') });
+    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: null, defaultProfile: ok('work'), server: null, serverUnknown: true });
     await expect(new SessionWorker(s).setActiveProfile('x')).rejects.toMatchObject({ kind: 'settings-unavailable', field: 'serverUrl' });
     expect(s.activeProfile.writes).toEqual([]);
   });
@@ -116,9 +120,45 @@ describe('session service', () => {
   it('with the default unreadable: the view says so, and only a pick on this server is active', async () => {
     const s = stores(null, 'work');
     s.defaultProfile.cause = 'unreadable';
-    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: null, defaultProfile: { status: 'unreadable' } });
+    await expect(new SessionWorker(s).get()).resolves.toEqual({ activeProfile: null, defaultProfile: { status: 'unreadable' }, server: 'a.example.test' });
     await new SessionWorker(s).setActiveProfile('research');
     await expect(new SessionWorker(s).get()).resolves.toMatchObject({ activeProfile: 'research' });
+  });
+
+  it('names the saved server by its host, with the port when it has one', async () => {
+    await expect(new SessionWorker(stores()).get()).resolves.toMatchObject({ server: 'a.example.test' });
+    await expect(new SessionWorker(stores(null, '', 'http://localhost:8080/ctxt')).get()).resolves.toMatchObject({
+      server: 'localhost:8080',
+    });
+  });
+
+  it('no server saved: no name, and nothing unknown about it', async () => {
+    const view = await new SessionWorker(stores(null, 'work', '')).get();
+    expect(view.server).toBeNull();
+    expect(view.serverUnknown).toBeUndefined();
+  });
+
+  it.each([
+    ['example.com:8080', 'example.com:8080'],
+    ['user:secret@example.com:8080/ctxt', 'example.com:8080'],
+    ['https://user:secret@a.example.test/ctxt', 'a.example.test'],
+    ['not a url', 'not a url'],
+  ])('a saved address that is no URL (%p) is named by its host, never its scheme or credentials', async (url, name) => {
+    const view = await new SessionWorker(stores(null, 'work', url)).get();
+    expect(view.server).toBe(name);
+    expect(view.serverUnknown).toBeUndefined();
+  });
+
+  it.each([['https://'], ['user:secret@'], ['  /path?token=abc']])('a saved address with no host left (%p): unknown, nothing of it passed on', async (url) => {
+    const view = await new SessionWorker(stores(null, 'work', url)).get();
+    expect(view).toMatchObject({ server: null, serverUnknown: true });
+    expect(JSON.stringify(view)).not.toMatch(/secret|token|path/);
+  });
+
+  it('no server name while the server setting is unreadable: unknown, not unset', async () => {
+    const s = stores(null, 'work');
+    s.serverUrl.cause = 'invalid';
+    await expect(new SessionWorker(s).get()).resolves.toMatchObject({ server: null, serverUnknown: true });
   });
 
   it.each([['research'], [{ slug: 'research' }], [{ slug: 42, serverOrigin: A }], [{ slug: '', serverOrigin: A }]])(

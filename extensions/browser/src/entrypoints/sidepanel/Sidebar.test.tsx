@@ -1,7 +1,28 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { fakeSource, object } from '../../data/testing/fake-source';
+import { installDomShims } from '../../ui/testing/dom';
 import { memoryRouteStore, memorySwitcherStore } from '../../worker/testing/navigator';
+import { FooterAction } from './footer-action';
 import { Sidebar } from './Sidebar';
+
+/** A tab as a pointer picks it: Radix tabs take mousedown. */
+const pick = (el: HTMLElement) => fireEvent.mouseDown(el, { button: 0 });
+
+/** A start view with a primary action, as the capture form has: the button goes to the shell's footer. */
+function HomeWithAction() {
+  return (
+    <form id="home-form">
+      <p>capture form</p>
+      <FooterAction>
+        <button type="submit" form="home-form">
+          Capture page
+        </button>
+      </FooterAction>
+    </form>
+  );
+}
+
+installDomShims();
 
 jest.mock('../../settings', () => ({
   BUILD: { mode: 'production', badge: '', serverUrl: 'https://ctxt.example.test' },
@@ -77,11 +98,194 @@ describe('sidebar', () => {
     expect(routes.get()).toBeNull();
   });
 
-  it('opens Recent captures from the start view; the link hides while it is open', async () => {
-    render(<Sidebar source={fakeSource()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<p>capture form</p>} />);
-    act(() => screen.getByRole('button', { name: 'Recent captures' }).click());
-    expect(await screen.findByRole('heading', { name: 'Recent captures' })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Recent captures' })).toBeNull();
+  describe('nav: Capture and Recent', () => {
+    const shell = (source = fakeSource({ profiles: [{ slug: 'research', description: '', tags: [], default: true }], activeProfile: 'research', server: 'ctxt.example.test' })) => (
+      <Sidebar source={source} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<HomeWithAction />} />
+    );
+    const tabs = () => screen.getByRole('tablist', { name: 'Views' });
+    const tab = (name: string) => within(tabs()).getByRole('tab', { name });
+
+    it('opens on Capture; Recent shows Recent captures, and Capture comes back to the form', async () => {
+      render(shell());
+      expect(within(tabs()).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Capture', 'Recent']);
+      expect(tab('Capture').getAttribute('aria-selected')).toBe('true');
+      expect(screen.getByText('capture form')).toBeTruthy();
+      // No separate link to Recent any more: the nav is the way there.
+      expect(screen.queryByRole('button', { name: 'Recent captures' })).toBeNull();
+      pick(tab('Recent'));
+      expect(await screen.findByRole('heading', { name: 'Recent captures' })).toBeTruthy();
+      expect(tab('Recent').getAttribute('aria-selected')).toBe('true');
+      expect(tab('Capture').getAttribute('aria-selected')).toBe('false');
+      // A place the nav goes, not a step down: no Back.
+      expect(screen.queryByRole('button', { name: 'Back' })).toBeNull();
+      pick(tab('Capture'));
+      expect(await screen.findByText('capture form')).toBeTruthy();
+    });
+
+    it('arrow keys move between the tabs and open the one reached; one tab stop', async () => {
+      render(shell());
+      act(() => tab('Capture').focus());
+      expect(tab('Capture').tabIndex).toBe(0);
+      expect(tab('Recent').tabIndex).toBe(-1);
+      fireEvent.keyDown(tab('Capture'), { key: 'ArrowRight' });
+      await waitFor(() => expect(document.activeElement).toBe(tab('Recent')));
+      expect(await screen.findByRole('heading', { name: 'Recent captures' })).toBeTruthy();
+      fireEvent.keyDown(tab('Recent'), { key: 'ArrowLeft' });
+      await waitFor(() => expect(document.activeElement).toBe(tab('Capture')));
+      expect(await screen.findByText('capture form')).toBeTruthy();
+    });
+
+    it('the selected tab names the view under it; the panel is no tab stop of its own', async () => {
+      render(shell());
+      const panel = screen.getByRole('tabpanel', { name: 'Capture' });
+      expect(panel.contains(screen.getByText('capture form'))).toBe(true);
+      // Tab from the nav goes into the view, not to a ring round all of it.
+      expect(panel.tabIndex).toBe(-1);
+      // The view is the page's main landmark, inside the panel.
+      expect(panel.contains(screen.getByRole('main'))).toBe(true);
+    });
+
+    it('a view reached from another (an object) selects neither tab, and has its Back', async () => {
+      const routes = memoryRouteStore();
+      render(
+        <Sidebar
+          source={fakeSource({ objects: [object('o1', { summaries: ['First object'] })] })}
+          routes={routes}
+          switcher={memorySwitcherStore()}
+          options={<p>options view</p>}
+          windowId={3}
+          home={<HomeWithAction />}
+        />,
+      );
+      await act(async () => {
+        await flush();
+        await routes.set({ path: '/objects/o1', windowId: 3 });
+      });
+      expect(await screen.findByRole('heading', { name: 'First object' })).toBeTruthy();
+      expect(within(tabs()).getAllByRole('tab').map((t) => t.getAttribute('aria-selected'))).toEqual(['false', 'false']);
+      expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
+      expect(screen.queryByRole('contentinfo')).toBeNull();
+      // Tabbing through the nav on the way to the view does not leave it: a tab opens on Enter or Space here.
+      act(() => tab('Capture').focus());
+      fireEvent.keyDown(tab('Capture'), { key: 'ArrowRight' });
+      await act(flush);
+      expect(screen.getByRole('heading', { name: 'First object' })).toBeTruthy();
+      fireEvent.keyDown(tab('Recent'), { key: 'Enter' });
+      expect(await screen.findByRole('heading', { name: 'Recent captures' })).toBeTruthy();
+    });
+  });
+
+  it("a route handed over while a tab inside the view has focus (the form's kinds) moves focus to the new view", async () => {
+    const routes = memoryRouteStore();
+    render(
+      <Sidebar
+        source={fakeSource({ objects: [object('o1', { summaries: ['First object'] })] })}
+        routes={routes}
+        switcher={memorySwitcherStore()}
+        options={null}
+        windowId={3}
+        home={
+          <div role="tablist" aria-label="Kind">
+            <button role="tab" aria-selected="true">
+              Page
+            </button>
+          </div>
+        }
+      />,
+    );
+    act(() => screen.getByRole('tab', { name: 'Page' }).focus());
+    await act(async () => {
+      await flush();
+      await routes.set({ path: '/objects/o1', windowId: 3 });
+    });
+    const title = await screen.findByRole('heading', { name: 'First object' });
+    await waitFor(() => expect(document.activeElement).toBe(title.closest('main > [tabindex="-1"], main [tabindex="-1"]')));
+  });
+
+  describe('footer: Saving to and the primary action', () => {
+    const source = () =>
+      fakeSource({
+        profiles: [{ slug: 'research', description: '', tags: [], default: true }],
+        activeProfile: 'research',
+        server: 'ctxt.example.test',
+      });
+
+    it('on Capture: "Saving to server › profile" beside the view\'s primary action, in the footer', async () => {
+      render(<Sidebar source={source()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<HomeWithAction />} />);
+      const footer = screen.getByRole('contentinfo');
+      await waitFor(() => expect(within(footer).getByRole('button', { name: 'Saving to ctxt.example.test › research' })).toBeTruthy());
+      // The primary action sits after the trigger, at the end of the row.
+      const buttons = within(footer).getAllByRole('button');
+      expect(buttons.map((b) => b.textContent)).toEqual(['Saving toctxt.example.test › research', 'Capture page']);
+      // It still submits the view's form from out here.
+      expect(within(footer).getByRole('button', { name: 'Capture page' }).getAttribute('form')).toBe('home-form');
+    });
+
+    it('while the footer shows, a field scrolled into view keeps clear of it: the padding is the footer as tall as it is drawn', async () => {
+      const height = jest.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+        return this.tagName === 'FOOTER' ? 73 : 0;
+      });
+      render(<Sidebar source={source()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<HomeWithAction />} />);
+      await screen.findByRole('contentinfo');
+      expect(document.documentElement.style.scrollPaddingBottom).toBe('73px');
+      height.mockRestore();
+      pick(screen.getByRole('tab', { name: 'Recent' }));
+      await screen.findByRole('heading', { name: 'Recent captures' });
+      expect(document.documentElement.style.scrollPaddingBottom).toBe('');
+    });
+
+    it('not on Recent, nor while options show', async () => {
+      render(<Sidebar source={fakeSource({ connection: 'unreachable' })} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={<p>options view</p>} windowId={3} home={<HomeWithAction />} />);
+      pick(screen.getByRole('tab', { name: 'Recent' }));
+      expect(await screen.findByRole('heading', { name: 'Recent captures' })).toBeTruthy();
+      expect(screen.queryByRole('contentinfo')).toBeNull();
+      pick(screen.getByRole('tab', { name: 'Capture' }));
+      expect(await screen.findByRole('contentinfo')).toBeTruthy();
+      fireEvent.click(await screen.findByRole('button', { name: 'Settings' }));
+      expect(screen.getByText('options view')).toBeTruthy();
+      expect(screen.queryByRole('contentinfo')).toBeNull();
+      expect(screen.queryByRole('tablist')).toBeNull();
+    });
+
+    it('the switch-profile command from Recent comes back to Capture with the list open', async () => {
+      const switcher = memorySwitcherStore();
+      render(<Sidebar source={source()} routes={memoryRouteStore()} switcher={switcher} options={<p>options view</p>} windowId={3} home={<HomeWithAction />} />);
+      pick(screen.getByRole('tab', { name: 'Recent' }));
+      expect(await screen.findByRole('heading', { name: 'Recent captures' })).toBeTruthy();
+      await act(async () => {
+        await switcher.set({ windowId: 3, at: 1 });
+      });
+      expect(await screen.findByRole('menu')).toBeTruthy();
+      // The open menu hides the rest from assistive tech while it is up.
+      expect(screen.getByRole('tab', { name: 'Capture', hidden: true }).getAttribute('aria-selected')).toBe('true');
+      expect(switcher.get()).toBeNull();
+    });
+
+    it('a route handed over while the list is open closes it: back on Capture it stays shut', async () => {
+      const switcher = memorySwitcherStore();
+      const routes = memoryRouteStore();
+      const src = fakeSource({
+        profiles: [{ slug: 'research', description: '', tags: [], default: true }],
+        activeProfile: 'research',
+        server: 'ctxt.example.test',
+        objects: [object('o1', { summaries: ['First object'] })],
+      });
+      render(<Sidebar source={src} routes={routes} switcher={switcher} options={<p>options view</p>} windowId={3} home={<HomeWithAction />} />);
+      await act(async () => {
+        await flush();
+        await switcher.set({ windowId: 3, at: 1 });
+      });
+      expect(await screen.findByRole('menu')).toBeTruthy();
+      await act(async () => {
+        await routes.set({ path: '/objects/o1', windowId: 3 });
+      });
+      expect(await screen.findByRole('heading', { name: 'First object' })).toBeTruthy();
+      expect(screen.queryByRole('menu')).toBeNull();
+      pick(screen.getByRole('tab', { name: 'Capture' }));
+      await screen.findByRole('contentinfo', { hidden: true });
+      await act(flush);
+      expect(screen.queryByRole('menu')).toBeNull();
+    });
   });
 
   it('subscribes to the event feed it is given while mounted', () => {
@@ -108,7 +312,7 @@ describe('sidebar', () => {
       expect(screen.getByText('options view')).toBeTruthy();
       expect(screen.queryByText('capture form')).toBeNull();
       // The header stays above it.
-      expect(screen.getByRole('button', { name: 'Open options' })).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Back' }));
       expect(screen.getByText('capture form')).toBeTruthy();
       expect(screen.queryByText('options view')).toBeNull();

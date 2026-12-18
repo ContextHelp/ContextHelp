@@ -4,6 +4,7 @@ import type { Profile } from '../../api/types';
 import { cn } from '../lib/cn';
 import { Badge } from '../primitives/badge';
 import { Button } from '../primitives/button';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../primitives/tooltip';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -14,15 +15,15 @@ import {
   DropdownMenuTrigger,
 } from '../primitives/dropdown-menu';
 
-export type HealthTone = 'ok' | 'warn' | 'error' | 'unknown';
-
 export interface ProfileSwitcherProps {
   profiles: Profile[];
+  /** The profiles could not be read: the list says so (not "none"); the target still shows. */
+  profilesFailed?: boolean;
   /** Slug of the active profile; null or unknown shows "No profile". */
   active: string | null;
   onSelect: (slug: string) => void;
-  /** Connection health shown as a dot with a text label for screen readers. */
-  health: { tone: HealthTone; label: string };
+  /** The saved server as the panel names it; null: none known (the profile shows alone). */
+  server: string | null;
   /** The options default, marked in the list; null or omitted: none marked. */
   defaultProfile?: string | null;
   /** Offer "Make default" for the active profile while it is not the default; omitted: no offer. */
@@ -35,13 +36,6 @@ export interface ProfileSwitcherProps {
   className?: string;
 }
 
-const DOT: Record<HealthTone, string> = {
-  ok: 'bg-success',
-  warn: 'bg-warning',
-  error: 'bg-destructive',
-  unknown: 'bg-muted-foreground',
-};
-
 /** macOS shortcut symbols as the browser shows them, to aria-keyshortcuts key names. */
 const KEY_NAMES: Record<string, string> = { '⌥': 'Alt', '⇧': 'Shift', '⌘': 'Meta', '⌃': 'Control' };
 
@@ -51,20 +45,22 @@ export function ariaShortcut(shown: string): string {
   return parts.map((k) => KEY_NAMES[k] ?? (k === 'Ctrl' ? 'Control' : k === 'Command' ? 'Meta' : k)).join('+');
 }
 
-function initial(slug: string): string {
-  return (slug.match(/[a-z0-9]/i)?.[0] ?? '?').toUpperCase();
-}
+/** What the target line names while no profile is picked or set: the server's own default. */
+export const SERVER_DEFAULT = 'default profile';
 
 /**
- * Active profile (initial + name) with health dot, chevron and shortcut
- * hint; the list picks with click or keys 1–9, Esc closes it and focus
- * returns to the trigger. Can save the active profile as the default.
+ * Where captures go, as the footer shows it: "Saving to" over "server ›
+ * profile", each one line cut with an ellipsis, the whole target in a
+ * tooltip on hover and focus. It opens the profile list, which picks with
+ * click or keys 1–9; Esc closes it and focus returns to the trigger. Can
+ * save the active profile as the default.
  */
 export function ProfileSwitcher({
   profiles,
+  profilesFailed = false,
   active,
   onSelect,
-  health,
+  server,
   defaultProfile,
   onMakeDefault,
   shortcut,
@@ -79,6 +75,7 @@ export function ProfileSwitcher({
     onOpenChange?.(next);
   };
   const current = profiles.find((p) => p.slug === active);
+  const target = [server, active ?? SERVER_DEFAULT].filter(Boolean).join(' › ');
 
   function pick(slug: string) {
     onSelect(slug);
@@ -94,36 +91,39 @@ export function ProfileSwitcher({
 
   return (
     <DropdownMenu open={isOpen} onOpenChange={setOpen}>
-      <DropdownMenuTrigger asChild>
-        <Button
-          variant="ghost"
-          size="sm"
-          className={cn('max-w-full min-w-0 justify-start', className)}
-          aria-label={`Profile: ${current?.slug ?? 'none'}. ${health.label}`}
-          aria-keyshortcuts={shortcut ? ariaShortcut(shortcut) : undefined}
-        >
-          <span
-            aria-hidden
-            className="inline-flex size-5 shrink-0 items-center justify-center rounded-sm bg-primary text-xs font-semibold text-primary-foreground"
-          >
-            {current ? initial(current.slug) : '–'}
-          </span>
-          <span className="truncate">{current?.slug ?? 'No profile'}</span>
-          <span
-            aria-hidden
-            data-health={health.tone}
-            className={cn('size-2 shrink-0 rounded-full', DOT[health.tone])}
-          />
-          <span aria-hidden className="ml-auto flex shrink-0 items-center gap-1">
-            <ChevronDown className="text-muted-foreground" />
-            {shortcut && <DropdownMenuShortcut>{shortcut}</DropdownMenuShortcut>}
-          </span>
-        </Button>
-      </DropdownMenuTrigger>
+      <TooltipProvider>
+        <Tooltip>
+          {/* A wrapper, not the button, triggers the tooltip: the button's name is not read twice. */}
+          <TooltipTrigger asChild>
+            <span data-slot="saving-to" className={cn('flex min-w-0', className)}>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  variant="outline"
+                  className="h-10 max-w-full min-w-0 justify-start gap-2 bg-background pr-2 pl-2.5 text-left font-normal"
+                  aria-keyshortcuts={shortcut ? ariaShortcut(shortcut) : undefined}
+                >
+                  <span className="flex min-w-0 flex-col">
+                    <span data-slot="saving-to-line" className="truncate text-caption text-muted-foreground">
+                      Saving to
+                    </span>
+                    <span data-slot="saving-to-line" className="truncate text-label font-medium text-foreground">
+                      {target}
+                    </span>
+                  </span>
+                  <ChevronDown aria-hidden className="ml-auto size-3.5 text-muted-foreground" />
+                </Button>
+              </DropdownMenuTrigger>
+            </span>
+          </TooltipTrigger>
+          {!isOpen && <TooltipContent sideOffset={6}>{target}</TooltipContent>}
+        </Tooltip>
+      </TooltipProvider>
       <DropdownMenuContent align="start" onKeyDown={onKeyDown} className="min-w-48">
         <DropdownMenuLabel>Profile</DropdownMenuLabel>
-        {profiles.length === 0 && (
-          <DropdownMenuItem disabled>No profiles on this server</DropdownMenuItem>
+        {profilesFailed ? (
+          <DropdownMenuItem disabled>Could not load the server's profiles</DropdownMenuItem>
+        ) : (
+          profiles.length === 0 && <DropdownMenuItem disabled>No profiles on this server</DropdownMenuItem>
         )}
         {profiles.map((p, i) => (
           <DropdownMenuItem key={p.slug} onSelect={() => pick(p.slug)} title={p.description}>

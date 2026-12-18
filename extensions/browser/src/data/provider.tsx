@@ -47,7 +47,8 @@ export function invalidationFor(e: RelayedEvent): ReadonlyArray<readonly unknown
 function changeKeys(c: SourceChange): ReadonlyArray<readonly unknown[]> {
   switch (c.kind) {
     case 'session':
-      return [keys.session()];
+      // A settings change may be a new server or token: test the connection again.
+      return [keys.session(), keys.connection()];
     case 'captures':
       return [keys.captures()];
     case 'jobs':

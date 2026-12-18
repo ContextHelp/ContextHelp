@@ -59,7 +59,7 @@ const SAMPLES: Array<[name: string, el: () => ReactElement]> = [
         profiles={PROFILES}
         active="work"
         onSelect={() => {}}
-        health={{ tone: 'ok', label: 'Connected' }}
+        server="ctxt.example.test"
       />
     ),
   ],
@@ -383,34 +383,41 @@ describe('StanceBadge and StanceBar', () => {
 });
 
 describe('ProfileSwitcher', () => {
+  const trigger = () => screen.getByRole('button', { name: /^Saving to / });
   function open() {
     // jsdom has no PointerEvent; the keyboard path opens the same menu.
-    fireEvent.keyDown(screen.getByRole('button', { name: /Profile: work/ }), { key: 'Enter' });
+    fireEvent.keyDown(trigger(), { key: 'Enter' });
     return screen.getByRole('menu');
   }
 
-  it('shows the active profile and the health label', () => {
-    render(
-      <ProfileSwitcher
-        profiles={PROFILES}
-        active="work"
-        onSelect={() => {}}
-        health={{ tone: 'error', label: 'Server unreachable' }}
-      />,
-    );
-    expect(screen.getByRole('button', { name: 'Profile: work. Server unreachable' })).toBeTruthy();
+  it('reads "Saving to" over "server › profile", two lines, named by what it shows', () => {
+    render(<ProfileSwitcher profiles={PROFILES} active="work" onSelect={() => {}} server="ctxt.example.test" />);
+    expect(trigger().getAttribute('aria-label')).toBeNull();
+    expect(trigger().textContent).toBe('Saving toctxt.example.test › work');
+    const [first, second] = Array.from(trigger().querySelectorAll('[data-slot="saving-to-line"]'));
+    expect(first.textContent).toBe('Saving to');
+    expect(second.textContent).toBe('ctxt.example.test › work');
+    // Long names: one line each, cut with an ellipsis; the full target in the tooltip.
+    expect(second.className).toContain('truncate');
+    expect(trigger().querySelector('svg.lucide-chevron-down')).toBeTruthy();
+  });
+
+  it('with no profile picked or set, the server default; with no server known, the profile alone', () => {
+    const { unmount } = render(<ProfileSwitcher profiles={PROFILES} active={null} onSelect={() => {}} server="ctxt.example.test" />);
+    expect(trigger().textContent).toBe('Saving toctxt.example.test › default profile');
+    unmount();
+    render(<ProfileSwitcher profiles={PROFILES} active="work" onSelect={() => {}} server={null} />);
+    expect(trigger().textContent).toBe('Saving towork');
+  });
+
+  it('a profile the server no longer lists still shows as the target', () => {
+    render(<ProfileSwitcher profiles={PROFILES} active="gone" onSelect={() => {}} server="h" />);
+    expect(trigger().textContent).toBe('Saving toh › gone');
   });
 
   it('lists profiles numbered 1–9 and picks with a number key', () => {
     const picked: string[] = [];
-    render(
-      <ProfileSwitcher
-        profiles={PROFILES}
-        active="work"
-        onSelect={(s) => picked.push(s)}
-        health={{ tone: 'ok', label: 'Connected' }}
-      />,
-    );
+    render(<ProfileSwitcher profiles={PROFILES} active="work" onSelect={(s) => picked.push(s)} server="h" />);
     const menu = open();
     expect(within(menu).getAllByRole('menuitem').map((i) => i.textContent)).toEqual(['work1', 'research2']);
     fireEvent.keyDown(menu, { key: '2' });
@@ -420,14 +427,7 @@ describe('ProfileSwitcher', () => {
 
   it('picks on click', () => {
     const picked: string[] = [];
-    render(
-      <ProfileSwitcher
-        profiles={PROFILES}
-        active="work"
-        onSelect={(s) => picked.push(s)}
-        health={{ tone: 'ok', label: 'Connected' }}
-      />,
-    );
+    render(<ProfileSwitcher profiles={PROFILES} active="work" onSelect={(s) => picked.push(s)} server="h" />);
     fireEvent.click(within(open()).getByRole('menuitem', { name: /research/ }));
     expect(picked).toEqual(['research']);
   });
@@ -443,7 +443,7 @@ describe('ProfileSwitcher: default and shortcut', () => {
     expect(ariaShortcut(shown)).toBe(aria);
   });
 
-  it('shows the shortcut hint, marks the default and offers to make the active one the default', () => {
+  it('announces the shortcut, marks the default and offers to make the active one the default', () => {
     const made: string[] = [];
     render(
       <ProfileSwitcher
@@ -453,11 +453,10 @@ describe('ProfileSwitcher: default and shortcut', () => {
         onMakeDefault={(s) => made.push(s)}
         shortcut="Alt+Shift+P"
         onSelect={() => {}}
-        health={{ tone: 'ok', label: 'Connected' }}
+        server="h"
       />,
     );
-    const trigger = screen.getByRole('button', { name: /Profile: research/ });
-    expect(within(trigger).getByText('Alt+Shift+P')).toBeTruthy();
+    const trigger = screen.getByRole('button', { name: /^Saving to h › research/ });
     expect(trigger.getAttribute('aria-keyshortcuts')).toBe('Alt+Shift+P');
     fireEvent.keyDown(trigger, { key: 'Enter' });
     const menu = screen.getByRole('menu');
@@ -468,22 +467,13 @@ describe('ProfileSwitcher: default and shortcut', () => {
 
   it('no offer while the active profile is the default, or without a handler', () => {
     const { unmount } = render(
-      <ProfileSwitcher
-        profiles={PROFILES}
-        active="work"
-        defaultProfile="work"
-        onMakeDefault={() => {}}
-        onSelect={() => {}}
-        health={{ tone: 'ok', label: 'Connected' }}
-      />,
+      <ProfileSwitcher profiles={PROFILES} active="work" defaultProfile="work" onMakeDefault={() => {}} onSelect={() => {}} server="h" />,
     );
-    fireEvent.keyDown(screen.getByRole('button', { name: /Profile: work/ }), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Saving to h › work/ }), { key: 'Enter' });
     expect(within(screen.getByRole('menu')).queryByRole('menuitem', { name: 'Make default' })).toBeNull();
     unmount();
-    render(
-      <ProfileSwitcher profiles={PROFILES} active="research" onSelect={() => {}} health={{ tone: 'ok', label: 'Connected' }} />,
-    );
-    fireEvent.keyDown(screen.getByRole('button', { name: /Profile: research/ }), { key: 'Enter' });
+    render(<ProfileSwitcher profiles={PROFILES} active="research" onSelect={() => {}} server="h" />);
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Saving to h › research/ }), { key: 'Enter' });
     expect(within(screen.getByRole('menu')).queryByRole('menuitem', { name: 'Make default' })).toBeNull();
   });
 });

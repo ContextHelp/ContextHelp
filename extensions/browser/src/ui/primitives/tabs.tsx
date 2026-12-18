@@ -25,7 +25,8 @@ const tabsListVariants = cva(
     variants: {
       variant: {
         default: 'bg-muted',
-        line: 'gap-1 bg-transparent',
+        // Nav tabs: a full-width bar on a 1px line, tabs 20px apart.
+        line: 'w-full justify-start gap-5 border-b border-border bg-transparent p-0 group-data-[orientation=horizontal]/tabs:h-auto',
       },
     },
     defaultVariants: {
@@ -61,8 +62,9 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
         // underline is a border, so forced colours keep it.
         'group-data-[variant=default]/tabs-list:hover:bg-accent group-data-[variant=default]/tabs-list:data-[state=active]:bg-raised',
         'group-data-[variant=default]/tabs-list:border-b-2 group-data-[variant=default]/tabs-list:data-[state=active]:border-b-primary-strong',
-        // Nav tabs (line): no fill, the selected one underlined in ink.
-        'group-data-[variant=line]/tabs-list:bg-transparent',
+        // Nav tabs (line): no fill, 40px tall, regular weight; the selected
+        // one semibold and underlined in ink on the bar's line.
+        'group-data-[variant=line]/tabs-list:h-10 group-data-[variant=line]/tabs-list:flex-none group-data-[variant=line]/tabs-list:rounded-none group-data-[variant=line]/tabs-list:bg-transparent group-data-[variant=line]/tabs-list:px-0 group-data-[variant=line]/tabs-list:text-body/[18px] group-data-[variant=line]/tabs-list:font-normal group-data-[variant=line]/tabs-list:data-[state=active]:font-semibold group-data-[variant=line]/tabs-list:after:bottom-0',
         'data-[state=active]:text-foreground',
         'after:absolute after:bg-foreground after:opacity-0 after:transition-opacity group-data-[orientation=horizontal]/tabs:after:inset-x-0 group-data-[orientation=horizontal]/tabs:after:bottom-[-5px] group-data-[orientation=horizontal]/tabs:after:h-0.5 group-data-[orientation=vertical]/tabs:after:inset-y-0 group-data-[orientation=vertical]/tabs:after:-right-1 group-data-[orientation=vertical]/tabs:after:w-0.5 group-data-[variant=line]/tabs-list:data-[state=active]:after:opacity-100',
         className,

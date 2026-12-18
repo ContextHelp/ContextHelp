@@ -215,8 +215,8 @@ describe('page capture service over the extension transport', () => {
         inbox: record('inbox', { send: async () => ({ captureId: 'x' }) }),
         related: record('related', { forDraft: async () => ({ status: 'off' as const, reason: 'lookups' as const }) }),
         session: record('session', {
-          get: async () => ({ activeProfile: null, defaultProfile: { status: 'ok' as const, value: '' } }),
-          setActiveProfile: async () => ({ activeProfile: null, defaultProfile: { status: 'ok' as const, value: '' } }),
+          get: async () => ({ activeProfile: null, defaultProfile: { status: 'ok' as const, value: '' }, server: null }),
+          setActiveProfile: async () => ({ activeProfile: null, defaultProfile: { status: 'ok' as const, value: '' }, server: null }),
         }),
         pending: record('pending', {
           forTab: async () => null,

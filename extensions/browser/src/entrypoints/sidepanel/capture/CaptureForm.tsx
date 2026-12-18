@@ -18,7 +18,8 @@ import type { SettingsView } from '../../../worker/settings';
 import { StancePicker } from '../../../ui/composites/StancePicker';
 import { Alert, AlertDescription } from '../../../ui/primitives/alert';
 import { Button } from '../../../ui/primitives/button';
-import { Card, CardContent, CardFooter, CardHeader, CardTitle } from '../../../ui/primitives/card';
+import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/primitives/card';
+import { FooterAction } from '../footer-action';
 import { Skeleton } from '../../../ui/primitives/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/primitives/tabs';
 import { INBOX_TEXT_NOTICE } from '../../../ui/note-notice';
@@ -279,9 +280,9 @@ const Refusal = ({ text }: { text: string }) => (
 
 /**
  * The capture form, the sidebar's start view, under the sidebar's
- * header (profile and health): kind tabs Page / Highlight / Element / Note,
- * the body, and a footer naming the target profile (the session's)
- * beside the submit. On the Page tab the page shows the ingest preview
+ * header: kind tabs Page / Highlight / Element / Note and the body; its
+ * submit is drawn at the end of the panel footer, beside where captures
+ * go. On the Page tab the page shows the ingest preview
  * until submit. One submit is one
  * capture, sent at once. The stance starts at the default from options for
  * the kind (highlights: their own default) and the user can change or clear
@@ -318,7 +319,7 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
   const [focusPick, setFocusPick] = useState(false);
   const focusUsed = useCallback(() => setFocusPick(false), []);
 
-  // Shown only: the worker stamps the profile.
+  // Read for suggestions and the unreadable notice only: the worker stamps the profile.
   const { profile, unreadable } = useActiveProfile();
   // What the server reported a draft would reach; a hosted model keeps suggest match-only.
   const [backends, setBackends] = useState<Backends>({ model: null, embedding: null });
@@ -403,6 +404,7 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
 
   return (
     <form
+      id={`${ids}-form`}
       aria-labelledby={`${ids}-title`}
       className="flex min-w-0 flex-col gap-3"
       onSubmit={(e) => {
@@ -411,7 +413,7 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
       }}
     >
       <Card className="gap-4">
-        {/* Named for the form; the profile and health sit in the sidebar's header above. */}
+        {/* Named for the form; the server sits in the panel header, the target in its footer. */}
         <CardHeader className="sr-only">
           <CardTitle id={`${ids}-title`} role="heading" aria-level={1}>
             Capture
@@ -524,19 +526,14 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
             isLoading={related.isLoading}
             onOpen={(id) => navigate({ kind: 'object', id })}
           />
+          {unreadable && <Help>{UNAVAILABLE_TEXT.defaultProfile}</Help>}
         </CardContent>
-        <CardFooter className="flex items-center justify-between gap-2">
-          {unreadable ? (
-            <p className="min-w-0 text-xs text-muted-foreground">{UNAVAILABLE_TEXT.defaultProfile}</p>
-          ) : (
-            <p className="min-w-0 truncate text-xs text-muted-foreground">
-              into <span className="font-medium text-foreground">{profile ?? "the server's default profile"}</span>
-            </p>
-          )}
-          <Button type="submit" disabled={!ready || sending} aria-busy={sending || undefined}>
+        {/* Where it goes and the submit sit in the panel footer: the target there, this button at its end. */}
+        <FooterAction>
+          <Button type="submit" form={`${ids}-form`} size="lg" disabled={!ready || sending} aria-busy={sending || undefined}>
             {current.submit}
           </Button>
-        </CardFooter>
+        </FooterAction>
       </Card>
       {(status.kind === 'done' || status.kind === 'error') && (
         <Alert role={status.kind === 'done' ? 'status' : 'alert'} variant={status.kind === 'done' ? 'default' : 'destructive'}>

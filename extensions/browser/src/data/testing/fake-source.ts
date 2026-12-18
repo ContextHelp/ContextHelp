@@ -71,6 +71,10 @@ export interface FakeData {
   defaultProfile?: string | null;
   /** The worker could not read the options default (and no pick applies). */
   defaultUnreadable?: boolean;
+  /** The saved server's name the session reports; absent: none. */
+  server?: string | null;
+  /** The session reports a server it cannot name (unreadable setting, no host in it). */
+  serverUnknown?: boolean;
   /** What the connection test answers; absent: the source has no test. */
   connection?: ConnectionState;
   /** Whether the caller is the owner; absent: the source cannot tell. */
@@ -239,6 +243,8 @@ export function fakeSource(data: FakeData = {}): FakeSource {
           activeProfile: active ?? defaultProfile,
           defaultProfile,
           ...(data.defaultUnreadable ? { defaultUnreadable: true } : {}),
+          ...(data.server !== undefined ? { server: data.server } : {}),
+          ...(data.serverUnknown ? { serverUnknown: true } : {}),
         })),
       setActiveProfile: (slug) =>
         call('session.setActiveProfile', slug ?? '', () => {

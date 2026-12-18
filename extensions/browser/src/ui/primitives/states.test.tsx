@@ -284,6 +284,38 @@ describe('checkbox and radio', () => {
   });
 });
 
+describe('nav tabs (line)', () => {
+  const nav = () =>
+    render(
+      <Tabs defaultValue="a">
+        <TabsList variant="line" aria-label="Views">
+          <TabsTrigger value="a">Capture</TabsTrigger>
+          <TabsTrigger value="b">Recent</TabsTrigger>
+        </TabsList>
+      </Tabs>,
+    );
+
+  it('the selected tab in ink and semibold, the other in the muted ink at regular weight', async () => {
+    const { container } = nav();
+    const [on, off] = screen.getAllByRole('tab');
+    expect(await restingOn(on, container, 'color')).toBe('var(--foreground)');
+    expect(await restingOn(off, container, 'color')).toBe('var(--muted-foreground)');
+    expect(await restingOn(on, container, 'font-weight')).toBe('var(--font-weight-semibold)');
+    expect(await restingOn(off, container, 'font-weight')).toBe('var(--font-weight-normal)');
+    // No fill, selected or not.
+    expect(await restingOn(on, container, ['background', 'background-color'])).toBe('transparent');
+  });
+
+  it('a full-width bar on a 1px line; each tab 40px tall, its 2px underline on that line', async () => {
+    const { container } = nav();
+    const list = screen.getByRole('tablist', { name: 'Views' });
+    expect(classesOf(list)).toEqual(expect.arrayContaining(['w-full', 'border-b', 'border-border', 'p-0', 'gap-5']));
+    const [on] = screen.getAllByRole('tab');
+    expect(classesOf(on)).toEqual(expect.arrayContaining(['group-data-[variant=line]/tabs-list:h-10', 'group-data-[variant=line]/tabs-list:after:bottom-0']));
+    expect(await restingOn(on, container, 'height')).toBe('calc(var(--spacing) * 10)');
+  });
+});
+
 describe('switch', () => {
   it('is a switch that flips on click', () => {
     const changes: boolean[] = [];

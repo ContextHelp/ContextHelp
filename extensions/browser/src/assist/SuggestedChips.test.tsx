@@ -100,7 +100,7 @@ function setup({ data = {}, draft }: { data?: FakeData; draft?: () => Promise<Su
 
 async function ready() {
   await screen.findByText('A post');
-  await waitFor(() => expect(screen.getByRole('button', { name: /^Profile:/ })).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Saving to / })).toBeTruthy());
 }
 
 const hints = () => screen.getByRole('combobox', { name: 'Hints' }) as HTMLInputElement;

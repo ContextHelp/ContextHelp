@@ -44,24 +44,33 @@ function NotFound() {
   );
 }
 
-function RouteView({ home }: { home: ReactNode }) {
+/** Marks a surface's nav (the sidebar's Capture / Recent tabs): a route picked there keeps focus on it. */
+export const ROUTE_NAV = { 'data-route-nav': '' } as const;
+
+/**
+ * After a route change, focus moves to the new view (not on first load), so
+ * keyboard and screen reader users land where the content changed. `shown`
+ * is the root's last route: a view remounted by its frame (a tab panel
+ * around one route, none around the next) still sees the change, and one
+ * remounted on the same route (options closed) leaves focus be.
+ */
+function RouteView({ home, shown }: { home: ReactNode; shown: { current: string | null } }) {
   const history = useHistory();
   const location = useLocation();
   const target = useRoute();
-  // After a route change, focus moves to the new view (not on first load),
-  // so keyboard and screen reader users land where the content changed.
   const view = useRef<HTMLDivElement>(null);
-  const first = useRef(true);
   useEffect(() => {
-    if (first.current) {
-      first.current = false;
-      return;
-    }
+    const before = shown.current;
+    shown.current = location;
+    if (before === null || before === location) return;
+    // Picked from the nav: focus stays on its tab, so arrow keys go on through it.
+    if (document.activeElement?.closest('[data-route-nav]')) return;
     view.current?.focus();
-  }, [location]);
+  }, [location, shown]);
   return (
     <>
-      {target?.kind !== 'home' && history.canGoBack() && (
+      {/* Home and Recent are where the panel's nav goes: no Back on either. */}
+      {target?.kind !== 'home' && target?.kind !== 'recent' && history.canGoBack() && (
         <Button type="button" variant="ghost" size="sm" className="self-start" onClick={() => history.back()}>
           <ArrowLeft aria-hidden />
           Back
@@ -83,19 +92,26 @@ export interface RouteRootProps {
   header?: ReactNode;
   /** Shown in place of the routed view while set (the sidebar's options); the route stays. */
   view?: ReactNode;
+  /** Shown under every view (the sidebar's footer); none when omitted. */
+  footer?: ReactNode;
+  /** Wraps the view area (the sidebar puts it in the nav's tab panel); as is when omitted. */
+  frame?: (view: ReactNode) => ReactNode;
 }
 
 /**
  * Root of the shared route components, for any surface: the sidebar with
- * memory history, a full-tab page with hash history. Width and height come
- * from the container; it brings the shared stylesheet (src/ui/styles.css).
+ * memory history, a full-tab page with hash history. Width comes from the
+ * container; it fills the viewport's height, the footer at its bottom. It
+ * brings the shared stylesheet (src/ui/styles.css).
  */
-export function RouteRoot({ history, home, header, view }: RouteRootProps) {
+export function RouteRoot({ history, home, header, view, footer, frame = (v) => v }: RouteRootProps) {
+  const shown = useRef<string | null>(null);
   return (
     <RouterProvider history={history}>
-      <div data-testid="route-root" className="flex w-full min-w-0 flex-col gap-2 p-3">
+      <div data-testid="route-root" className="flex min-h-dvh w-full min-w-0 flex-col">
         {header}
-        {view ?? <RouteView home={home} />}
+        {frame(<main className="flex min-w-0 flex-1 flex-col gap-3 p-4">{view ?? <RouteView home={home} shown={shown} />}</main>)}
+        {footer}
       </div>
     </RouterProvider>
   );

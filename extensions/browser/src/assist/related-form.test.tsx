@@ -134,7 +134,7 @@ function setup(data: FakeData = {}, related?: KnowledgeSource['related'], pages 
 
 async function ready() {
   await screen.findByText('A post');
-  await waitFor(() => expect(screen.getByRole('button', { name: /^Profile:/ })).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Saving to / })).toBeTruthy());
 }
 
 const relatedList = () => screen.findByRole('list', { name: 'Related captures' });
@@ -187,7 +187,7 @@ describe('related list', () => {
     await ready();
     await relatedList();
     const asked = r.asked.length;
-    fireEvent.keyDown(screen.getByRole('button', { name: /^Profile:/ }), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Saving to / }), { key: 'Enter' });
     fireEvent.keyDown(screen.getByRole('menu'), { key: '2' });
     await waitFor(() => expect(r.asked.length).toBeGreaterThan(asked));
     for (const req of r.asked) expect(req).not.toHaveProperty('profile');
@@ -471,7 +471,7 @@ describe('seen before: a pending refetch for another page or profile drops "Add 
     await chooseAddToIt();
     r.hold();
     const asked = r.asked.length;
-    fireEvent.keyDown(screen.getByRole('button', { name: /^Profile:/ }), { key: 'Enter' });
+    fireEvent.keyDown(screen.getByRole('button', { name: /^Saving to / }), { key: 'Enter' });
     fireEvent.keyDown(screen.getByRole('menu'), { key: '2' });
     await waitFor(() => expect(r.asked.length).toBeGreaterThan(asked));
     const req = await clip(w);

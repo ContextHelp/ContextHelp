@@ -12,6 +12,10 @@ export type SessionView = {
   activeProfile: string | null;
   /** The options default as saved (empty: none set); no value when it cannot be read. */
   defaultProfile: FieldView<string>;
+  /** The saved server's host (with its port when set, never credentials); null: none saved, or unknown. */
+  server: string | null;
+  /** Set when a server may be saved but cannot be named: the setting cannot be read, or no host is left in it. */
+  serverUnknown?: true;
 };
 
 /**

@@ -234,9 +234,9 @@ describe('other hooks', () => {
       profiles: async () => [],
       session: {
         get: async () => (
-          reads++, { activeProfile: server === 'A' ? 'client-acme' : 'work', defaultProfile: { status: 'ok' as const, value: 'work' } }
+          reads++, { activeProfile: server === 'A' ? 'client-acme' : 'work', defaultProfile: { status: 'ok' as const, value: 'work' }, server: null }
         ),
-        setActiveProfile: async () => ({ activeProfile: null, defaultProfile: { status: 'ok' as const, value: '' } }),
+        setActiveProfile: async () => ({ activeProfile: null, defaultProfile: { status: 'ok' as const, value: '' }, server: null }),
       },
       settingsChanged: (l) => (listeners.add(l), () => void listeners.delete(l)),
     });

@@ -149,7 +149,7 @@ function pickTab(name: string) {
 
 async function ready() {
   await screen.findByText('A post');
-  await waitFor(() => expect(screen.getByRole('button', { name: /^Profile:/ })).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole('button', { name: /^Saving to / })).toBeTruthy());
 }
 
 beforeEach(() => {
@@ -160,7 +160,8 @@ beforeEach(() => {
 });
 
 describe('capture form: profile', () => {
-  const footer = (name: string) => screen.getByText((_, el) => el?.tagName === 'P' && el.textContent === `into ${name}`);
+  /** The panel footer's target: the fake source names no server, so the profile alone. */
+  const footer = (name: string) => screen.getByRole('button', { name: `Saving to ${name}` });
 
   it("the footer names the session's profile; the clip names none (the worker stamps it)", async () => {
     const w = setup({ activeProfile: 'work' });
@@ -171,10 +172,10 @@ describe('capture form: profile', () => {
     expect(w.requests[0].meta).not.toHaveProperty('profile');
   });
 
-  it("with none set, the footer says the server's default profile", async () => {
+  it("with none set, the footer says the server's default", async () => {
     const w = setup();
     await ready();
-    expect(screen.getByText("the server's default profile")).toBeTruthy();
+    expect(footer('default profile')).toBeTruthy();
     fireEvent.click(submitButton('Clip page'));
     await waitFor(() => expect(w.requests).toHaveLength(1));
     expect(w.requests[0].meta).not.toHaveProperty('profile');
@@ -186,11 +187,11 @@ describe('capture form: profile', () => {
     expect(screen.getByText('Default profile setting unreadable, re-save in options.')).toBeTruthy();
   });
 
-  it('after a switch in the header: the footer shows the new target; neither clip nor note names a profile', async () => {
+  it('after a switch in the footer: it shows the new target; neither clip nor note names a profile', async () => {
     const w = setup({ activeProfile: 'personal' });
     await ready();
     await waitFor(() => expect(footer('personal')).toBeTruthy());
-    fireEvent.keyDown(screen.getByRole('button', { name: /^Profile:/ }), { key: 'Enter' });
+    fireEvent.keyDown(footer('personal'), { key: 'Enter' });
     fireEvent.keyDown(screen.getByRole('menu'), { key: '2' });
     await waitFor(() => expect(footer('work')).toBeTruthy());
     fireEvent.click(submitButton('Clip page'));
@@ -307,7 +308,7 @@ describe('capture form: note to inbox', () => {
     setup();
     await ready();
     pickTab('Note');
-    const panel = await screen.findByRole('tabpanel');
+    const panel = await screen.findByRole('tabpanel', { name: 'Note' });
     const section = await within(panel).findByRole('region', { name: 'Source' });
     const url = within(section).getByText('https://example.com/post');
     const caption = within(section).getByText(NOTE_SOURCE);
@@ -329,7 +330,7 @@ describe('capture form: note to inbox', () => {
   ] as const)('%s: shows it and why, submit off with text', async (_, page, shown) => {
     const w = setup({}, page);
     pickTab('Note');
-    const panel = await screen.findByRole('tabpanel');
+    const panel = await screen.findByRole('tabpanel', { name: 'Note' });
     await waitFor(() => expect(within(panel).getByText(shown)).toBeTruthy());
     const refusal = within(panel).getByText(NOTE_REFUSED);
     expect(refusal.textContent).not.toMatch(/:\/\/|example|extensions/);
@@ -348,7 +349,7 @@ describe('capture form: note to inbox', () => {
   ] as const)('%s: no source caption, since no URL is sent', async (_, page) => {
     setup({}, page);
     pickTab('Note');
-    const panel = await screen.findByRole('tabpanel');
+    const panel = await screen.findByRole('tabpanel', { name: 'Note' });
     await within(panel).findByText(NOTE_REFUSED);
     const section = within(panel).getByRole('region', { name: 'Source' });
     expect(within(section).queryByText(NOTE_SOURCE)).toBeNull();
@@ -360,7 +361,7 @@ describe('capture form: note to inbox', () => {
     await ready();
     pickTab('Note');
     await w.switchTo({ tabId: 9, title: 'Other', url: 'https://other.test/read', captureUrl: 'https://other.test/read' });
-    const panel = await screen.findByRole('tabpanel');
+    const panel = await screen.findByRole('tabpanel', { name: 'Note' });
     await waitFor(() => expect(within(panel).getByText('https://other.test/read')).toBeTruthy());
     fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'a thought' } });
     fireEvent.click(screen.getByRole('button', { name: 'Send to inbox' }));
@@ -477,15 +478,15 @@ describe('capture form: note hint (owner-only notes)', () => {
 });
 
 describe('capture form: keyboard', () => {
-  it('tab order: profile, kind tabs, hints, note, stance, submit', async () => {
+  it('tab order: kind tabs, hints, note, stance, then the footer: target, submit', async () => {
     setup();
     await ready();
     const order = [
-      screen.getByRole('button', { name: /^Profile:/ }),
       tab('Page'),
       screen.getByRole('combobox', { name: 'Hints' }),
       screen.getByLabelText('Note (optional)'),
       within(screen.getByRole('radiogroup', { name: 'Stance' })).getAllByRole('radio')[0],
+      screen.getByRole('button', { name: /^Saving to / }),
       submitButton('Clip page'),
     ];
     for (let i = 1; i < order.length; i++) {

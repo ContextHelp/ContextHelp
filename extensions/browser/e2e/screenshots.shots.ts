@@ -323,7 +323,7 @@ test('offline: queued capture and the connection state', async ({ extension, ser
   // Reopened, the panel tests the connection at once.
   await panel.reload();
   await expect(panel.getByText('Cannot reach the server.')).toBeVisible({ timeout: 45_000 });
-  await panel.getByRole('button', { name: 'Recent captures' }).click();
+  await panel.getByRole('tab', { name: 'Recent' }).click();
   await expect(panel.getByText('Queued', { exact: true })).toBeVisible();
   // Settled: the profile list and the recent list have given up on the server.
   await expect(panel.getByRole('status', { name: 'Loading' })).toHaveCount(0, { timeout: 60_000 });

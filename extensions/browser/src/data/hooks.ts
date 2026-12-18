@@ -45,6 +45,10 @@ export interface SessionState {
   defaultProfile: string | null;
   /** The options default could not be read (no value to show). */
   defaultUnreadable: boolean;
+  /** The saved server as the panel names it (host, with its port when set); null: none known. */
+  server: string | null;
+  /** No name, yet a server may be saved: the source says so, or the session could not be read. */
+  serverUnknown: boolean;
   /** True until the session is read; profile-scoped hooks wait for it. */
   isLoading: boolean;
   setActiveProfile(slug: string | null): Promise<void>;
@@ -87,6 +91,8 @@ export function useSession(): SessionState {
     activeProfile: q.data?.activeProfile ?? null,
     defaultProfile: q.data?.defaultProfile ?? null,
     defaultUnreadable: q.data?.defaultUnreadable === true,
+    server: q.data?.server ?? null,
+    serverUnknown: !q.data?.server && (q.data?.serverUnknown === true || q.isError),
     isLoading: q.isLoading,
     setActiveProfile: async (slug) => void (await set.mutateAsync(slug)),
     ...(makeDefault ? { makeDefault: (slug: string) => saveDefault.mutateAsync(slug) } : {}),
