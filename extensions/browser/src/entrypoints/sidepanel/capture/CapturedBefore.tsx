@@ -1,9 +1,10 @@
-import { ChevronDown, ChevronUp, CircleCheck, ExternalLink } from 'lucide-react';
+import { ChevronDown, ChevronUp, CircleCheck } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KnowledgeObject } from '../../../api/types';
 import { usePageCaptures, usePageRelated, useUiLink } from '../../../data/hooks';
 import { toObjectSummary } from '../../../data/view';
 import { useNavigate } from '../../../routes/router';
+import { cn } from '../../../ui/lib/cn';
 import { mentionSlug } from '../../../routes/targets';
 import { Button } from '../../../ui/primitives/button';
 import { CardTitle } from '../../../ui/primitives/card';
@@ -70,14 +71,17 @@ export function CapturedBefore({ object, total, keyed, now }: CapturedBeforeProp
       size="sm"
       aria-expanded={open}
       aria-controls={open ? `${ids}-details` : undefined}
-      className="h-8 gap-1 px-1 text-success hover:bg-raised hover:text-success active:bg-raised"
+      className={cn(
+        'gap-1 px-1 text-success hover:bg-raised hover:text-success active:bg-raised',
+        open ? 'h-auto min-h-6 py-0 text-label' : 'h-8 text-small/4',
+      )}
       onClick={() => {
         toggled.current = true;
         setOpen((o) => !o);
       }}
     >
       {open ? 'Hide details' : 'Details'}
-      {open ? <ChevronUp aria-hidden className="size-3.5" /> : <ChevronDown aria-hidden className="size-3.5" />}
+      {open ? <ChevronUp aria-hidden className="size-3" /> : <ChevronDown aria-hidden className="size-3" />}
     </Button>
   );
   return (
@@ -85,7 +89,7 @@ export function CapturedBefore({ object, total, keyed, now }: CapturedBeforeProp
       aria-labelledby={`${ids}-title`}
       className="flex flex-col gap-2.5 rounded-[10px] border border-success-border bg-success-bg p-3"
     >
-      <div className="flex min-h-8 items-center gap-2">
+      <div className="flex items-center gap-2">
         <CircleCheck aria-hidden className="size-4 shrink-0 text-success" strokeWidth={2.4} />
         <CardTitle id={`${ids}-title`} role="heading" aria-level={2} className="grow text-body leading-[18px] text-success">
           Captured before
@@ -184,10 +188,9 @@ function Details({ id, object, keyed, mentions, now }: { id: string; object: Kno
       </div>
       {ui && (
         <div className="flex justify-end">
-          <Button asChild variant="outline" size="sm" className="bg-raised">
+          <Button asChild variant="outline" size="sm" className="bg-raised text-small/4">
             <a href={ui} target="_blank" rel="noreferrer noopener">
               Open in ctxt
-              <ExternalLink aria-hidden className="size-3.5" />
               <span className="sr-only"> (opens in a new tab)</span>
             </a>
           </Button>

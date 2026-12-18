@@ -571,6 +571,24 @@ describe('capture form: Element tab, a list of picked elements sent as one captu
     await waitFor(() => expect(picking()).toBeNull());
   }
 
+  it('design values: primary pick button semibold at radius 9; the picking title 14/18, Done picking 13/16; 44px thumbs; Pick another 13/16 at radius 9', async () => {
+    const cls = (el: Element) => el.className.split(/\s+/);
+    const w = setup();
+    await ready();
+    pickTab('Element');
+    expect(cls(await screen.findByRole('button', { name: 'Pick an element' }))).toEqual(expect.arrayContaining(['font-semibold', 'rounded-[9px]']));
+    w.picks(CHART);
+    fireEvent.click(pickButton());
+    await waitFor(() => expect(rows()).toHaveLength(1));
+    expect(cls(within(picking()!).getByRole('heading'))).toContain('text-body/[18px]');
+    expect(cls(screen.getByRole('button', { name: 'Done picking' }))).toContain('text-small/4');
+    const thumb = rows()[0].querySelector('svg[data-thumb]')!;
+    expect([thumb.getAttribute('width'), thumb.getAttribute('height')]).toEqual(['44', '44']);
+    fireEvent.click(screen.getByRole('button', { name: 'Done picking' }));
+    await waitFor(() => expect(picking()).toBeNull());
+    expect(cls(another())).toEqual(expect.arrayContaining(['rounded-[9px]', 'text-small/4']));
+  });
+
   it('empty: the pick prompt, and the submit reads Capture 0 elements, off', async () => {
     setup();
     await ready();

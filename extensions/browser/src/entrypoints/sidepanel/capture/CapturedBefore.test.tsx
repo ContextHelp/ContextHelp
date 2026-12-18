@@ -114,3 +114,27 @@ describe('Captured before banner', () => {
     expect(history.location()).toBe('/entities/person.mara');
   });
 });
+
+describe('Captured before banner, design values', () => {
+  const cls = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/);
+  it('closed: Details 13/16 with a 12px chevron; the title row sets no height of its own', () => {
+    mount();
+    const banner = screen.getByRole('region', { name: 'Captured before' });
+    const details = within(banner).getByRole('button', { name: 'Details' });
+    expect(cls(details)).toContain('text-small/4');
+    expect(cls(details.querySelector('svg')!)).toContain('size-3');
+    expect(cls(within(banner).getByRole('heading', { level: 2 }).parentElement!)).not.toContain('min-h-8');
+  });
+
+  it('open: Hide details 12/16 in the title row; Open in ctxt 13/16, no icon', async () => {
+    mount({ uiLink: 'http://localhost:8080/ui/' });
+    const banner = screen.getByRole('region', { name: 'Captured before' });
+    fireEvent.click(within(banner).getByRole('button', { name: 'Details' }));
+    const hide = within(banner).getByRole('button', { name: 'Hide details' });
+    expect(cls(hide)).toEqual(expect.arrayContaining(['text-label', 'min-h-6']));
+    expect(cls(hide.querySelector('svg')!)).toContain('size-3');
+    const open = await within(banner).findByRole('link', { name: 'Open in ctxt (opens in a new tab)' });
+    expect(cls(open)).toContain('text-small/4');
+    expect(open.querySelector('svg')).toBeNull();
+  });
+});

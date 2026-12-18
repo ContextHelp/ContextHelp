@@ -259,7 +259,7 @@ export function CaptureCard({
             <p id={titleId} data-card-title="" className="min-w-0 flex-1 text-small font-semibold break-words">
               {title}
             </p>
-            <IconButton icon={X} label="Close" className="-my-1.5 -mr-1.5" onClick={onCancel} />
+            <IconButton icon={X} label="Close" quiet className="-my-1.5 -mr-1.5" onClick={onCancel} />
           </div>
           {added ? (
             <>

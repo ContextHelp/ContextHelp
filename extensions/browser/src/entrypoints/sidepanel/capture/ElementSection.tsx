@@ -29,7 +29,7 @@ export function thumbKind(label: string): 'chart' | 'quote' | 'table' | 'text' {
 function Thumb({ label }: { label: string }) {
   const kind = thumbKind(label);
   return (
-    <svg data-thumb={kind} aria-hidden width="40" height="40" viewBox="0 0 44 44" className="shrink-0">
+    <svg data-thumb={kind} aria-hidden width="44" height="44" viewBox="0 0 44 44" className="shrink-0">
       <rect x="0.5" y="0.5" width="43" height="43" rx="6" className="fill-raised stroke-border" />
       {kind === 'chart' && (
         <>
@@ -194,7 +194,7 @@ export function ElementSection({
         >
           <div className="flex items-center gap-2">
             <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />
-            <p id={`${id}-picking`} role="heading" aria-level={2} className="text-body font-semibold text-foreground">
+            <p id={`${id}-picking`} role="heading" aria-level={2} className="text-body/[18px] font-semibold text-foreground">
               Picking on the page
             </p>
           </div>
@@ -202,7 +202,7 @@ export function ElementSection({
             Hover to outline an element, click to stage it. Click again to pick more. Nothing is sent yet.
           </p>
           <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="sm" autoFocus onClick={onDone}>
+            <Button type="button" variant="outline" size="sm" autoFocus className="text-small/4" onClick={onDone}>
               Done picking
             </Button>
             <span className="text-label text-muted-foreground">or press Esc</span>
@@ -225,7 +225,7 @@ export function ElementSection({
           icon={SquareDashedMousePointer}
           title="Pick parts of this page"
           action={
-            <Button type="button" data-pick="" disabled={pickOff} onClick={onPick}>
+            <Button type="button" data-pick="" disabled={pickOff} className="rounded-[9px] font-semibold" onClick={onPick}>
               Pick an element
             </Button>
           }
@@ -247,7 +247,7 @@ export function ElementSection({
         variant="outline"
         data-pick=""
         disabled={pickOff}
-        className="w-full border-dashed border-border-stronger bg-transparent"
+        className="w-full rounded-[9px] border-dashed border-border-stronger bg-transparent text-small/4"
         onClick={onPick}
       >
         + Pick another element

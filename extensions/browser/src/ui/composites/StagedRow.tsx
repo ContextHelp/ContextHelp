@@ -22,7 +22,7 @@ export interface StagedRowProps {
  */
 export function StagedRow({ index, thumbnail, title, preview, action, className }: StagedRowProps) {
   return (
-    <div role="listitem" className={cn('flex min-w-0 items-center gap-2.5 rounded-lg border border-border bg-card px-2.5 py-2', className)}>
+    <div role="listitem" className={cn('flex min-w-0 items-center gap-2.5 rounded-lg border border-border bg-card p-2.5', className)}>
       {index !== undefined && (
         <span data-testid="staged-index" className="w-3.5 shrink-0 text-label font-semibold text-muted-foreground">
           {index}
@@ -30,10 +30,10 @@ export function StagedRow({ index, thumbnail, title, preview, action, className 
       )}
       {thumbnail}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span data-testid="staged-title" className="truncate text-small font-semibold text-foreground">
+        <span data-testid="staged-title" className="truncate text-small/4 font-semibold text-foreground">
           {title}
         </span>
-        {preview && <span className="line-clamp-2 font-serif text-label break-words text-muted-foreground">{preview}</span>}
+        {preview && <span className="line-clamp-2 font-sans text-label break-words text-muted-foreground">{preview}</span>}
       </div>
       {action}
     </div>

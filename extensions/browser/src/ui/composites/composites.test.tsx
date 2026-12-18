@@ -156,8 +156,22 @@ describe('EmptyState', () => {
   });
 });
 
+describe('IconButton faces', () => {
+  const face = (name: string) => screen.getByRole('button', { name }).querySelector('span.pointer-events-none')!.className.split(/\s+/);
+  it('quiet: no face fill or line at rest, the hover fill stays', () => {
+    render(
+      <>
+        <IconButton icon={X} label="Close" quiet />
+        <IconButton icon={X} label="Remove" />
+      </>,
+    );
+    expect(face('Close')).toEqual(expect.arrayContaining(['bg-transparent', 'border-transparent', 'group-hover:bg-accent']));
+    expect(face('Remove')).toEqual(expect.arrayContaining(['bg-secondary', 'border-border']));
+  });
+});
+
 describe('StagedRow', () => {
-  it('a list item: number, title, serif preview and the action', () => {
+  it('a list item: number, title, preview and the action, at the design values', () => {
     render(
       <div role="list">
         <StagedRow index={2} title="blockquote" preview="A question" action={<button type="button">Remove</button>} />
@@ -166,7 +180,9 @@ describe('StagedRow', () => {
     const row = screen.getByRole('listitem');
     expect(within(row).getByTestId('staged-index').textContent).toBe('2');
     expect(within(row).getByTestId('staged-title').textContent).toBe('blockquote');
-    expect(within(row).getByText('A question').className).toContain('font-serif');
+    expect(within(row).getByText('A question').className).toContain('font-sans');
+    expect(row.className.split(/\s+/)).toContain('p-2.5');
+    expect(within(row).getByTestId('staged-title').className.split(/\s+/)).toContain('text-small/4');
     expect(within(row).getByRole('button', { name: 'Remove' })).toBeTruthy();
   });
 
