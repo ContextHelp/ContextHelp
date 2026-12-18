@@ -18,7 +18,7 @@ func (s *BatchStore) Create(ctx context.Context, batch *storage.Batch) error {
 	}
 	errorsJSON, _ := json.Marshal(batch.Errors)
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO batches (id, type, status, total, processed, failed, config, created_at, updated_at)
+		`INSERT INTO batches (id, type, status, total, processed, failed, errors, created_at, updated_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
 		batch.ID, batch.Format, batch.Status,
 		batch.TotalRecords, batch.Completed, batch.Failed,

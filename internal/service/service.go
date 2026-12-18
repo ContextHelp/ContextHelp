@@ -2340,17 +2340,15 @@ func (s *Service) CreateBatch(ctx context.Context, content, format string) (*Bat
 		TotalRecords: len(records) + len(parseErrors),
 		Failed:       len(parseErrors),
 		Errors:       parseErrors,
-		Status:       "processing",
 		CreatedAt:    time.Now(),
-		UpdatedAt:    time.Now(),
-	}
-	if err := s.Store(ctx).Batches().Create(ctx, batch); err != nil {
-		return nil, fmt.Errorf("create batch: %w", err)
 	}
 
-	// Enqueue a job for each valid record.
+	// Enqueue a job for each valid record. The batch row is stored once
+	// the records are settled: a batch refused at its first record is
+	// answered with the refusal and leaves no row behind.
 	res := &BatchResult{Batch: batch}
 	notAdmitted := 0
+	var jobIDs []string
 	for i, rec := range records {
 		if rec.Content == "" {
 			batch.Failed++
@@ -2363,7 +2361,6 @@ func (s *Service) CreateBatch(ctx context.Context, content, format string) (*Bat
 			Pipeline: "batch.import",
 			Source:   rec.Source,
 		})
-		jobID := ar.ID()
 		if admission.Refused(err) {
 			from := rows[i]
 			res.NotAdmittedFrom, res.Refusal, notAdmitted = &from, err, len(records)-i
@@ -2374,15 +2371,10 @@ func (s *Service) CreateBatch(ctx context.Context, content, format string) (*Bat
 			batch.Errors = append(batch.Errors, storage.BatchError{Error: err.Error()})
 			continue
 		}
-		_ = s.Store(ctx).Edges().Create(ctx, &storage.Edge{
-			ID:        uuid.New().String(),
-			FromType:  "batch",
-			FromID:    batch.ID,
-			ToType:    "job",
-			ToID:      jobID,
-			EdgeType:  "batch_contains",
-			CreatedAt: time.Now(),
-		})
+		jobIDs = append(jobIDs, ar.ID())
+	}
+	if res.Refusal != nil && notAdmitted == len(records) {
+		return nil, fmt.Errorf("import: %w", res.Refusal)
 	}
 
 	switch {
@@ -2397,10 +2389,19 @@ func (s *Service) CreateBatch(ctx context.Context, content, format string) (*Bat
 	}
 	batch.Completed = batch.TotalRecords - batch.Failed - notAdmitted
 	batch.UpdatedAt = time.Now()
-	_ = s.Store(ctx).Batches().Update(ctx, batch)
-
-	if res.Refusal != nil && notAdmitted == len(records) {
-		return nil, fmt.Errorf("import: %w", res.Refusal)
+	if err := s.Store(ctx).Batches().Create(ctx, batch); err != nil {
+		return nil, fmt.Errorf("create batch: %w", err)
+	}
+	for _, jobID := range jobIDs {
+		_ = s.Store(ctx).Edges().Create(ctx, &storage.Edge{
+			ID:        uuid.New().String(),
+			FromType:  "batch",
+			FromID:    batch.ID,
+			ToType:    "job",
+			ToID:      jobID,
+			EdgeType:  "batch_contains",
+			CreatedAt: time.Now(),
+		})
 	}
 	return res, nil
 }
