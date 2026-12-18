@@ -2,6 +2,7 @@ package storage
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"time"
@@ -10,8 +11,9 @@ import (
 // restrictedObjects is the ObjectStore of a restricted viewer: the
 // object reads answer through the driver's scoped store (visible rows
 // only, a hidden row is ErrNotFound), the system reads refuse, every
-// write reaches the driver. scoped is nil for a nil viewer or a driver
-// whose object store cannot bind to a scope; its reads then refuse.
+// write reaches the driver (an object update keeps the owner's note).
+// scoped is nil for a nil viewer or a driver whose object store cannot
+// bind to a scope; its reads then refuse.
 type restrictedObjects struct {
 	inner  ObjectStore
 	scoped ObjectStore
@@ -73,11 +75,31 @@ func (v restrictedObjects) TagCounts(ctx context.Context, q TagQuery) ([]TagCoun
 }
 
 func (v restrictedObjects) Update(ctx context.Context, obj *KnowledgeObject) error {
-	return v.inner.Update(ctx, obj)
+	return v.withOwnerNote(ctx, obj, func() error { return v.inner.Update(ctx, obj) })
 }
 
 func (v restrictedObjects) UpdateUnchanged(ctx context.Context, obj *KnowledgeObject, changeSeq int64) error {
-	return v.inner.UpdateUnchanged(ctx, obj, changeSeq)
+	return v.withOwnerNote(ctx, obj, func() error { return v.inner.UpdateUnchanged(ctx, obj, changeSeq) })
+}
+
+// withOwnerNote runs write with obj carrying the note its row holds, then
+// gives obj its own note back. The note is owner-private: the copy a
+// restricted viewer reads never carries it, so neither the viewer's note
+// nor the blank of its copy may replace the owner's, and the owner's is
+// not handed to the viewer. A row that is gone is left to write to
+// report.
+func (v restrictedObjects) withOwnerNote(ctx context.Context, obj *KnowledgeObject, write func() error) error {
+	stored, err := v.inner.Get(ctx, obj.ID)
+	switch {
+	case errors.Is(err, ErrNotFound) || (err == nil && stored == nil):
+		return write()
+	case err != nil:
+		return fmt.Errorf("update object %s: load the owner's note: %w", obj.ID, err)
+	}
+	mine := obj.InboxNote
+	obj.InboxNote = stored.InboxNote
+	defer func() { obj.InboxNote = mine }()
+	return write()
 }
 
 func (v restrictedObjects) TransitionStatus(ctx context.Context, id string, from string, to string, at time.Time) error {

@@ -36,6 +36,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
@@ -1142,7 +1143,11 @@ func isIngest(jobType string) bool {
 // submitting principal sees it (keyedLookup).
 func (p *WorkerPool) updateStored(ctx context.Context, st storage.StorageDriver, job *storage.Job, stored *storage.KnowledgeObject, durationMs int64) {
 	sub := submission(job)
-	fields := sub.Apply(stored)
+	fields, err := ownerNote(ctx, sub).ApplySealed(ctx, stored, p.noteKeys())
+	if err != nil {
+		p.retryOrFail(ctx, job, fmt.Sprintf("update by source key: %s", err), stored.ID)
+		return
+	}
 	now := time.Now()
 	stored.ReinforcementCount++
 	stored.LastReinforcedAt = &now
@@ -1189,8 +1194,11 @@ func (p *WorkerPool) applyStance(ctx context.Context, objs storage.ObjectStore, 
 }
 
 // applySubmission applies the job's note, data, hints, mentions,
-// sitting, anchor, element parts and stance to the stored object id after a content-hash reinforce. Failures are logged:
-// the reinforce already succeeded and the job must not fail for it.
+// sitting, anchor, element parts and stance to the stored object id after
+// a content-hash reinforce: the note sealed on an encrypted object, and
+// left out when a restricted principal submitted the job (ownerNote).
+// Failures are logged: the reinforce already succeeded and the job must
+// not fail for it.
 func (p *WorkerPool) applySubmission(ctx context.Context, job *storage.Job, id string) {
 	sub := submission(job)
 	p.applyReinforcedStance(ctx, job, sub, id)
@@ -1202,7 +1210,14 @@ func (p *WorkerPool) applySubmission(ctx context.Context, job *storage.Job, id s
 		slog.Warn("jobs: apply submission: load object", "object", id, "err", err)
 		return
 	}
-	fields := sub.Apply(stored)
+	if sub.Note != "" && p.restrictedSubmitter(ctx, job) {
+		sub.Note = ""
+	}
+	fields, err := sub.ApplySealed(ctx, stored, p.noteKeys())
+	if err != nil {
+		slog.Warn("jobs: apply submission", "object", id, "err", err)
+		return
+	}
 	if len(fields) == 0 {
 		return
 	}
@@ -1213,6 +1228,45 @@ func (p *WorkerPool) applySubmission(ctx context.Context, job *storage.Job, id s
 		return
 	}
 	p.publishAfter(ctx, upEv)
+}
+
+// ownerNote is sub as the caller of ctx (the job's scope) writes it onto
+// a stored object: without its note when the caller is a restricted
+// principal. The note on a stored object is the owner's (owner-private,
+// never rendered to another principal), and a restricted caller's never
+// replaces it.
+func ownerNote(ctx context.Context, sub storageutil.Submission) storageutil.Submission {
+	if restrictedViewer(ctx) {
+		sub.Note = ""
+	}
+	return sub
+}
+
+// restrictedViewer reports whether ctx carries a restricted viewer.
+func restrictedViewer(ctx context.Context) bool {
+	v, ok := sharing.FromContext(ctx)
+	return ok && !v.IsUnrestricted()
+}
+
+// restrictedSubmitter reports whether job was submitted by a restricted
+// principal, as its scope (jobScope) resolves it. A scope that cannot be
+// resolved counts as restricted: the job's note is then left out rather
+// than written over the owner's.
+func (p *WorkerPool) restrictedSubmitter(ctx context.Context, job *storage.Job) bool {
+	if p.jobScope == nil || job.UserPrincipal == "" {
+		return false
+	}
+	sctx, _, err := p.jobScope(ctx, job)
+	if err != nil {
+		slog.Warn("jobs: apply submission: note: resolve submitting principal", "job", job.ID, "err", err)
+		return true
+	}
+	return restrictedViewer(sctx)
+}
+
+// noteKeys are the keys a note on an encrypted object is sealed with.
+func (p *WorkerPool) noteKeys() storageutil.NoteKeys {
+	return storageutil.NoteKeys{Provider: p.keyProvider, Locator: p.encryptLocator}
 }
 
 // writeMentionEdges writes the entity rows and the mention edges of the

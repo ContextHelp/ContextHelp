@@ -174,13 +174,19 @@ func TestAnalyzeRecordsSubmittingPrincipal(t *testing.T) {
 	}
 }
 
-// The principal's note on the same body lands on an object it sees.
-func TestKeyedJob_VisibleObjectNoteUpdated(t *testing.T) {
+// The principal's job with a note on the same body completes on an
+// object it sees, and the object keeps the owner's note: the note is
+// owner-private and a restricted principal's never replaces it.
+func TestKeyedJob_VisibleObjectNoteKeptOwners(t *testing.T) {
 	svc, driver := jpEnv(t)
+	obj := regrGet(t, driver, "jp-vis")
+	obj.InboxNote = "owner note"
+	require.NoError(t, driver.Objects().Update(ownerCtx(), obj))
 	got := jpRun(t, svc, driver, &storage.Job{ID: "j-note", Payload: rbBodyV1, UserSourceKey: "doc:vis",
 		UserNote: "writer note", UserPrincipal: jpWriter}, true)
 	require.Equal(t, storage.JobCompleted, got.Status, "job error: %s", got.Error)
-	assert.Equal(t, "writer note", regrGet(t, driver, "jp-vis").InboxNote)
+	assert.Equal(t, "jp-vis", got.ResultID)
+	assert.Equal(t, "owner note", regrGet(t, driver, "jp-vis").InboxNote)
 }
 
 // A restricted writer cannot read the hold store, and still does not get

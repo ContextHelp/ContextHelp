@@ -772,8 +772,11 @@ func (f *flow) videoUpgrade(t *testing.T) {
 		t.Fatalf("re-analyze under the same source key made object %s, want %s", updated, f.videoID)
 	}
 	v := f.object(f.videoID)
-	if v.InboxNote != "whisper transcript v2" {
-		t.Errorf("updated note %q", v.InboxNote)
+	// The note on a stored object is the owner's: the writer is a
+	// restricted principal, so its note on the repeat is left out and
+	// the stored note stays; data and hints still update.
+	if v.InboxNote != "captions transcript v1" {
+		t.Errorf("note %q: a restricted writer's note replaced the stored one", v.InboxNote)
 	}
 	if got := v.data()["transcript"]; got != "whisper" {
 		t.Errorf("updated data.transcript %v", got)
@@ -802,7 +805,7 @@ func (f *flow) videoOtherProfile(t *testing.T) {
 	if o := f.object(other); o.ProfileID != "research" || o.SourceKey != videoKey || o.InboxNote != "research notes" {
 		t.Errorf("profile object: profile %q key %q note %q", o.ProfileID, o.SourceKey, o.InboxNote)
 	}
-	if o := f.object(f.videoID); o.InboxNote != "whisper transcript v2" || o.ProfileID != "" {
+	if o := f.object(f.videoID); o.InboxNote != "captions transcript v1" || o.ProfileID != "" {
 		t.Errorf("global video object changed by the profile submission: note %q profile %q", o.InboxNote, o.ProfileID)
 	}
 }

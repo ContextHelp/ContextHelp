@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ideacrafterslabs/ctxt/internal/keys"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	uri "hop.top/cite/scheme"
 )
@@ -63,7 +64,9 @@ func (s Submission) ApplyStance(ctx context.Context, objs storage.ObjectStore, i
 
 // Apply merges s into obj and returns the object fields it changed, in
 // the names storage.ObjectUpdatedPayload.Fields uses. A non-empty note
-// replaces the stored one, non-empty data replaces metadata["data"] and
+// replaces the stored one (left alone, with a warning, on an encrypted
+// object: Apply has no key to seal it with and never writes it in clear;
+// ApplySealed does), non-empty data replaces metadata["data"] and
 // a non-zero anchor metadata["anchor"] (dropped, with a warning, on an
 // encrypted object: metadata is not sealed and the anchor quotes the
 // content), non-empty elements metadata["elements"] (dropped on an
@@ -71,7 +74,11 @@ func (s Submission) ApplyStance(ctx context.Context, objs storage.ObjectStore, i
 // a shared label, labels compared by taglabel.MatchKey: case-insensitively). Empty parts leave the stored value alone.
 func (s Submission) Apply(obj *storage.KnowledgeObject) []string {
 	var fields []string
-	if s.Note != "" && s.Note != obj.InboxNote {
+	switch {
+	case s.Note == "" || s.Note == obj.InboxNote:
+	case obj.Encrypted:
+		slog.Warn("submission: note not stored: the object is encrypted", "object", obj.ID)
+	default:
 		obj.InboxNote = s.Note
 		fields = append(fields, "inbox_note")
 	}
@@ -143,6 +150,69 @@ func AppendNoteBlocks(note string, blocks ...string) (string, []string) {
 func holdsNoteBlock(note, block string) bool {
 	return note == block || strings.HasPrefix(note, block+"\n\n") || strings.HasSuffix(note, "\n\n"+block) ||
 		strings.Contains(note, "\n\n"+block+"\n\n")
+}
+
+// NoteKeys seals a submission's note onto an encrypted object, and opens
+// the note it holds, with the keys the object's capture was sealed with.
+// Locator resolves a free-form encrypt scope (nil: such a scope cannot
+// seal a note).
+type NoteKeys struct {
+	Provider keys.Provider
+	Locator  keys.SpanLocator
+}
+
+// ApplySealed is Apply for an object that may be encrypted. On an
+// encrypted object a non-empty note is sealed as the object's encrypt
+// scope sealed its note at capture (whole, inline spans, or left in clear
+// when the scope leaves the note out) and replaces the stored one; a note
+// equal to the stored one, once opened, changes nothing. When the note
+// cannot be sealed or the stored one opened (no key provider:
+// keys.ErrUnavailable), it fails with obj unchanged: the note is never
+// written in clear.
+func (s Submission) ApplySealed(ctx context.Context, obj *storage.KnowledgeObject, k NoteKeys) ([]string, error) {
+	if s.Note == "" || !obj.Encrypted {
+		return s.Apply(obj), nil
+	}
+	note, changed, err := k.seal(ctx, obj, s.Note)
+	if err != nil {
+		return nil, fmt.Errorf("seal note: %w", err)
+	}
+	s.Note = ""
+	fields := s.Apply(obj)
+	if changed {
+		obj.InboxNote = note
+		fields = append([]string{"inbox_note"}, fields...)
+	}
+	return fields, nil
+}
+
+// seal returns note sealed for encrypted object obj, and whether it
+// differs from the note obj holds.
+func (k NoteKeys) seal(ctx context.Context, obj *storage.KnowledgeObject, note string) (string, bool, error) {
+	fieldAAD := []byte("object:" + obj.ID + ":inbox_note")
+	spanAAD := []byte("object:" + obj.ID + ":inbox_note:span")
+	cur, err := keys.DecryptFieldOrSpans(ctx, k.Provider, obj.InboxNote, fieldAAD, spanAAD)
+	if err != nil {
+		return "", false, fmt.Errorf("open stored note: %w", err)
+	}
+	if cur == note {
+		return "", false, nil
+	}
+	plan := keys.ClassifyEncryptScope(obj.EncryptScope)
+	var sealed string
+	switch {
+	case plan.WholeContent || plan.InboxNote:
+		sealed, err = keys.SealFieldText(ctx, k.Provider, note, fieldAAD)
+	case !plan.RawContent && (len(plan.Patterns) > 0 || plan.NeedsLLM):
+		sealed, _, err = keys.SealSelectiveText(ctx, k.Provider, note, obj.EncryptScope, spanAAD, plan, k.Locator)
+	default:
+		// The scope leaves the note out, as at capture.
+		sealed = note
+	}
+	if err != nil {
+		return "", false, err
+	}
+	return sealed, true, nil
 }
 
 func unionTags(have, add []storage.Tag) ([]storage.Tag, bool) {

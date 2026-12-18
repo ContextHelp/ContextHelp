@@ -205,8 +205,10 @@ func (s *Service) keyedRepeat(ctx context.Context, req AnalyzeRequest, jobSource
 // the object capturePartOf names: part-of, has-part back, where an attach
 // target the caller cannot see is still ErrAttachTargetNotFound and a
 // list ErrAttachTargetIsList), then sub (mention edges and stance
-// included). With reinforce, existing is reinforced as a keyed update is.
-// Edges already there are kept; an unchanged object is not written.
+// included). The note is sealed on an encrypted object and left out for a
+// restricted caller (ownerNote). With reinforce, existing is reinforced as
+// a keyed update is. Edges already there are kept; an unchanged object is
+// not written.
 func (s *Service) applyRepeat(ctx context.Context, req AnalyzeRequest, existing *storage.KnowledgeObject, sub storageutil.Submission, reinforce bool) error {
 	partOf, err := s.capturePartOf(ctx, req)
 	if err != nil {
@@ -222,7 +224,10 @@ func (s *Service) applyRepeat(ctx context.Context, req AnalyzeRequest, existing 
 			return err
 		}
 	}
-	fields := sub.Apply(existing)
+	fields, err := ownerNote(ctx, sub).ApplySealed(ctx, existing, s.noteKeys())
+	if err != nil {
+		return fmt.Errorf("update stored object: %w", err)
+	}
 	if sub.Stance != nil && !storage.SameStance(existing.Stance, sub.Stance) {
 		fields = append(fields, "stance")
 	}

@@ -94,3 +94,11 @@ func TestBatchRefusedAtFirstRecord_Postgres(t *testing.T) {
 func TestBatchRowStoreFailure_Postgres(t *testing.T) {
 	RunBatchRowStoreFailure(t, freshPostgres)
 }
+
+func TestNoteSealedOnRepeat_Postgres(t *testing.T) {
+	RunNoteSealedOnRepeat(t, freshPostgres)
+}
+
+func TestRestrictedNoteKeepsOwnerNote_Postgres(t *testing.T) {
+	RunRestrictedNoteKeepsOwnerNote(t, freshPostgres)
+}

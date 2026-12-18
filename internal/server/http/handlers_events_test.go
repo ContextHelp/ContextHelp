@@ -319,6 +319,24 @@ func TestSSEUpdateCarriesNoFieldListForAViewer(t *testing.T) {
 	assert.NotContains(t, p, "fields")
 }
 
+// An update that changed only the owner's note still reaches a viewer
+// that reads the object, as an update with no field list: the viewer
+// learns the object changed, never that its note did.
+func TestSSEOwnerNoteOnlyUpdateReachesAViewer(t *testing.T) {
+	e := newSSEEnv(t)
+	col := e.open(t, capColleagueToken)
+	e.waitSubscribed(t, 1)
+	e.publish(t, events.TopicObjectUpdated, "service.analyze", events.ObjectUpdatedPayload{ObjectID: e.contact, Type: "contact", Fields: []string{"inbox_note"}})
+
+	ev := col.next(t)
+	assert.Equal(t, string(events.TopicObjectUpdated), ev.Type)
+	var p map[string]any
+	require.NoError(t, json.Unmarshal(ev.Data, &p))
+	assert.Equal(t, e.contact, p["object_id"])
+	assert.NotContains(t, p, "fields")
+	assert.NotContains(t, string(ev.Data), "inbox_note")
+}
+
 // A delete passes only for an object the connection already saw: the
 // viewer knew it existed. A delete of any other ID is dropped.
 func TestSSEDeleteOnlyForObjectsTheViewerSaw(t *testing.T) {

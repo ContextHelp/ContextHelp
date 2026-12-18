@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -568,8 +569,9 @@ func TestReplaceBody_NotABodyByStoredPipeline(t *testing.T) {
 
 // An encrypted object's body is never replaced. The same plaintext again
 // (and a body that cannot be decrypted to compare) keeps the body: the
-// caller applies the note. A body that decrypts to other content is
-// refused.
+// note is applied, sealed. A body that decrypts to other content is
+// refused. Without the key the note cannot be sealed: the submission is
+// refused rather than write it in clear.
 func TestReplaceBody_EncryptedBodyNeverReplaced(t *testing.T) {
 	kp, err := keys.NewMemory("k1")
 	require.NoError(t, err)
@@ -583,15 +585,19 @@ func TestReplaceBody_EncryptedBodyNeverReplaced(t *testing.T) {
 	require.True(t, stored.Encrypted)
 	require.NotEqual(t, secret, stored.RawContent, "fixture: the body is stored sealed")
 
-	// The same plaintext with a new note: the note lands, the body stays.
+	// The same plaintext with a new note: the note lands sealed, the body
+	// stays.
 	id2, err := svc.Analyze(ctx, AnalyzeRequest{Content: secret, Type: "text", Raw: true, SourceKey: "enc:1", Note: "new note"})
 	require.NoError(t, err)
 	require.Equal(t, id, id2)
 	got, err := drv.Objects().Get(ctx, id)
 	require.NoError(t, err)
-	assert.Equal(t, "new note", got.InboxNote)
+	assert.True(t, strings.HasPrefix(got.InboxNote, keys.FieldCiphertextPrefix), "note not sealed: %q", got.InboxNote)
 	assert.Equal(t, stored.RawContent, got.RawContent)
 	assert.True(t, got.Encrypted)
+	opened := *got
+	require.NoError(t, svc.DecryptObject(ctx, &opened))
+	assert.Equal(t, "new note", opened.InboxNote)
 
 	// Another body: refused, nothing written.
 	_, err = svc.Analyze(ctx, AnalyzeRequest{Content: "confidential board notes v2", Type: "text", Raw: true, SourceKey: "enc:1"})
@@ -600,15 +606,22 @@ func TestReplaceBody_EncryptedBodyNeverReplaced(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, got.ChangeSeq, got2.ChangeSeq)
 
-	// Without the key nothing can be compared: the body is kept, the note
-	// applied.
+	// Without the key nothing can be compared and no note sealed: a
+	// submission without a note keeps the body and applies the rest; one
+	// with a note is refused, nothing written.
 	noKey := NewWithOptions(drv, nil, nil, nil, "", nil, nil, config.Config{})
-	_, err = noKey.Analyze(ctx, AnalyzeRequest{Content: "anything else", Type: "text", Raw: true, SourceKey: "enc:1", Note: "keyless note"})
+	_, err = noKey.Analyze(ctx, AnalyzeRequest{Content: "anything else", Type: "text", Raw: true, SourceKey: "enc:1", Hints: []string{"keyless"}})
 	require.NoError(t, err)
 	got3, err := drv.Objects().Get(ctx, id)
 	require.NoError(t, err)
-	assert.Equal(t, "keyless note", got3.InboxNote)
+	assert.Equal(t, got.InboxNote, got3.InboxNote)
 	assert.Equal(t, stored.RawContent, got3.RawContent)
+	_, err = noKey.Analyze(ctx, AnalyzeRequest{Content: "anything else", Type: "text", Raw: true, SourceKey: "enc:1", Note: "keyless note"})
+	require.ErrorIs(t, err, keys.ErrUnavailable)
+	got4, err := drv.Objects().Get(ctx, id)
+	require.NoError(t, err)
+	assert.Equal(t, got3.ChangeSeq, got4.ChangeSeq)
+	assert.NotContains(t, got4.InboxNote, "keyless note")
 }
 
 // An object that keeps a captured binary original refuses a text body.

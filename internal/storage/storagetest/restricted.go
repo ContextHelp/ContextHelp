@@ -87,6 +87,64 @@ func RestrictedViewerConformance(t *testing.T, drv storage.StorageDriver) {
 	if edrv, ok := drv.(EmbeddingConformanceDriver); ok {
 		t.Run("vectors over visible objects", func(t *testing.T) { restrictedConfVectors(t, scoped, edrv, dialect, f) })
 	}
+	t.Run("writes keep the owner's note", func(t *testing.T) { restrictedConfOwnerNote(t, scoped, drv) })
+}
+
+// restrictedConfOwnerNote pins that a restricted viewer's object writes
+// keep the note the row holds: the note is owner-private, so neither a
+// note of the viewer's nor the blank one of a copy that never carried it
+// replaces the owner's, through Update or UpdateUnchanged. The viewer's
+// copy keeps its own note after the write: the owner's is not handed
+// back.
+func restrictedConfOwnerNote(t *testing.T, scoped, drv storage.StorageDriver) {
+	ctx := context.Background()
+	const owner = "the owner's note"
+	o := searchFixtureObject("rv-owner-note", restrictedVisibleType, "a note the viewer may update")
+	o.InboxNote = owner
+	if err := drv.Objects().Create(ctx, o); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+	stored := func() *storage.KnowledgeObject {
+		t.Helper()
+		got, err := drv.Objects().Get(ctx, o.ID)
+		if err != nil {
+			t.Fatalf("get: %v", err)
+		}
+		return got
+	}
+	for _, c := range []struct {
+		name  string
+		note  string
+		write func(*storage.KnowledgeObject) error
+	}{
+		{"Update with the viewer's note", "the viewer's note", func(obj *storage.KnowledgeObject) error { return scoped.Objects().Update(ctx, obj) }},
+		{"Update with a blank note", "", func(obj *storage.KnowledgeObject) error { return scoped.Objects().Update(ctx, obj) }},
+		{"UpdateUnchanged with the viewer's note", "the viewer's note", func(obj *storage.KnowledgeObject) error {
+			return scoped.Objects().UpdateUnchanged(ctx, obj, obj.ChangeSeq)
+		}},
+		{"UpdateUnchanged with a blank note", "", func(obj *storage.KnowledgeObject) error {
+			return scoped.Objects().UpdateUnchanged(ctx, obj, obj.ChangeSeq)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			obj := stored()
+			obj.InboxNote = c.note
+			obj.Tags = append(obj.Tags, storage.Tag{Label: strings.ReplaceAll(strings.ToLower(c.name), " ", "-")})
+			if err := c.write(obj); err != nil {
+				t.Fatalf("write: %v", err)
+			}
+			if obj.InboxNote != c.note {
+				t.Errorf("the viewer's copy carries %q after the write, want its own %q", obj.InboxNote, c.note)
+			}
+			got := stored()
+			if got.InboxNote != owner {
+				t.Errorf("stored note = %q, want the owner's %q", got.InboxNote, owner)
+			}
+			if len(got.Tags) != len(obj.Tags) {
+				t.Errorf("stored tags = %v, want the write's %v", got.Tags, obj.Tags)
+			}
+		})
+	}
 }
 
 // sqlDialect is the SQL dialect drv reports (storage.SQLDialectSQLite

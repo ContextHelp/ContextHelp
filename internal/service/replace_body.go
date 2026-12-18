@@ -66,11 +66,13 @@ const replaceBodyAttempts = 3
 // request, an object that keeps a captured binary original, and
 // (pipeline) every refusal of a reanalysis; with storage.ErrObjectHeld: a
 // held object; with ErrOwnerOnlyField: a stance a restricted principal
-// sends (owner-private).
+// sends (owner-private). A restricted principal's note is left out: the
+// stored note stays the owner's (ownerNote).
 func (s *Service) ReplaceBody(ctx context.Context, id string, r storageutil.BodyReplacement) (storageutil.ReplaceOutcome, error) {
 	if err := refuseRestrictedStance(ctx, r.Submission.Stance != nil); err != nil {
 		return storageutil.BodyKept, fmt.Errorf("replace body: %w", err)
 	}
+	r.Submission = ownerNote(ctx, r.Submission)
 	for attempt := 1; ; attempt++ {
 		out, err := s.replaceBodyOnce(ctx, id, r)
 		if errors.Is(err, storage.ErrObjectChanged) && attempt < replaceBodyAttempts {
@@ -170,10 +172,14 @@ func (s *Service) replaceBodyOnce(ctx context.Context, id string, r storageutil.
 }
 
 // keepBody applies r's submission to stored, the object as just loaded
-// whose body is kept, reinforces it, and writes it only while its row is
-// unchanged (storage.ErrObjectChanged otherwise: ReplaceBody loads again).
+// whose body is kept (the note sealed on an encrypted object), reinforces
+// it, and writes it only while its row is unchanged
+// (storage.ErrObjectChanged otherwise: ReplaceBody loads again).
 func (s *Service) keepBody(ctx context.Context, stored *storage.KnowledgeObject, r storageutil.BodyReplacement) (storageutil.ReplaceOutcome, error) {
-	fields := r.Submission.Apply(stored)
+	fields, err := r.Submission.ApplySealed(ctx, stored, s.noteKeys())
+	if err != nil {
+		return storageutil.BodyKept, fmt.Errorf("replace body: %w", err)
+	}
 	if r.ExpiresAt != nil {
 		stored.ExpiresAt = utcTimePtr(r.ExpiresAt)
 		stored.ExpiryScope = strings.TrimSpace(r.ExpiryScope)

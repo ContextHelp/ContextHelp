@@ -101,7 +101,7 @@ func assertBody(t *testing.T, ts *testServerBundle, id, body string) {
 }
 
 // Through the worker: an encrypted keyed object takes the same plaintext
-// again with a new note (the note lands, the sealed body stays); another
+// again with a new note (the note lands sealed, the sealed body stays); another
 // body fails the job at once, nothing written.
 func TestSourceKeyResubmitEncryptedObject(t *testing.T) {
 	ts := newKeyedServerBundle(t)
@@ -116,8 +116,11 @@ func TestSourceKeyResubmitEncryptedObject(t *testing.T) {
 	require.Equal(t, id, j.ResultID)
 	got, err := ts.svc.Store(ownerCtx()).Objects().Get(ownerCtx(), id)
 	require.NoError(t, err)
-	assert.Equal(t, "same body, new note", got.InboxNote)
+	assert.NotContains(t, got.InboxNote, "new note", "note stored in clear on an encrypted object")
 	assert.Equal(t, sealed.RawContent, got.RawContent)
+	opened := *got
+	require.NoError(t, ts.svc.DecryptObject(ownerCtx(), &opened))
+	assert.Equal(t, "same body, new note", opened.InboxNote)
 
 	j2 := ingestKeyed(t, ts, map[string]any{"content": bodyV2, "source_key": "doc:sealed", "source": "test"})
 	require.Equal(t, storage.JobFailed, j2.Status)

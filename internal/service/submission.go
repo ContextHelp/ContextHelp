@@ -234,13 +234,34 @@ func (e *OwnerOnlyFieldError) Unwrap() error { return ErrOwnerOnlyField }
 // ctx is a restricted principal and sets a stance: the stance is
 // owner-private, written by the owner alone.
 func refuseRestrictedStance(ctx context.Context, set bool) error {
-	if !set {
-		return nil
-	}
-	if v, ok := sharing.FromContext(ctx); ok && !v.IsUnrestricted() {
+	if set && restrictedCaller(ctx) {
 		return fmt.Errorf("%w: stance is owner-private; only the owner sets it", ErrOwnerOnlyField)
 	}
 	return nil
+}
+
+// restrictedCaller reports whether the caller of ctx is a restricted
+// principal.
+func restrictedCaller(ctx context.Context) bool {
+	v, ok := sharing.FromContext(ctx)
+	return ok && !v.IsUnrestricted()
+}
+
+// ownerNote is sub as the caller of ctx writes it onto a stored object:
+// without its note when the caller is a restricted principal. The note
+// on a stored object is the owner's (owner-private, never rendered to
+// another principal), and a restricted caller's never replaces it; the
+// rest of the submission applies and the caller's answer is unchanged.
+func ownerNote(ctx context.Context, sub storageutil.Submission) storageutil.Submission {
+	if restrictedCaller(ctx) {
+		sub.Note = ""
+	}
+	return sub
+}
+
+// noteKeys are the keys a note on an encrypted object is sealed with.
+func (s *Service) noteKeys() storageutil.NoteKeys {
+	return storageutil.NoteKeys{Provider: s.keyProvider, Locator: s.encryptLocator}
 }
 
 // parseSubmissionStance returns a submission's stance: nil for "", an
