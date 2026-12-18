@@ -5,7 +5,8 @@ import { savePage, settingsPage } from './settings';
 
 // What a page capture carries to the server under each redaction preset,
 // read at the proxy in front of dpkms. These tests state the requirement;
-// a test named `known gap:` is expected to fail until redaction covers it.
+// a test named `known gap:` is expected to fail: no reliable rule exists for
+// it, and Strict does not promise it.
 
 const EMAIL = 'ada.lovelace@example.com';
 const PHONE_US = '(415) 555-0132';
@@ -67,15 +68,16 @@ test('Strict: email, phone numbers and IP addresses in page text reach the serve
   await clipPage(await openPanel(extension, page));
 
   const content = await clippedContent(server);
-  for (const typed of [EMAIL, PHONE_US, PHONE_E164, IPV4, IPV6_FULL]) expect.soft(content).not.toContain(typed);
+  for (const typed of [EMAIL, PHONE_US, PHONE_E164, IPV4, IPV6_FULL, IPV6_SHORT]) expect.soft(content).not.toContain(typed);
   expect.soft(content).toContain('Write to <EMAIL> or call <PHONE> or <PHONE> for');
-  expect.soft(content).toContain('answers on <IP> and on <IP> and');
+  // A compressed IPv6 address goes whole, the groups after :: included.
+  expect.soft(content).toContain('answers on <IP> and on <IP> and also on <IP> for');
   // Strict keeps every secret rule of Default.
   expect.soft(content).not.toContain(AWS_KEY);
   expect.soft(content).not.toContain(CARD);
 });
 
-test('known gap: Strict: a postal address and the tail of a compressed IPv6 address in page text reach the server in clear', async ({
+test('known gap: Strict: a postal address in page text reaches the server in clear (no rule for it)', async ({
   extension,
   server,
   site,
@@ -87,8 +89,7 @@ test('known gap: Strict: a postal address and the tail of a compressed IPv6 addr
   await clipPage(await openPanel(extension, page));
 
   const content = await clippedContent(server);
-  expect.soft(content).not.toContain(POSTAL);
-  expect.soft(content).not.toContain('8a2e:370:7334');
+  expect(content).not.toContain(POSTAL);
 });
 
 test('Default: secrets in page text are replaced, personal data leaves as written', async ({ extension, server, site, page }) => {

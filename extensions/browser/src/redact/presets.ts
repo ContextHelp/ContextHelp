@@ -98,13 +98,35 @@ export function* emailCandidates(text: string): Generator<readonly [number, numb
   }
 }
 
+const HEX = '[0-9a-fA-F]{1,4}';
+
+/**
+ * An IPv6 address, full or compressed, matched whole. One alternative per
+ * number of groups before `::`, each taking every group after it, then
+ * `::` at the end, then `::` at the start; a full address first. The
+ * library's pattern allows one group after `::` and, taking its first
+ * alternative that matches, stops at `::` (`2001:db8::8a2e:370:7334`
+ * left `8a2e:370:7334` in clear).
+ */
+function ipv6Pattern(): RegExp {
+  const middle = [1, 2, 3, 4, 5, 6].map((n) => `\\b(?:${HEX}:){${n}}(?::${HEX}){1,${7 - n}}\\b`);
+  const alts = [
+    `\\b${HEX}(?::${HEX}){7}\\b`,
+    ...middle,
+    `\\b(?:${HEX}:){1,7}:(?![0-9a-fA-F:])`,
+    `(?<![0-9A-Za-z_:])::${HEX}(?::${HEX}){0,6}\\b`,
+  ];
+  return new RegExp(alts.join('|'), 'g');
+}
+
 /**
  * The personal-data rules `strict` adds: the server redaction library's
- * Presidio rules for emails, phone numbers and IP addresses, with its ids,
- * patterns and labels (testdata/pii.json pins them on both sides). The
- * email pattern is a scanner (see `emailCandidates`); the others are
- * bounded and kept as written, RE2's `\s` spelled out as its ASCII
- * class (JavaScript's also matches `\v` and Unicode spaces).
+ * Presidio rules for emails, phone numbers and IP addresses, with its ids
+ * and labels (testdata/pii.json pins them on both sides). The email
+ * pattern is a scanner (see `emailCandidates`); IPv6 is matched whole
+ * (see `ipv6Pattern`); the others are bounded and kept as written, RE2's
+ * `\s` spelled out as its ASCII class (JavaScript's also matches `\v`
+ * and Unicode spaces).
  */
 export const PII_RULES: readonly RedactRule[] = [
   { id: 'email', pattern: emailCandidates, replacement: '<EMAIL>' },
@@ -115,12 +137,7 @@ export const PII_RULES: readonly RedactRule[] = [
     pattern: /\b(?:(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)\b/g,
     replacement: '<IP>',
   },
-  {
-    id: 'ipv6',
-    pattern:
-      /\b(?:[0-9a-fA-F]{1,4}:){7}[0-9a-fA-F]{1,4}\b|\b(?:[0-9a-fA-F]{1,4}:){1,7}:|\b(?:[0-9a-fA-F]{1,4}:){1,6}:[0-9a-fA-F]{1,4}\b/g,
-    replacement: '<IP>',
-  },
+  { id: 'ipv6', pattern: ipv6Pattern(), replacement: '<IP>' },
 ];
 
 const KEY_RULES = DEFAULT_RULES.filter((r) => KEY_RULE_IDS.includes(r.id));

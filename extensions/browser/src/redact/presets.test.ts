@@ -7,11 +7,15 @@ declare const require: (id: string) => unknown;
 const { readFileSync } = require('node:fs') as { readFileSync(p: string, enc: 'utf8'): string };
 const { join } = require('node:path') as { join(...p: string[]): string };
 
-interface Case {
-  name: string;
-  input: string;
+interface Result {
   output: string;
   spans: { rule: string; text: string }[];
+}
+interface Case extends Result {
+  name: string;
+  input: string;
+  /** The extension's own result, where it deliberately differs from the library's. */
+  extension?: Result;
 }
 const load = <T>(file: string) => JSON.parse(readFileSync(join(__dirname, 'testdata', file), 'utf8')) as T;
 // Shared with the server: parity.json pins the default rules, pii.json the
@@ -82,9 +86,27 @@ describe('redaction presets', () => {
       expect(PII_RULES.map(({ id, replacement }) => ({ id, replacement }))).toEqual(pii.rules.map(({ id, replacement }) => ({ id, replacement })));
     });
 
-    it.each(pii.cases)('finds the personal-data spans the server library finds: $name', ({ input, output, spans: want }) => {
+    it.each(pii.cases)('finds the personal-data spans the server library finds, or the whole IPv6 address: $name', ({ input, ...lib }) => {
+      const { output, spans: want } = lib.extension ?? lib;
       expect(spans(input, PII_RULES).map((s) => ({ rule: s.rule, text: input.slice(s.start, s.end) }))).toEqual(want);
       expect(redact(input, PII_RULES).text).toBe(output);
+    });
+
+    it.each([
+      '2001:db8::8a2e:370:7334',
+      '2001:db8:85a3::8a2e:370',
+      '1::2:3:4:5:6:7',
+      'fe80::1ff:fe23:4567:890a',
+      'fe80::1',
+      '2001:db8::',
+      '::1',
+      '::ffff:7f00:1',
+    ])('replaces a compressed IPv6 address whole, every group after :: included: %s', (ip) => {
+      expect(redact(`host ${ip} end`, PII_RULES).text).toBe('host <IP> end');
+    });
+
+    it.each(['std::string', 'Foo::bar()', 'at 12:30 sharp', 'note: see below'])('leaves text that only looks like IPv6 alone: %s', (text) => {
+      expect(redact(text, PII_RULES).text).toBe(text);
     });
 
     it('removes emails, phone numbers and IP addresses beside the secrets', () => {

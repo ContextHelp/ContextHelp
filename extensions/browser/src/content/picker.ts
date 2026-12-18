@@ -5,6 +5,7 @@
  * else. Result: a CSS selector that resolves to exactly the picked
  * element, and the element as markdown.
  */
+import { cssEscape } from '../models/css';
 import { capMarkdown, htmlToMarkdown } from '../models/markdown';
 import tokensCss from '../ui/tokens.css?inline';
 
@@ -29,27 +30,6 @@ export class SelectorNotUnique extends Error {
     super(`no unique selector within ${MAX_ANCESTORS} ancestors`);
     this.name = 'SelectorNotUnique';
   }
-}
-
-/** CSS identifier escape (CSSOM `serialize an identifier`). */
-export function cssEscape(value: string): string {
-  let out = '';
-  for (let i = 0; i < value.length; i++) {
-    const ch = value[i];
-    const code = value.charCodeAt(i);
-    if (code === 0) out += '�';
-    else if (
-      (code >= 0x1 && code <= 0x1f) ||
-      code === 0x7f ||
-      (i === 0 && code >= 0x30 && code <= 0x39) ||
-      (i === 1 && code >= 0x30 && code <= 0x39 && value.charCodeAt(0) === 0x2d)
-    ) {
-      out += `\\${code.toString(16)} `;
-    } else if (i === 0 && value.length === 1 && code === 0x2d) out += `\\${ch}`;
-    else if (code >= 0x80 || ch === '-' || ch === '_' || /[0-9A-Za-z]/.test(ch)) out += ch;
-    else out += `\\${ch}`;
-  }
-  return out;
 }
 
 function unique(doc: Document, selector: string, el: Element): boolean {

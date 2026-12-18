@@ -17,7 +17,7 @@ import {
   type ItemField,
   type ItemFields,
 } from '../../models/item-draft';
-import { cssEscape } from '../picker';
+import { cssEscape } from '../../models/css';
 
 /** Where each mapped field sits below an item: a `>` path of `tag.class` steps. */
 export type FieldMap = Partial<Record<ItemField, string>>;

@@ -6,9 +6,9 @@
  * workers, the job registry with its daily limit, and the API client
  * against a fake server that records every body it is sent.
  *
- * These tests state the requirement, not today's output. A case named
- * `known gap:` is expected to fail until the redaction covers it: it must
- * stay red, never skipped.
+ * These tests state the requirement. A case named `known gap:` is
+ * expected to fail: no reliable rule exists for it, and Strict does not
+ * promise it. It stays red, never skipped.
  */
 import { createFakeAlarms, createFakeClock, createMemoryStorageAdapter } from '@exo/testing';
 import type { ExtractResult } from '../content/protocol';
@@ -53,15 +53,11 @@ const POSTAL: Sample = { name: 'postal address', typed: '1600 Amphitheatre Parkw
 const PERSONAL: readonly Sample[] = [EMAIL, PHONE_US, PHONE_E164, IPV4, IPV6_FULL, IPV6_SHORT, POSTAL];
 
 /**
- * Personal data Strict does not fully replace today: a known gap, expected
- * red. A postal address has no rule. A compressed IPv6 address with more
- * than one group after `::` is cut at `::` by the library's pattern
- * (leftmost alternative first), so its tail leaves in clear.
+ * Personal data Strict does not replace: a known gap, expected red. No
+ * reliable rule exists for a postal address, so Strict promises emails,
+ * phone numbers and IP addresses only.
  */
-const KNOWN_GAP = new Map<Sample, string>([
-  [POSTAL, 'no rule for it'],
-  [IPV6_SHORT, 'only the part before the tail is replaced'],
-]);
+const KNOWN_GAP = new Map<Sample, string>([[POSTAL, 'no rule for it']]);
 const COVERED = PERSONAL.filter((x) => !KNOWN_GAP.has(x));
 
 /** Secrets every preset but Minimal and Off redacts, and their labels. */
@@ -310,10 +306,22 @@ describe('Strict: the element path, selector and attribute values', () => {
     expect(el.content).toBe('[write](mailto:<EMAIL>) [call](tel:<PHONE>) [admin](http://<IP>/)');
   });
 
-  it.each([EMAIL, PHONE_E164, IPV4].map((s) => [`known gap: ${s.name} in the element selector`, s] as const))('%s', (_n, s) => {
+  it.each([EMAIL, PHONE_E164, IPV4].map((s) => [`${s.name} in the element selector`, s] as const))('%s', (_n, s) => {
     const [el] = body.elements as Array<{ selector: string }>;
     // Read as the selector means it: CSS escapes undone, so an escaped value still counts.
     expect(unescapeCss(el.selector)).not.toContain(s.typed);
+  });
+
+  it('the selector keeps its shape: each value gives way to its label, escaped as CSS', () => {
+    const [el] = body.elements as Array<{ selector: string }>;
+    expect(el.selector).toBe('section#\\<EMAIL\\> > a.tel-\\<PHONE\\>.host-\\<IP\\>');
+  });
+
+  it('under Default the selector leaves as the picker built it', async () => {
+    const w = await world('default');
+    await w.send(await w.stage(elementOf('text', SELECTOR)));
+    const [el] = w.sent[0].body.elements as Array<{ selector: string }>;
+    expect(el.selector).toBe(SELECTOR);
   });
 });
 
@@ -378,7 +386,7 @@ describe('Strict: held captures resent after a server change', () => {
     const w = await world('off');
     const id = await w.heldAfterMove(pageOf(PERSONAL_TEXT), { note: PERSONAL_TEXT });
     await w.settings.update({ redactPreset: 'strict', reviewQueued: false });
-    const auto = createAutoResend({ reviewQueued: w.stores.reviewQueued, captures: w.captures, resend: (cid) => w.worker.resend(cid) });
+    const auto = createAutoResend({ reviewQueued: w.stores.reviewQueued, captures: w.captures, resend: (cid) => w.worker.resend(cid), now: w.clock.now });
     await auto.run();
     await w.jobs.settled();
     expect((await w.captures.get(id))!.state).not.toBe('held');
@@ -395,7 +403,7 @@ describe('Strict: held captures resent after a server change', () => {
     const w = await world('strict');
     await w.heldAfterMove(pageOf(PERSONAL_TEXT));
     await w.settings.update({ reviewQueued: false });
-    const auto = createAutoResend({ reviewQueued: w.stores.reviewQueued, captures: w.captures, resend: (cid) => w.worker.resend(cid) });
+    const auto = createAutoResend({ reviewQueued: w.stores.reviewQueued, captures: w.captures, resend: (cid) => w.worker.resend(cid), now: w.clock.now });
     await auto.run();
     await w.jobs.settled();
     expect(onlyBody(w)).not.toContain(POSTAL.typed);

@@ -1,5 +1,6 @@
 import { redact, userRules } from '../redact/redact';
-import { presetRules } from '../redact/presets';
+import { PII_RULES, presetRules } from '../redact/presets';
+import { mapIdentifiers } from './css';
 import { domainAllowed, type Settings } from './settings';
 
 /** The settings the worker applies to everything it sends about a page. */
@@ -86,6 +87,18 @@ export function redactor(rules: OutboundRules): (text: string) => string {
 }
 
 /**
+ * Selector redaction per the settings: under `strict`, the personal-data
+ * rules run on each identifier of the selector, read with its CSS escapes
+ * undone, and a value they find gives way to its label (escaped, so the
+ * selector stays well-formed). Other presets leave selectors alone: a
+ * selector names a place on the page, not page text.
+ */
+export function selectorRedactor(rules: OutboundRules): (selector: string) => string {
+  if (rules.redactPreset !== 'strict') return (selector) => selector;
+  return (selector) => mapIdentifiers(selector, (ident) => redact(ident, PII_RULES).text);
+}
+
+/**
  * Redacts the named text and list fields of `body`; other fields pass as
  * they are. A text field `a.b` names text field `b` of object field `a`,
  * or of each object in array field `a`; either is copied, never changed
@@ -130,7 +143,8 @@ export const REDACTED_TEXT = [
   'inbox_note',
   'content',
   'selection',
-  // Each element's text and heading; its selector names a place on the page, not page text.
+  // Each element's text and heading; its selector names a place on the page, not page text
+  // (Strict still clears personal data from it: `selectorRedactor`).
   'elements.content',
   'elements.heading',
   'anchor.exact',

@@ -1,5 +1,5 @@
 {
-  "description": "Personal-data rules the Strict redaction preset adds, as the server's redaction library ships them (kit core/redact, Presidio pack). Read by src/redact/presets.test.ts and by internal/ambient/redact (Go): the Go side checks each pattern and replacement against the library, and both sides must find these spans and produce this output.",
+  "description": "Personal-data rules the Strict redaction preset adds, as the server's redaction library ships them (kit core/redact, Presidio pack). Read by src/redact/presets.test.ts and by internal/ambient/redact (Go): the Go side checks each pattern and replacement against the library, and both sides must find these spans and produce this output, except where a case gives the extension's own result under `extension`: the extension matches an IPv6 address whole, where the library stops at `::`.",
   "rules": [
     {
       "id": "email",
@@ -175,7 +175,16 @@
           "rule": "ipv6",
           "text": "fe80::"
         }
-      ]
+      ],
+      "extension": {
+        "output": "loopback <IP> here",
+        "spans": [
+          {
+            "rule": "ipv6",
+            "text": "fe80::1"
+          }
+        ]
+      }
     }
   ]
 }

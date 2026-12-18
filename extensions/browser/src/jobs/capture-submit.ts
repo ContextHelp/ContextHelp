@@ -11,7 +11,18 @@ import type {
 } from '../api/types';
 import { sameOrigin } from '../env/server-url.ts';
 import { SERVER_CHANGED, type Capture, type CaptureStore } from '../models/captures';
-import { CAPTURE_OFF, CaptureOff, checkDomain, linkAllowed, REDACTED_LISTS, REDACTED_TEXT, redactFields, redactor, type OutboundRules } from '../models/outbound';
+import {
+  CAPTURE_OFF,
+  CaptureOff,
+  checkDomain,
+  linkAllowed,
+  REDACTED_LISTS,
+  REDACTED_TEXT,
+  redactFields,
+  redactor,
+  selectorRedactor,
+  type OutboundRules,
+} from '../models/outbound';
 import { SettingsUnavailable } from '../models/settings';
 import { redactQueryValues } from '../url/list-query';
 import { CAPTURE_BACKOFF, retryAfterDelay } from './retry-delay';
@@ -183,7 +194,8 @@ export function outboundCapture(
   }
   const req = captureRequest(c, body, opts);
   const r = redactor(rules);
-  const out = { ...req, body: redactFields(req.body, REDACTED_TEXT, REDACTED_LISTS, r) } as CaptureRequest;
+  const text = redactFields(req.body, REDACTED_TEXT, REDACTED_LISTS, r);
+  const out = { ...req, body: redactFields(text, ['elements.selector'], [], selectorRedactor(rules)) } as CaptureRequest;
   if (out.method !== 'captureItem') return out;
   const { list } = out.body;
   const pages = list.pages ? { pages: list.pages.map((p) => redactQueryValues(p, r)) } : {};

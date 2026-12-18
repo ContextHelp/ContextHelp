@@ -1012,7 +1012,7 @@ describe('Privacy page', () => {
     expect(help()).toMatch(/^Default removes secrets only \(best effort\)\./);
     expect(help()).toMatch(/passwords, card numbers/);
     fireEvent.click(within(presets()).getByRole('radio', { name: 'Strict' }));
-    expect(help()).toMatch(/^Strict also removes personal data \(best effort\): emails, phone numbers and IP addresses\./);
+    expect(help()).toMatch(/^Strict also removes emails, phone numbers and IP addresses \(best effort\)\./);
     fireEvent.click(within(presets()).getByRole('radio', { name: 'Minimal' }));
     expect(help()).toMatch(/^Minimal removes keys and tokens only/);
     fireEvent.click(within(presets()).getByRole('radio', { name: 'Off' }));

@@ -20,7 +20,7 @@ const PRESET_LABEL: Record<RedactPreset, string> = { default: 'Default', strict:
 /** What each preset removes, under the choice. */
 const PRESET_HELP: Record<RedactPreset, string> = {
   default: 'Default removes secrets only (best effort).',
-  strict: 'Strict also removes personal data (best effort): emails, phone numbers and IP addresses.',
+  strict: 'Strict also removes emails, phone numbers and IP addresses (best effort).',
   minimal: 'Minimal removes keys and tokens only (best effort).',
   off: 'Off sends text as it is, the exact text below included.',
 };

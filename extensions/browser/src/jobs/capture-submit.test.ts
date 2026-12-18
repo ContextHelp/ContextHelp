@@ -1334,6 +1334,19 @@ describe('element capture: the body the server decodes', () => {
     expect(Object.keys(body).sort()).toEqual(Object.keys(CONTRACT).filter((k) => k !== 'suggestions_feedback').sort());
   });
 
+  it('Strict: personal data in the selector gives way to its label, escaped; the rest of the selector stays', () => {
+    const rules = { ...w0rules(), redactPreset: 'strict' as const };
+    const selector = 'main > a#jane\\@example\\.com.ip-10\\.0\\.0\\.1:nth-of-type(2)';
+    const { body } = outboundCapture({ ...ELEMENT_CAPTURE, selector }, TABLE, rules);
+    expect(body).toMatchObject({ elements: [{ selector: 'main > a#\\<EMAIL\\>.ip-\\<IP\\>:nth-of-type(2)' }] });
+  });
+
+  it('Strict: a selector with no personal data leaves as built', () => {
+    const rules = { ...w0rules(), redactPreset: 'strict' as const };
+    const { body } = outboundCapture(ELEMENT_CAPTURE, TABLE, rules);
+    expect(body).toMatchObject({ elements: [{ selector: ELEMENT_CAPTURE.selector }] });
+  });
+
   it('an element capture queued before this shape (record: kind, selector; body stored apart) is posted as elements[]', async () => {
     const w = world();
     const c = await staged(w, { ...SELECTION, kind: 'element', selector: 'main > p' }, 'para text');
