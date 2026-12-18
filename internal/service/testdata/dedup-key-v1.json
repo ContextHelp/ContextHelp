@@ -376,7 +376,7 @@
         "content": "Hello World",
         "expires_at": "2027-01-02T03:04:05Z"
       },
-      "key": "a4426f8bf010424c9f2db9af450c11730588909fffae11c8601886de70857f67"
+      "key": "34126b9fe94a0ded21f8a2e83ea0200f77a40f97f2f80d9547692b0a937bba8c"
     },
     {
       "name": "page_expires_a_subsecond",
@@ -386,7 +386,7 @@
         "content": "Hello World",
         "expires_at": "2027-01-02T03:04:05.400Z"
       },
-      "key": "a4426f8bf010424c9f2db9af450c11730588909fffae11c8601886de70857f67"
+      "key": "34126b9fe94a0ded21f8a2e83ea0200f77a40f97f2f80d9547692b0a937bba8c"
     },
     {
       "name": "page_expires_a_offset",
@@ -396,7 +396,17 @@
         "content": "Hello World",
         "expires_at": "2027-01-02T04:04:05+01:00"
       },
-      "key": "a4426f8bf010424c9f2db9af450c11730588909fffae11c8601886de70857f67"
+      "key": "34126b9fe94a0ded21f8a2e83ea0200f77a40f97f2f80d9547692b0a937bba8c"
+    },
+    {
+      "name": "page_expires_a_same_window",
+      "kind": "page",
+      "body": {
+        "url": "https://example.com/a",
+        "content": "Hello World",
+        "expires_at": "2027-01-02T03:09:59Z"
+      },
+      "key": "34126b9fe94a0ded21f8a2e83ea0200f77a40f97f2f80d9547692b0a937bba8c"
     },
     {
       "name": "page_expires_b",
@@ -404,9 +414,9 @@
       "body": {
         "url": "https://example.com/a",
         "content": "Hello World",
-        "expires_at": "2027-01-02T03:04:06Z"
+        "expires_at": "2027-01-02T03:10:00Z"
       },
-      "key": "a71edc5932cd3763cd591c6b1269899719d83a3326bc4194a42b05874cc46401"
+      "key": "09f25014054ac45e700adc8c0a47abdc05413331cb7205e3841ad2f8e084d870"
     },
     {
       "name": "page_auth_a",
@@ -862,7 +872,8 @@
     [
       "page_expires_a",
       "page_expires_a_subsecond",
-      "page_expires_a_offset"
+      "page_expires_a_offset",
+      "page_expires_a_same_window"
     ],
     [
       "page_auth_a",
