@@ -1,5 +1,4 @@
-import type { Ref } from 'react';
-import { Settings } from 'lucide-react';
+import type { Ref, SVGProps } from 'react';
 import { useConnection } from '../../data/capture-hooks';
 import { useSession } from '../../data/hooks';
 import type { ConnectionState } from '../../data/source';
@@ -9,6 +8,16 @@ import { cn } from '../../ui/lib/cn';
 import { Alert, AlertDescription } from '../../ui/primitives/alert';
 import { Badge } from '../../ui/primitives/badge';
 import { Button } from '../../ui/primitives/button';
+
+/** The settings glyph as the design draws it: a small circle with eight rays. */
+function GearIcon({ strokeWidth = 2, ...props }: SVGProps<SVGSVGElement> & { strokeWidth?: number | string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" {...props}>
+      <circle cx="12" cy="12" r="3" />
+      <path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9L17 7M7 17l-2.1 2.1" />
+    </svg>
+  );
+}
 
 type Health = 'ok' | 'pending' | 'error' | 'unknown';
 
@@ -125,7 +134,7 @@ export function SidebarHeader({ openSettings, closeSettings, settingsOpen, gearR
         {BUILD.badge && <Badge variant="secondary">{BUILD.badge}</Badge>}
         <IconButton
           ref={gearRef}
-          icon={Settings}
+          icon={GearIcon}
           label="Settings"
           aria-expanded={settingsOpen}
           hollow
