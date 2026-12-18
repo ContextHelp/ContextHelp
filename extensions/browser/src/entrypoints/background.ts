@@ -49,7 +49,7 @@ import { ActiveTabBroadcaster, PageWorker, SidepanelWorker, probeUi } from '../w
 import { RevisitWorker } from '../worker/revisit';
 import { TabAccessWorker } from '../worker/tab-access';
 import { SETTINGS_DATABASE, createSettingsStores, seedSettings } from '../worker/settings-store';
-import { createAutoResend } from '../worker/auto-resend';
+import { createAutoResend, storedCutoff } from '../worker/auto-resend';
 import { apiToken } from '../worker/token';
 
 declare const chrome: {
@@ -414,7 +414,12 @@ export default defineBackground(() => {
   // With "Review queued captures after a server change" off, captures held
   // for an earlier server are resent to the one saved now; tried after any
   // capture write and after the server or the setting changes.
-  const autoResend = createAutoResend({ reviewQueued: stored.reviewQueued, captures, resend: (id) => capture.resend(id) });
+  const autoResend = createAutoResend({
+    reviewQueued: stored.reviewQueued,
+    captures,
+    resend: (id) => capture.resend(id),
+    cutoff: storedCutoff(settingsDb),
+  });
   const runAutoResend = () =>
     void autoResend.run().catch((err: unknown) => console.warn('captures: auto resend:', (err as Error)?.name ?? 'error'));
   onCaptures.changed = () => {

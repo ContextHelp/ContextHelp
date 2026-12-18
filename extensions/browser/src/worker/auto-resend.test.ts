@@ -1,13 +1,20 @@
 /** @jest-environment node */
 import { SERVER_CHANGED, type Capture } from '../models/captures';
-import { createAutoResend } from './auto-resend';
+import { createMemoryStorageAdapter } from '@exo/testing';
+import { REVIEW_OFF_KEY, createAutoResend, storedCutoff } from './auto-resend';
 import { memoryGuarded } from './testing/storage';
 
 /** Held at `updatedAt` 10 unless given: after the worker started (clock 0). */
 const held = (id: string, over: Partial<Capture> = {}) =>
   ({ id, state: 'held', error: SERVER_CHANGED, serverOrigin: 'https://old.example', updatedAt: 10, ...over }) as Capture;
 
-function setup(list: Capture[], review: boolean | undefined, clock = { t: 0 }) {
+/** Where the time review was turned off is kept: shared by the workers of one test, as storage is across restarts. */
+function memoryCutoff() {
+  const box: { at?: number } = {};
+  return { box, read: async () => box.at, write: async (at: number | undefined) => void (box.at = at) };
+}
+
+function setup(list: Capture[], review: boolean | undefined, clock = { t: 0 }, cutoff = memoryCutoff()) {
   const reviewQueued = memoryGuarded<boolean>('reviewQueued', review);
   const sent: string[] = [];
   const refuse = new Set<string>();
@@ -17,8 +24,11 @@ function setup(list: Capture[], review: boolean | undefined, clock = { t: 0 }) {
     const c = list.find((x) => x.id === id)!;
     c.state = 'queued';
   });
-  const auto = createAutoResend({ reviewQueued, captures: { list: async () => list }, resend, now: () => clock.t });
-  return { auto, sent, refuse, resend, reviewQueued, clock };
+  const auto = createAutoResend({ reviewQueued, captures: { list: async () => list }, resend, cutoff, now: () => clock.t });
+  /** The worker started again (memory gone), with review as stored now. */
+  const restart = () =>
+    createAutoResend({ reviewQueued, captures: { list: async () => list }, resend, cutoff, now: () => clock.t });
+  return { auto, sent, refuse, resend, reviewQueued, clock, cutoff, restart };
 }
 
 describe('queued captures after a server change', () => {
@@ -113,5 +123,60 @@ describe('queued captures after a server change', () => {
     const { auto, sent } = setup([held('old', { updatedAt: 10 }), held('new', { updatedAt: 200 })], false, { t: 100 });
     await auto.run();
     expect(sent).toEqual(['new']);
+  });
+
+  describe('the time review was turned off is kept across a worker restart', () => {
+    it('a capture held after review was turned off is resent by a restarted worker; one held before stays held', async () => {
+      const list = [held('before', { updatedAt: 10 })];
+      const { auto, sent, reviewQueued, clock, restart } = setup(list, true);
+      await auto.run();
+      clock.t = 20;
+      reviewQueued.value = false;
+      await auto.run();
+      list.push(held('after', { updatedAt: 50 }));
+      clock.t = 100;
+      await restart().run();
+      expect(sent).toEqual(['after']);
+    });
+
+    it('review off when no time was kept: the first start is the cutoff, and it is kept', async () => {
+      const list = [held('before', { updatedAt: 10 })];
+      const { sent, clock, cutoff, restart } = setup(list, false, { t: 20 });
+      await restart().run();
+      expect(cutoff.box.at).toBe(20);
+      list.push(held('after', { updatedAt: 50 }));
+      clock.t = 100;
+      await restart().run();
+      expect(sent).toEqual(['after']);
+    });
+
+    it('review on: the kept time is cleared, so turning it off again starts a new cutoff', async () => {
+      const list: Capture[] = [];
+      const { reviewQueued, clock, cutoff, restart, sent } = setup(list, false, { t: 20 });
+      await restart().run();
+      reviewQueued.value = true;
+      clock.t = 30;
+      await restart().run();
+      list.push(held('while-on', { updatedAt: 40 }));
+      expect(cutoff.box.at).toBeUndefined();
+      expect(sent).toEqual([]);
+      reviewQueued.value = false;
+      clock.t = 60;
+      await restart().run();
+      expect(sent).toEqual([]);
+      expect(cutoff.box.at).toBe(60);
+    });
+  });
+
+  it('the kept time lives in the settings database; anything but a number reads as none', async () => {
+    const adapter = createMemoryStorageAdapter();
+    const cutoff = storedCutoff(adapter);
+    await cutoff.write(20);
+    expect(await adapter.get(REVIEW_OFF_KEY)).toBe(20);
+    expect(await cutoff.read()).toBe(20);
+    await adapter.set(REVIEW_OFF_KEY, 'soon');
+    expect(await cutoff.read()).toBeUndefined();
+    await cutoff.write(undefined);
+    expect(await adapter.get(REVIEW_OFF_KEY)).toBeUndefined();
   });
 });

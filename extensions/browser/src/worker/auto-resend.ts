@@ -1,5 +1,20 @@
 import { SERVER_CHANGED, type Capture } from '../models/captures';
+import type { StorageAdapter } from '@exo/types';
 import type { GuardedStore } from './settings-store';
+
+/** Where the settings database keeps the time review was turned off. */
+export const REVIEW_OFF_KEY = 'reviewOffAt';
+
+/** The kept cutoff in `adapter` (the settings database): a number, else nothing. */
+export function storedCutoff(adapter: StorageAdapter): AutoResendDeps['cutoff'] {
+  return {
+    read: async () => {
+      const at = await adapter.get(REVIEW_OFF_KEY);
+      return typeof at === 'number' && Number.isFinite(at) ? at : undefined;
+    },
+    write: (at) => (at === undefined ? adapter.remove(REVIEW_OFF_KEY) : adapter.set(REVIEW_OFF_KEY, at)),
+  };
+}
 
 export interface AutoResendDeps {
   /** The "Review queued captures after a server change" setting. */
@@ -7,6 +22,11 @@ export interface AutoResendDeps {
   captures: { list(): Promise<Capture[]> };
   /** The user's Resend: binds a held capture to the server now saved and queues it. */
   resend(id: string): Promise<void>;
+  /**
+   * Where the time review was turned off is kept (ms since the epoch;
+   * undefined while review is on), so a restarted worker keeps the cutoff.
+   */
+  cutoff: { read(): Promise<number | undefined>; write(at: number | undefined): Promise<void> };
   now?: () => number;
 }
 
@@ -23,39 +43,49 @@ export interface AutoResend {
  * pipeline stamped for that server, every refusal kept (the capture stays
  * held and Recent shows it). With review on, or the setting unreadable,
  * nothing is sent: held captures wait for the user. Only a capture held
- * after review was turned off (or, with it off already, after the worker
- * started) is resent: one held before stays held for the user to resend or
- * discard. A capture refused once is not tried again until the server
- * changes. Captures held for another reason (a setting that cannot be
- * read) are left alone.
+ * after review was turned off is resent: one held before stays held for
+ * the user to resend or discard. The time it was turned off is kept
+ * (`cutoff`), so a restarted worker keeps it; review found off with no
+ * time kept (turned off while no worker ran) counts from that start.
+ * Review read as on clears it. A capture refused once is not tried again
+ * until the server changes. Captures held for another reason (a setting
+ * that cannot be read) are left alone.
  */
-export function createAutoResend({ reviewQueued, captures, resend, now = Date.now }: AutoResendDeps): AutoResend {
+export function createAutoResend({ reviewQueued, captures, resend, cutoff, now = Date.now }: AutoResendDeps): AutoResend {
   const refused = new Set<string>();
   let running: Promise<void> | null = null;
   let again = false;
-  /** Captures held before this stay held. */
-  let since = now();
-  /** Whether review read as off last time; read once at start to see it turned off. */
-  let wasOff = false;
-  const started = reviewQueued.read().then(
-    (r) => void (wasOff = r.ok && !r.value),
-    () => undefined,
-  );
+  /** Captures held before this stay held; undefined while review is not seen off. */
+  let since: number | undefined;
+  /** Whether this worker has cleared the kept time since it started. */
+  let cleared = false;
 
   /** Read before each resend: turning review on stops a pass under way. */
   async function reviewOff(): Promise<boolean> {
     const review = await reviewQueued.read();
-    const off = review.ok && !review.value;
-    if (off && !wasOff) since = now();
-    wasOff = off;
-    return off;
+    // Unreadable: treated as on, the kept time left as it is.
+    if (!review.ok) return false;
+    if (!review.value) {
+      if (since === undefined) {
+        const kept = await cutoff.read().catch(() => undefined);
+        since = typeof kept === 'number' && Number.isFinite(kept) ? kept : now();
+        if (since !== kept) await cutoff.write(since);
+      }
+      return true;
+    }
+    // On: the kept time goes (once per worker, and on each turn back on).
+    if (since !== undefined || !cleared) {
+      since = undefined;
+      cleared = true;
+      await cutoff.write(undefined);
+    }
+    return false;
   }
 
   async function once(): Promise<void> {
-    await started;
     if (!(await reviewOff())) return;
     for (const c of await captures.list()) {
-      if (c.state !== 'held' || c.error !== SERVER_CHANGED || c.updatedAt < since || refused.has(c.id)) continue;
+      if (c.state !== 'held' || c.error !== SERVER_CHANGED || c.updatedAt < since! || refused.has(c.id)) continue;
       if (!(await reviewOff())) return;
       try {
         await resend(c.id);
