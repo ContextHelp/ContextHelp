@@ -128,7 +128,7 @@ export function SidebarHeader({ openSettings, closeSettings, settingsOpen, gearR
           icon={Settings}
           label="Settings"
           aria-expanded={settingsOpen}
-          quiet
+          hollow
           onClick={settingsOpen ? closeSettings : () => openSettings()}
           className="-my-0.5 -mr-0.5 ml-auto"
         />
