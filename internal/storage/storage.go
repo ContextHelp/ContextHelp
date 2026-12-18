@@ -309,6 +309,23 @@ type ObjectStore interface {
 	// ErrObjectChanged; an active hold wraps ErrObjectHeld. The history
 	// is deleted with the object.
 	SetStance(ctx context.Context, id string, u StanceUpdate) (bool, error)
+	// SetHighlightColor sets object id's highlight colour to u.Next and,
+	// when that changes it, updated_at to u.At; it reports whether the
+	// colour changed. An unchanged colour writes nothing. A missing
+	// object wraps ErrNotFound; a positive u.IfVersion the object no
+	// longer has wraps ErrObjectChanged; an active hold wraps
+	// ErrObjectHeld.
+	SetHighlightColor(ctx context.Context, id string, u HighlightColorUpdate) (bool, error)
+	// Patch writes p to object id in one transaction: the object, the
+	// stance (with its history entry) and the highlight colour it
+	// carries, all of them or none. p.IfVersion and the hold are checked
+	// in that transaction, before anything is written. A stance or a
+	// colour equal to the stored one is not written; with no object part
+	// and nothing changed, nothing is written and no hold is checked. A
+	// missing object wraps ErrNotFound, a stale p.IfVersion
+	// ErrObjectChanged, an active hold ErrObjectHeld. SetStance and
+	// SetHighlightColor are Patch with that one part.
+	Patch(ctx context.Context, id string, p ObjectPatchWrite) (ObjectPatchResult, error)
 	// StanceHistory returns object id's stance changes, oldest first;
 	// empty for an object with none or no such object.
 	StanceHistory(ctx context.Context, id string) ([]StanceChange, error)

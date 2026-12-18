@@ -90,6 +90,13 @@ func (s *stubObjectStore) ClearExpiry(_ context.Context, _ string) error { retur
 func (s *stubObjectStore) SetStance(_ context.Context, _ string, _ storage.StanceUpdate) (bool, error) {
 	return false, nil
 }
+
+func (*stubObjectStore) SetHighlightColor(_ context.Context, _ string, _ storage.HighlightColorUpdate) (bool, error) {
+	return false, nil
+}
+func (*stubObjectStore) Patch(_ context.Context, _ string, _ storage.ObjectPatchWrite) (storage.ObjectPatchResult, error) {
+	return storage.ObjectPatchResult{}, nil
+}
 func (s *stubObjectStore) StanceHistory(_ context.Context, _ string) ([]storage.StanceChange, error) {
 	return nil, nil
 }

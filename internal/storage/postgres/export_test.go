@@ -17,6 +17,22 @@ func LatestSchemaVersionForTest() int {
 	return pgMigrations[len(pgMigrations)-1].Version
 }
 
+// PreviousSchemaVersionForTest is the migration before the latest: a
+// declared version, not latest-1, since versions may skip a number.
+func PreviousSchemaVersionForTest() int {
+	return pgMigrations[len(pgMigrations)-2].Version
+}
+
+// MigrationVersionsForTest returns the declared migration versions, in
+// order: what a full Migrate records in schema_version.
+func MigrationVersionsForTest() []int {
+	out := make([]int, len(pgMigrations))
+	for i, m := range pgMigrations {
+		out[i] = m.Version
+	}
+	return out
+}
+
 // ReplayEntitlementKindForTest re-runs migration 33 on a database that
 // already has it, pinning that a replay is a no-op.
 func (d *Driver) ReplayEntitlementKindForTest(ctx context.Context) error {

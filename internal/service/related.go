@@ -219,15 +219,7 @@ func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem re
 				continue
 			}
 			seen[o.ID] = true
-			h := RelatedHit{Object: o, Reason: reason}
-			if res.owner {
-				h.Stance = o.Stance
-			} else {
-				// Defence in depth: the restricted render drops the
-				// stance already; blank it here too.
-				o.Stance, o.StanceHistory = nil, nil
-			}
-			res.Hits = append(res.Hits, h)
+			res.Hits = append(res.Hits, relatedHit(o, reason, res.owner))
 		}
 	}
 	newest := storage.ObjectFilter{Sort: "created_at", Dir: "desc"}
@@ -331,4 +323,17 @@ func relatedText(title, content string) string {
 		text = string(r[:relatedEmbedRunes])
 	}
 	return text
+}
+
+// relatedHit is the hit for o found by reason. The owner's carries o's
+// stance; anyone else's carries no owner-private field, on the hit or on
+// its Object.
+func relatedHit(o *storage.KnowledgeObject, reason string, owner bool) RelatedHit {
+	if owner {
+		return RelatedHit{Object: o, Reason: reason, Stance: o.Stance}
+	}
+	// Defence in depth: the restricted render drops them already; blank
+	// them here too.
+	*o = storage.WithoutOwnerPrivate(*o)
+	return RelatedHit{Object: o, Reason: reason}
 }

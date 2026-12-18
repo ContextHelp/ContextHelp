@@ -450,6 +450,9 @@ var migrations = []migration{
 	// jobs.amendment_seq, with the resubmit lookup's index. Column adds
 	// only.
 	{Version: 87, fn: migrate087JobResubmit},
+	// Migration 088: objects.highlight_color, the colour a highlight is
+	// painted in (nullable, a closed set). Column add only.
+	{Version: 88, fn: migrate088HighlightColor},
 }
 
 // jobsPrincipalIdempotencyStatements replace the global idempotency key

@@ -108,6 +108,13 @@ func (m *memObjectStore) ClearExpiry(_ context.Context, _ string) error { return
 func (m *memObjectStore) SetStance(_ context.Context, _ string, _ storage.StanceUpdate) (bool, error) {
 	return false, nil
 }
+
+func (*memObjectStore) SetHighlightColor(_ context.Context, _ string, _ storage.HighlightColorUpdate) (bool, error) {
+	return false, nil
+}
+func (*memObjectStore) Patch(_ context.Context, _ string, _ storage.ObjectPatchWrite) (storage.ObjectPatchResult, error) {
+	return storage.ObjectPatchResult{}, nil
+}
 func (m *memObjectStore) StanceHistory(_ context.Context, _ string) ([]storage.StanceChange, error) {
 	return nil, nil
 }

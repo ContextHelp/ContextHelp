@@ -4,6 +4,8 @@ package postgres_test
 
 import (
 	"context"
+	"database/sql"
+	"slices"
 	"sync"
 	"testing"
 
@@ -52,21 +54,35 @@ func TestPostgres_Migrate_ConcurrentInitializersSerialize(t *testing.T) {
 	}
 
 	// The ledger must look exactly like a single sequential Migrate wrote
-	// it: contiguous versions, no duplicates.
-	db := drivers[0].DB()
-	var maxVersion, rows, distinct int
-	if err := db.QueryRow(`
-		SELECT COALESCE(MAX(version), 0), COUNT(*), COUNT(DISTINCT version)
-		  FROM schema_version`).Scan(&maxVersion, &rows, &distinct); err != nil {
-		t.Fatalf("read schema_version: %v", err)
-	}
-	if maxVersion == 0 {
+	// it: every declared version once, no duplicates.
+	got := ledgerVersions(t, drivers[0].DB())
+	if len(got) == 0 {
 		t.Fatal("schema_version ledger empty after concurrent Migrate")
 	}
-	if rows != distinct {
-		t.Errorf("duplicate ledger rows: %d rows, %d distinct versions", rows, distinct)
+	if want := pgdrv.MigrationVersionsForTest(); !slices.Equal(got, want) {
+		t.Errorf("ledger after concurrent Migrate %v, declared migrations %v", got, want)
 	}
-	if maxVersion != rows {
-		t.Errorf("ledger holes: max version %d but %d rows", maxVersion, rows)
+}
+
+// ledgerVersions returns every schema_version row's version, in order,
+// duplicates kept.
+func ledgerVersions(t *testing.T, db *sql.DB) []int {
+	t.Helper()
+	rows, err := db.Query(`SELECT version FROM schema_version ORDER BY version`)
+	if err != nil {
+		t.Fatalf("read schema_version: %v", err)
 	}
+	defer rows.Close()
+	var out []int
+	for rows.Next() {
+		var v int
+		if err := rows.Scan(&v); err != nil {
+			t.Fatalf("scan schema_version: %v", err)
+		}
+		out = append(out, v)
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("read schema_version: %v", err)
+	}
+	return out
 }

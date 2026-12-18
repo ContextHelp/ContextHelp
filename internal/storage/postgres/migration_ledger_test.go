@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"math/rand"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -94,15 +95,12 @@ func TestPostgres_MigrationLedger_FreshDatabase(t *testing.T) {
 	drv, _ := freshIntegrationDriver(t)
 	db := drv.DB()
 
-	var maxVersion, rows int
-	if err := db.QueryRow(`SELECT COALESCE(MAX(version), 0), COUNT(*) FROM schema_version`).Scan(&maxVersion, &rows); err != nil {
-		t.Fatalf("read schema_version: %v", err)
-	}
-	if maxVersion == 0 {
+	got := ledgerVersions(t, db)
+	if len(got) == 0 {
 		t.Fatal("schema_version ledger is empty after Migrate")
 	}
-	if maxVersion != rows {
-		t.Errorf("ledger holes: max version %d but %d rows", maxVersion, rows)
+	if want := pgdrv.MigrationVersionsForTest(); !slices.Equal(got, want) {
+		t.Errorf("ledger %v, declared migrations %v", got, want)
 	}
 
 	for _, col := range []string{"source_key", "profile_id"} {

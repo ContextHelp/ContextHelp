@@ -830,6 +830,12 @@ var pgMigrations = []pgMigration{
 		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS amendment_seq BIGINT NOT NULL DEFAULT 0`,
 		`CREATE INDEX IF NOT EXISTS idx_jobs_resubmit_key ON jobs(user_principal, resubmit_key, created_at) WHERE resubmit_key IS NOT NULL`,
 	}},
+	// Migration 69 (mirrors SQLite 088): objects.highlight_color, the
+	// colour a highlight is painted in (nullable, a closed set).
+	{Version: 69, Name: "objects.highlight_color", Statements: []string{
+		`ALTER TABLE objects ADD COLUMN IF NOT EXISTS highlight_color TEXT
+			CHECK (highlight_color IS NULL OR highlight_color IN ('yellow', 'cyan', 'pink'))`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

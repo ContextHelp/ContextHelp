@@ -139,6 +139,13 @@ func (m *mockObjectStore) ClearExpiry(_ context.Context, _ string) error { retur
 func (m *mockObjectStore) SetStance(_ context.Context, _ string, _ StanceUpdate) (bool, error) {
 	return false, nil
 }
+
+func (*mockObjectStore) SetHighlightColor(_ context.Context, _ string, _ HighlightColorUpdate) (bool, error) {
+	return false, nil
+}
+func (*mockObjectStore) Patch(_ context.Context, _ string, _ ObjectPatchWrite) (ObjectPatchResult, error) {
+	return ObjectPatchResult{}, nil
+}
 func (m *mockObjectStore) StanceHistory(_ context.Context, _ string) ([]StanceChange, error) {
 	return nil, nil
 }

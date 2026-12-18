@@ -133,6 +133,20 @@ func (s faultObjects) SetStance(ctx context.Context, id string, u storage.Stance
 	}
 	return s.ObjectStore.SetStance(ctx, id, u)
 }
+
+func (s faultObjects) SetHighlightColor(ctx context.Context, id string, u storage.HighlightColorUpdate) (bool, error) {
+	if err := s.d.fault("Objects", "SetHighlightColor"); err != nil {
+		return false, err
+	}
+	return s.ObjectStore.SetHighlightColor(ctx, id, u)
+}
+
+func (s faultObjects) Patch(ctx context.Context, id string, p storage.ObjectPatchWrite) (storage.ObjectPatchResult, error) {
+	if err := s.d.fault("Objects", "Patch"); err != nil {
+		return storage.ObjectPatchResult{}, err
+	}
+	return s.ObjectStore.Patch(ctx, id, p)
+}
 func (s faultObjects) StanceCounts(ctx context.Context, f storage.ObjectFilter) (map[storage.Stance]int, error) {
 	if err := s.d.fault("Objects", "StanceCounts"); err != nil {
 		return nil, err

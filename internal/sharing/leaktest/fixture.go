@@ -432,8 +432,12 @@ const (
 	CanaryStanceBy = "SARAH-STANCE-HISTORY-CANARY"
 	// CanaryInboxNote is the owner's capture note on the visible
 	// contact: owner-only, so no restricted answer may carry it.
-	CanaryInboxNote   = "SARAH-INBOX-NOTE-CANARY"
-	SharedContentHash = "sha256:leak-shared-contact-content"
+	CanaryInboxNote = "SARAH-INBOX-NOTE-CANARY"
+	// CanaryHighlightColor is the key of the owner's highlight colour,
+	// set on the visible contact: owner-private, so no restricted answer
+	// may carry the key at all (the values are common words).
+	CanaryHighlightColor = "highlight_color"
+	SharedContentHash    = "sha256:leak-shared-contact-content"
 )
 
 // Contact field values of the seeded contacts, for tests that assert
@@ -583,7 +587,7 @@ func (f *Fixture) seed(t testing.TB) {
 			f.create(t, o)
 		}
 	}
-	c.canaries = []string{CanaryNote, CanaryCoMention, CanaryStanceBy, CanaryInboxNote, CanaryProfileTag, CanaryProfileTopic}
+	c.canaries = []string{CanaryNote, CanaryCoMention, CanaryStanceBy, CanaryInboxNote, CanaryHighlightColor, CanaryProfileTag, CanaryProfileTopic}
 	// The owner's stance on the contact every principal sees, with a
 	// history entry: owner-private, never rendered (sharing.Render).
 	if f.seeds(seen[ContactSarah]) {
@@ -591,6 +595,10 @@ func (f *Fixture) seed(t testing.TB) {
 			Next: storage.StancePtr(storage.StanceLeanDisagree), By: CanaryStanceBy, At: at(1),
 		}); err != nil {
 			t.Fatalf("leaktest: seed stance: %v", err)
+		}
+		pink := storage.HighlightPink
+		if _, err := driver.Objects().SetHighlightColor(ctx, ContactSarah, storage.HighlightColorUpdate{Next: &pink, At: at(1)}); err != nil {
+			t.Fatalf("leaktest: seed highlight colour: %v", err)
 		}
 	}
 

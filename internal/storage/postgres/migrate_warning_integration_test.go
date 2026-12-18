@@ -70,14 +70,14 @@ func migrationWarnings(t *testing.T, out string) []map[string]any {
 func TestPgMigrate_PendingMigrationWarnsWithVersions(t *testing.T) {
 	dsn, _ := freshDatabaseDSN(t)
 	ctx := context.Background()
-	latest := pgdrv.LatestSchemaVersion()
+	latest, prev := pgdrv.LatestSchemaVersion(), pgdrv.PreviousSchemaVersionForTest()
 
 	old, err := pgdrv.New(dsn, storageutil.NewTestBlobStore(t))
 	if err != nil {
 		t.Fatalf("postgres.New: %v", err)
 	}
-	if err := old.MigrateThroughForTest(ctx, latest-1); err != nil {
-		t.Fatalf("migrate through %d: %v", latest-1, err)
+	if err := old.MigrateThroughForTest(ctx, prev); err != nil {
+		t.Fatalf("migrate through %d: %v", prev, err)
 	}
 	if err := old.Close(ctx); err != nil {
 		t.Fatal(err)
@@ -88,8 +88,8 @@ func TestPgMigrate_PendingMigrationWarnsWithVersions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CheckSchema: %v", err)
 	}
-	if st.Current != latest-1 || st.Target != latest || st.New {
-		t.Errorf("CheckSchema = %+v, want v%d -> v%d, not new", st, latest-1, latest)
+	if st.Current != prev || st.Target != latest || st.New {
+		t.Errorf("CheckSchema = %+v, want v%d -> v%d, not new", st, prev, latest)
 	}
 
 	buf := captureSlogJSON(t)
@@ -107,8 +107,8 @@ func TestPgMigrate_PendingMigrationWarnsWithVersions(t *testing.T) {
 		t.Fatalf("got %d pre-migration warnings, want 1; log:\n%s", len(warns), buf.String())
 	}
 	w := warns[0]
-	if from, _ := w["from"].(float64); int(from) != latest-1 {
-		t.Errorf("warning from = %v, want %d", w["from"], latest-1)
+	if from, _ := w["from"].(float64); int(from) != prev {
+		t.Errorf("warning from = %v, want %d", w["from"], prev)
 	}
 	if to, _ := w["to"].(float64); int(to) != latest {
 		t.Errorf("warning to = %v, want %d", w["to"], latest)

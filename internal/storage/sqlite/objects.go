@@ -84,8 +84,8 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
 		remind_at, reminded_at, profile_id, graph_json, projected_fts_body, source_key,
-		projection_version, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys, stance
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		projection_version, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys, stance, highlight_color
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		obj.ID, obj.Type, obj.Subtype, obj.RawContent, obj.ContentType, obj.TextContent,
 		f.metadata, f.summaries, f.sections, f.tags, f.mentions,
 		f.decisions, f.tasks, obj.Pipeline, obj.Source,
@@ -93,7 +93,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		obj.CreatedAt.Format(time.RFC3339), obj.UpdatedAt.Format(time.RFC3339),
 		boolToInt(obj.FTSIndexed), obj.Status, obj.InboxNote,
 		f.remindAt, f.remindedAt, obj.ProfileID, graphJSON, projectedFTSBody, obj.SourceKey,
-		indexsig.ProjectionVersion, f.classes, index.MaskedFTSBody, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, boolToInt(obj.Encrypted), obj.EncryptScope, obj.DerivationSig, f.tagKeys, stanceArg(obj.Stance),
+		indexsig.ProjectionVersion, f.classes, index.MaskedFTSBody, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, boolToInt(obj.Encrypted), obj.EncryptScope, obj.DerivationSig, f.tagKeys, stanceArg(obj.Stance), highlightColorArg(obj.HighlightColor),
 	)
 	if err != nil {
 		if errors.Is(constraintErr(err), storage.ErrAlreadyExists) {
@@ -145,7 +145,7 @@ func (s *ObjectStore) Get(ctx context.Context, id string) (*storage.KnowledgeObj
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, version
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version
 	FROM objects WHERE id = ?`+s.andScope(), append([]any{id}, s.scopeArgs()...)...)
 	obj, err := scanObject(row)
 	if err != nil {
@@ -201,7 +201,7 @@ func (s *ObjectStore) GetByContentHash(ctx context.Context, hash, profileID stri
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, version
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version
 	FROM objects WHERE content_hash = ? AND profile_id = ?`+s.andScope()+` LIMIT 1`,
 		append([]any{hash, profileID}, s.scopeArgs()...)...)
 	obj, err := scanObject(row)
@@ -222,7 +222,7 @@ func (s *ObjectStore) GetBySourceKey(ctx context.Context, key, profileID string)
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, version
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version
 	FROM objects WHERE source_key = ? AND profile_id = ?`+s.andScope()+` LIMIT 1`, append([]any{key, profileID}, s.scopeArgs()...)...)
 	obj, err := scanObject(row)
 	if errors.Is(err, errObjectNotFound) {
@@ -271,7 +271,7 @@ func objectListSQL(filter storage.ObjectFilter, scope *storage.Scope) (countSQL,
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, version
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version
 	FROM objects%s ORDER BY %s`, whereClause(pageConditions), order)
 	if filter.Limit > 0 {
 		pageSQL += fmt.Sprintf(" LIMIT %d", filter.Limit)
@@ -441,10 +441,6 @@ func (s *ObjectStore) UpdateUnchanged(ctx context.Context, obj *storage.Knowledg
 // change_seq is still *changeSeq. The check reads the row in the
 // writing transaction, under SQLite's single write lock.
 func (s *ObjectStore) update(ctx context.Context, obj *storage.KnowledgeObject, changeSeq *int64) error {
-	f, err := marshalObjectFields(obj)
-	if err != nil {
-		return fmt.Errorf("update object: %w", err)
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("update object: begin tx: %w", err)
@@ -467,7 +463,26 @@ func (s *ObjectStore) update(ctx context.Context, obj *storage.KnowledgeObject, 
 			return fmt.Errorf("update object %s: %w", obj.ID, storage.ErrObjectChanged)
 		}
 	}
+	if err := s.updateTx(ctx, tx, obj); err != nil {
+		return err
+	}
+	if err := appendOutboxTx(ctx, tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("update object: commit: %w", err)
+	}
+	return nil
+}
 
+// updateTx writes obj over its row, its graph nodes and its index
+// entries through tx; the caller holds the transaction and has checked
+// the hold.
+func (s *ObjectStore) updateTx(ctx context.Context, tx *sql.Tx, obj *storage.KnowledgeObject) error {
+	f, err := marshalObjectFields(obj)
+	if err != nil {
+		return fmt.Errorf("update object: %w", err)
+	}
 	// The stored mark is read in the transaction that writes the graph.
 	graph, err := graphWithStoredMark(ctx, tx, obj)
 	if err != nil {
@@ -523,12 +538,6 @@ func (s *ObjectStore) update(ctx context.Context, obj *storage.KnowledgeObject, 
 	}
 	if err := insertObjectFTSTx(ctx, tx, obj.ID, index); err != nil {
 		return fmt.Errorf("update object fts index: %w", err)
-	}
-	if err := appendOutboxTx(ctx, tx); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("update object: commit: %w", err)
 	}
 	return nil
 }
@@ -810,7 +819,7 @@ func (s *ObjectStore) ListBySQL(ctx context.Context, where string, args []any, f
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, version
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version
 	FROM objects` + whereClause(pageConditions) + " ORDER BY " + order
 	pageArgs := append(append([]any(nil), args...), orderArgs...)
 	if filter.Limit > 0 {
@@ -873,7 +882,7 @@ func scanObjectRow(row interface{ Scan(...any) error }) (*storage.KnowledgeObjec
 		lastReinforcedAt, remindAt, remindedAt, expiresAt   sql.NullString
 		graphJSON                                           sql.NullString
 		sourceKey, sessionID, expiryScope, encryptScope     sql.NullString
-		stance                                              sql.NullString
+		stance, highlightColor                              sql.NullString
 	)
 
 	err := row.Scan(
@@ -882,7 +891,7 @@ func scanObjectRow(row interface{ Scan(...any) error }) (*storage.KnowledgeObjec
 		&decisionsJSON, &tasksJSON, &obj.Pipeline, &obj.Source,
 		&influencesJSON, &obj.ContentHash, &obj.ReinforcementCount, &lastReinforcedAt,
 		&createdAt, &updatedAt, &ftsIndexed, &obj.Status, &obj.InboxNote,
-		&remindAt, &remindedAt, &obj.ProfileID, &graphJSON, &sourceKey, &obj.ChangeSeq, &classesJSON, &sessionID, &expiresAt, &expiryScope, &encryptedInt, &encryptScope, &stance, &obj.Version,
+		&remindAt, &remindedAt, &obj.ProfileID, &graphJSON, &sourceKey, &obj.ChangeSeq, &classesJSON, &sessionID, &expiresAt, &expiryScope, &encryptedInt, &encryptScope, &stance, &highlightColor, &obj.Version,
 	)
 	if err != nil {
 		return nil, err
@@ -918,6 +927,7 @@ func scanObjectRow(row interface{ Scan(...any) error }) (*storage.KnowledgeObjec
 		obj.EncryptScope = encryptScope.String
 	}
 	obj.Stance = nullStance(stance)
+	obj.HighlightColor = nullHighlightColor(highlightColor)
 	return &obj, nil
 }
 
@@ -1290,7 +1300,7 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 		       o.decisions, o.tasks, o.pipeline, o.source,
 		       o.registry_influences, o.content_hash, o.reinforcement_count, o.last_reinforced_at,
 		       o.created_at, o.updated_at, o.fts_indexed, o.status, o.inbox_note,
-		       o.remind_at, o.reminded_at, o.profile_id, o.graph_json, o.expires_at, o.expiry_scope, o.encrypted, o.encrypt_scope, o.stance, o.version,
+		       o.remind_at, o.reminded_at, o.profile_id, o.graph_json, o.expires_at, o.expiry_scope, o.encrypted, o.encrypt_scope, o.stance, o.highlight_color, o.version,
 		       bm25(%[1]s) AS score
 		FROM %[1]s
 		JOIN objects o ON %[1]s.id = o.id
@@ -1369,6 +1379,7 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 			ftsIndexed, encryptedInt                            int
 			lastReinforcedAt, remindAt, remindedAt, expiresAt   sql.NullString
 			graphJSON, expiryScope, encryptScope, stance        sql.NullString
+			highlightColor                                      sql.NullString
 			score                                               float64
 		)
 		err := rows.Scan(
@@ -1377,7 +1388,7 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 			&decisionsJSON, &tasksJSON, &obj.Pipeline, &obj.Source,
 			&influencesJSON, &obj.ContentHash, &obj.ReinforcementCount, &lastReinforcedAt,
 			&createdAt, &updatedAt, &ftsIndexed, &obj.Status, &obj.InboxNote,
-			&remindAt, &remindedAt, &obj.ProfileID, &graphJSON, &expiresAt, &expiryScope, &encryptedInt, &encryptScope, &stance, &obj.Version,
+			&remindAt, &remindedAt, &obj.ProfileID, &graphJSON, &expiresAt, &expiryScope, &encryptedInt, &encryptScope, &stance, &highlightColor, &obj.Version,
 			&score,
 		)
 		if err != nil {
@@ -1397,6 +1408,7 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 			obj.EncryptScope = encryptScope.String
 		}
 		obj.Stance = nullStance(stance)
+		obj.HighlightColor = nullHighlightColor(highlightColor)
 		if graphJSON.Valid {
 			g, err := unmarshalGraph(graphJSON.String)
 			if err != nil {

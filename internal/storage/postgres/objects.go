@@ -77,7 +77,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
 		remind_at, reminded_at, graph_json, source_key, projected_fts_body,
-		projection_version, profile_id, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys, stance
+		projection_version, profile_id, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys, stance, highlight_color
 	) VALUES (
 		$1, $2, $3, $4, $5, $6,
 		$7, $8, $9, $10, $11,
@@ -85,7 +85,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		$16, $17, $18, $19,
 		$20, $21, $22, $23, $24,
 		$25, $26, $27, $28, $29,
-		$30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41
+		$30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42
 	)`,
 		obj.ID, obj.Type, obj.Subtype, w.rawContent, obj.ContentType, w.textContent,
 		w.metadata, w.summaries, f.sections, f.tags, f.mentions,
@@ -93,7 +93,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		f.influences, obj.ContentHash, obj.ReinforcementCount, f.lastReinforcedAt,
 		obj.CreatedAt.UTC(), obj.UpdatedAt.UTC(), w.ftsIndexed, obj.Status, obj.InboxNote,
 		f.remindAt, f.remindedAt, w.graphJSON, obj.SourceKey, w.ftsBody,
-		indexsig.ProjectionVersion, obj.ProfileID, f.classes, w.maskedFTS, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, obj.Encrypted, obj.EncryptScope, obj.DerivationSig, f.tagKeys, stanceArg(obj.Stance),
+		indexsig.ProjectionVersion, obj.ProfileID, f.classes, w.maskedFTS, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, obj.Encrypted, obj.EncryptScope, obj.DerivationSig, f.tagKeys, stanceArg(obj.Stance), highlightColorArg(obj.HighlightColor),
 	)
 	if err != nil {
 		if errors.Is(constraintErr(err), storage.ErrAlreadyExists) {
@@ -343,10 +343,6 @@ func (s *ObjectStore) UpdateUnchanged(ctx context.Context, obj *storage.Knowledg
 // in the writing transaction, so no write lands between it and the
 // UPDATE.
 func (s *ObjectStore) update(ctx context.Context, obj *storage.KnowledgeObject, changeSeq *int64) error {
-	f, err := marshalObjectFields(obj)
-	if err != nil {
-		return fmt.Errorf("update object: %w", err)
-	}
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("update object: begin tx: %w", err)
@@ -369,7 +365,25 @@ func (s *ObjectStore) update(ctx context.Context, obj *storage.KnowledgeObject, 
 			return fmt.Errorf("update object %s: %w", obj.ID, storage.ErrObjectChanged)
 		}
 	}
+	if err := s.updateTx(ctx, tx, obj); err != nil {
+		return err
+	}
+	if err := appendOutboxTx(ctx, tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("update object: commit: %w", err)
+	}
+	return nil
+}
 
+// updateTx writes obj over its row and its graph nodes through tx; the
+// caller holds the transaction and has checked the hold.
+func (s *ObjectStore) updateTx(ctx context.Context, tx *sql.Tx, obj *storage.KnowledgeObject) error {
+	f, err := marshalObjectFields(obj)
+	if err != nil {
+		return fmt.Errorf("update object: %w", err)
+	}
 	// The stored mark is read, under a row lock, in the transaction that
 	// writes the graph.
 	graph, err := s.graphWithStoredMark(ctx, tx, obj)
@@ -419,12 +433,6 @@ func (s *ObjectStore) update(ctx context.Context, obj *storage.KnowledgeObject, 
 	}
 	if err := upsertObjectNodesTx(ctx, tx, obj.ID, obj.Graph); err != nil {
 		return fmt.Errorf("update object nodes: %w", err)
-	}
-	if err := appendOutboxTx(ctx, tx); err != nil {
-		return err
-	}
-	if err := tx.Commit(); err != nil {
-		return fmt.Errorf("update object: commit: %w", err)
 	}
 	return nil
 }
@@ -1113,7 +1121,7 @@ const objectSelectCols = `SELECT
 	decisions, tasks, pipeline, source,
 	registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 	created_at, updated_at, fts_indexed, status, inbox_note,
-	remind_at, reminded_at, graph_json, source_key, profile_id, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, version`
+	remind_at, reminded_at, graph_json, source_key, profile_id, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version`
 
 func (s *ObjectStore) scanRow(ctx context.Context, row *sql.Row) (*storage.KnowledgeObject, error) {
 	obj, err := scanObjectColumnsWithEnc(ctx, s.enc, row, nil)
@@ -1178,7 +1186,7 @@ func scanObjectColumnsWithEnc(ctx context.Context, enc EncryptionConfig, row int
 		lastReinforcedAt, remindAt, remindedAt, expiresAt   sql.NullTime
 		graphJSON                                           []byte
 		sourceKey, sessionID, expiryScope, encryptScope     sql.NullString
-		stance                                              sql.NullString
+		stance, highlightColor                              sql.NullString
 	)
 	dest := []any{
 		&obj.ID, &obj.Type, &obj.Subtype, &obj.RawContent, &obj.ContentType, &obj.TextContent,
@@ -1186,7 +1194,7 @@ func scanObjectColumnsWithEnc(ctx context.Context, enc EncryptionConfig, row int
 		&decisionsJSON, &tasksJSON, &obj.Pipeline, &obj.Source,
 		&influencesJSON, &obj.ContentHash, &obj.ReinforcementCount, &lastReinforcedAt,
 		&obj.CreatedAt, &obj.UpdatedAt, &obj.FTSIndexed, &obj.Status, &obj.InboxNote,
-		&remindAt, &remindedAt, &graphJSON, &sourceKey, &obj.ProfileID, &obj.ChangeSeq, &classesJSON, &sessionID, &expiresAt, &expiryScope, &obj.Encrypted, &encryptScope, &stance, &obj.Version,
+		&remindAt, &remindedAt, &graphJSON, &sourceKey, &obj.ProfileID, &obj.ChangeSeq, &classesJSON, &sessionID, &expiresAt, &expiryScope, &obj.Encrypted, &encryptScope, &stance, &highlightColor, &obj.Version,
 	}
 	if score != nil {
 		dest = append(dest, score)
@@ -1226,6 +1234,7 @@ func scanObjectColumnsWithEnc(ctx context.Context, enc EncryptionConfig, row int
 		obj.EncryptScope = encryptScope.String
 	}
 	obj.Stance = nullStance(stance)
+	obj.HighlightColor = nullHighlightColor(highlightColor)
 	return &obj, nil
 }
 

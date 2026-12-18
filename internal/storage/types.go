@@ -40,6 +40,11 @@ type KnowledgeObject struct {
 	// on demand (ObjectStore.StanceHistory), never written through the
 	// object. Owner-private.
 	StanceHistory []StanceChange `json:"stance_history,omitempty"`
+	// HighlightColor is the colour a highlight is painted in; nil is
+	// none. Owner-private, like the stance. Create writes it; Update
+	// never does: it changes only through ObjectStore.Patch (and
+	// SetHighlightColor, Patch with the colour alone).
+	HighlightColor *HighlightColor `json:"highlight_color,omitempty"`
 	// Version counts the object's writes: 1 when created, bumped by the
 	// store on every write that changes its change order (ChangeSeq). A
 	// conditional write (If-Match) compares against it. Read-only:

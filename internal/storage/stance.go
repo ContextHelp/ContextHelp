@@ -90,11 +90,11 @@ func SameStance(a, b *Stance) bool {
 }
 
 // WithoutOwnerPrivate returns o without its owner-private fields, the
-// stance and its history, and without its version, a count local to the
+// stance, its history and the highlight colour, and without its version, a count local to the
 // store that holds it: the object as it may leave the owner's store (a
 // federation push or pull) or arrive from another one. o is not modified.
 func WithoutOwnerPrivate(o KnowledgeObject) KnowledgeObject {
-	o.Stance, o.StanceHistory, o.Version = nil, nil, 0
+	o.Stance, o.StanceHistory, o.HighlightColor, o.Version = nil, nil, nil, 0
 	return o
 }
 

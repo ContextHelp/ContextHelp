@@ -145,6 +145,21 @@ func (v restrictedObjects) SetStance(_ context.Context, _ string, _ StanceUpdate
 	return false, restrictedWrite("Objects", "SetStance")
 }
 
+// SetHighlightColor refuses: the highlight colour is owner-private, so
+// a restricted viewer never writes it, not even on an object it sees.
+func (v restrictedObjects) SetHighlightColor(_ context.Context, _ string, _ HighlightColorUpdate) (bool, error) {
+	return false, restrictedWrite("Objects", "SetHighlightColor")
+}
+
+// Patch refuses a stance or a highlight colour, both owner-private;
+// the object part alone goes through, as Update does.
+func (v restrictedObjects) Patch(ctx context.Context, id string, p ObjectPatchWrite) (ObjectPatchResult, error) {
+	if p.Stance != nil || p.HighlightColor != nil {
+		return ObjectPatchResult{}, restrictedWrite("Objects", "Patch")
+	}
+	return v.inner.Patch(ctx, id, p)
+}
+
 // StanceHistory refuses: the history is owner-private. A viewer's object
 // read treats the refusal as no history (service.GetObject).
 func (v restrictedObjects) StanceHistory(_ context.Context, _ string) ([]StanceChange, error) {

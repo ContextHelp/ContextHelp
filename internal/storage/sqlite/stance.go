@@ -3,7 +3,6 @@ package sqlite
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
 	"time"
 
@@ -26,54 +25,14 @@ func nullStance(v sql.NullString) *storage.Stance {
 	return storage.StancePtr(storage.Stance(v.String))
 }
 
-// SetStance implements storage.ObjectStore: the read, the conditional
-// check, the write and the history entry run in one transaction, under
-// SQLite's single write lock.
+// SetStance implements storage.ObjectStore: Patch with the stance
+// alone.
 func (s *ObjectStore) SetStance(ctx context.Context, id string, u storage.StanceUpdate) (bool, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
+	res, err := s.Patch(ctx, id, storage.ObjectPatchWrite{Stance: &u, IfVersion: u.IfVersion})
 	if err != nil {
-		return false, fmt.Errorf("set stance: begin tx: %w", err)
-	}
-	defer tx.Rollback()
-
-	var (
-		cur     sql.NullString
-		version int64
-	)
-	err = tx.QueryRowContext(ctx, `SELECT stance, version FROM objects WHERE id = ?`, id).Scan(&cur, &version)
-	if errors.Is(err, sql.ErrNoRows) {
-		return false, fmt.Errorf("set stance %s: %w", id, storage.ErrNotFound)
-	}
-	if err != nil {
-		return false, fmt.Errorf("set stance %s: read: %w", id, err)
-	}
-	if u.IfVersion > 0 && version != u.IfVersion {
-		return false, fmt.Errorf("set stance %s: version %d, want %d: %w", id, version, u.IfVersion, storage.ErrObjectChanged)
-	}
-	prev := nullStance(cur)
-	if storage.SameStance(prev, u.Next) {
-		return false, nil
-	}
-	if err := assertNotHeldTx(ctx, tx, id); err != nil {
 		return false, err
 	}
-	at := u.At.UTC().Format(time.RFC3339)
-	if _, err := tx.ExecContext(ctx, `UPDATE objects SET stance = ?, updated_at = ? WHERE id = ?`,
-		stanceArg(u.Next), at, id); err != nil {
-		return false, fmt.Errorf("set stance %s: %w", id, err)
-	}
-	if _, err := tx.ExecContext(ctx,
-		`INSERT INTO stance_history (object_id, previous, next, changed_at, principal) VALUES (?, ?, ?, ?, ?)`,
-		id, stanceArg(prev), stanceArg(u.Next), at, u.By); err != nil {
-		return false, fmt.Errorf("set stance %s: history: %w", id, err)
-	}
-	if err := appendOutboxTx(ctx, tx); err != nil {
-		return false, err
-	}
-	if err := tx.Commit(); err != nil {
-		return false, fmt.Errorf("set stance %s: commit: %w", id, err)
-	}
-	return true, nil
+	return res.StanceChanged, nil
 }
 
 // StanceHistory implements storage.ObjectStore. A restricted viewer's

@@ -407,12 +407,12 @@ var restrictedWrites = map[string][]string{
 // ownerPrivateWrites names, per scoped accessor, the owner-private
 // writes: they fail closed with ErrRestrictedViewer for every
 // restricted or nil viewer, without reaching the driver, even on an
-// object the viewer sees. The stance is the owner's alone (its reads are
-// refused through restrictedReads), and so is clearing every
-// principal's search history.
+// object the viewer sees. The stance and the highlight colour are the
+// owner's alone (the stance's reads are refused through restrictedReads),
+// and so is clearing every principal's search history.
 var ownerPrivateWrites = map[string][]string{
 	"Entities":      {"CreateWithIdentityKey"},
-	"Objects":       {"SetStance"},
+	"Objects":       {"SetStance", "SetHighlightColor"},
 	"SearchHistory": {"ClearAll"},
 }
 
