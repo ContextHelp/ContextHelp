@@ -483,3 +483,54 @@ describe('stance spread for the sidebar (history off, behind the lookup gate)', 
     expect(new URL(sent[0]).searchParams.get('history')).toBe('false');
   });
 });
+
+describe('more objects found than the first answer holds', () => {
+  /** Eight objects under the page, newest first; the page object and the earliest past the first five. */
+  const ALL = [
+    ...[1, 2, 3, 4, 5].map((n) => ({ id: `h${n}`, source: PAGE, source_key: `${PAGE}#sel:${n}`, profile_id: 'work', created_at: `2026-06-0${n}T10:00:00Z` })),
+    { id: 'p1', source: PAGE, source_key: PAGE, profile_id: 'work', created_at: '2026-03-01T10:00:00Z' },
+    { id: 'x1', source: PAGE, source_key: PAGE, profile_id: 'home', created_at: '2026-02-01T10:00:00Z' },
+    { id: 'h0', source: PAGE, source_key: `${PAGE}#sel:0`, profile_id: 'work', created_at: '2025-01-01T10:00:00Z' },
+  ] as LookupResponse['data'];
+
+  /** A search over ALL: the query's terms filter it (the profile option is a lens, it never narrows), offset and limit page it. */
+  function answer(q: string, o: { limit?: number; offset?: number } = {}): LookupResponse {
+    if (isProbe(q)) return { data: [], total: 0, historyOff: true };
+    const keyOnly = !q.includes('source==');
+    const profile = /profile=="([^"]*)"/.exec(q)?.[1];
+    const rows = ALL.filter((r) => (!keyOnly || r.source_key === PAGE) && (!profile || r.profile_id === profile));
+    const from = o.offset ?? 0;
+    return { data: rows.slice(from, from + (o.limit ?? 20)), total: rows.length, historyOff: true };
+  }
+
+  function paged(profile: string) {
+    const w = world({ profile });
+    w.api.lookup.mockImplementation(async (q: string, o?: { limit?: number; offset?: number }) => answer(q, o));
+    return w;
+  }
+
+  it('Update vs Capture: the page object past the first five is found, and may be read', async () => {
+    const w = paged('work');
+    const found = await w.worker.page(PAGE);
+    expect(found).toMatchObject({ keyedId: 'p1' });
+    expect(!found.blocked && found.objectIds).toContain('p1');
+  });
+
+  it('a server answering fewer pages than its count: the page object is asked for by its key in the profile', async () => {
+    const w = paged('work');
+    w.api.lookup.mockImplementation(async (q: string, o?: { limit?: number; offset?: number }) => (o?.offset ? { data: [], total: 8, historyOff: true } : answer(q, o)));
+    await expect(w.worker.page(PAGE)).resolves.toMatchObject({ keyedId: 'p1' });
+    expect(w.pageCalls()).toContainEqual([`source_key=="${PAGE}";profile=="work"`, { limit: 1, profile: 'work' }]);
+  });
+
+  it('the captured-before date is the earliest of every object found, not of the first five', async () => {
+    const w = paged('');
+    await expect(w.worker.page(PAGE)).resolves.toMatchObject({ capturedAt: '2025-01-01T10:00:00Z' });
+  });
+
+  it('the first answer holds every object: one lookup, no more', async () => {
+    const w = world({ profile: 'work' }, (q) => (isProbe(q) ? {} : { data: ALL.slice(5, 7), total: 2 }));
+    await expect(w.worker.page(PAGE)).resolves.toMatchObject({ keyedId: 'p1', capturedAt: '2026-02-01T10:00:00Z' });
+    expect(w.pageCalls()).toHaveLength(1);
+  });
+});

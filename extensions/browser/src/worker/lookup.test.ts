@@ -543,12 +543,13 @@ describe('lookup worker', () => {
       expect(w.urlCalls()).toHaveLength(2);
     });
 
-    /** A world whose URL lookups each wait for their own release, answering `total`. */
+    /** A world whose URL lookups each wait for their own release, answering `total` objects. */
     function heldLookups(w: ReturnType<typeof world>) {
       const held: Array<(total: number) => void> = [];
       w.api.lookup.mockImplementation(async (q) => {
         const total = isProbe(q) ? 0 : await new Promise<number>((r) => held.push(r));
-        return { data: [{ id: 'o1' }] as LookupResponse['data'], total, historyOff: true };
+        const data = Array.from({ length: total }, (_, i) => ({ id: `o${i + 1}` })) as LookupResponse['data'];
+        return { data, total, historyOff: true };
       });
       return held;
     }

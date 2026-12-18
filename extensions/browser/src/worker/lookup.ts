@@ -12,6 +12,10 @@ import { hasCredentialQueryKey, isCapturable, normalizeUrl } from '../url/normal
 
 /** Objects a URL lookup asks for; the count comes from `total`. */
 export const LOOKUP_LIMIT = 5;
+/** Objects read per page when the first answer does not hold them all (for the earliest date). */
+const LOOKUP_PAGE = 100;
+/** Objects read at most for the earliest date. */
+const LOOKUP_DATES_MAX = 1000;
 
 /** Prefix of the history probe's nonce: a source no page has. */
 const PROBE_SOURCE = 'ctxt-history-probe:';
@@ -28,7 +32,7 @@ export interface LookupContext {
   domainDeny: string[];
   /** A client for `serverUrl` with the token bound to it. */
   api: {
-    lookup(q: string, opts?: { limit?: number; profile?: string }): Promise<LookupResponse>;
+    lookup(q: string, opts?: { limit?: number; offset?: number; profile?: string }): Promise<LookupResponse>;
     object(id: string): Promise<KnowledgeObject>;
     /** The page-captures lookup, for repaint. */
     pageCaptures(source: string): Promise<PageCapturesLookup>;
@@ -564,10 +568,26 @@ export class LookupWorker implements LookupService {
       this.refuse(scope.serverOrigin);
       return { blocked: 'history-recorded' };
     }
-    const objectIds = res.data.map((o) => o.id);
+    const ids = res.data.map((o) => o.id);
+    // More found than the first answer holds: the rest, read for the earliest date and the page object.
+    // (A first answer short of the limit holds all there is.)
+    const more = res.data.length >= LOOKUP_LIMIT && res.total > res.data.length;
+    const all = more ? await this.rest(again.ctx, url, scope.profile, res) : res.data;
+    if (all === null) {
+      this.refuse(scope.serverOrigin);
+      return { blocked: 'history-recorded' };
+    }
+    if (epoch !== this.epoch) return this.stale(url);
     // A page capture to the profile updates the object under the URL's key there; with no profile the server picks one.
-    const keyed = scope.profile ? res.data.find((o) => o.source_key === url && o.profile_id === scope.profile) : undefined;
-    const capturedAt = earliest(res.data);
+    const keyed = scope.profile ? await this.keyed(again.ctx, url, scope.profile, all, more ? res.total : all.length) : undefined;
+    if (keyed === null) {
+      this.refuse(scope.serverOrigin);
+      return { blocked: 'history-recorded' };
+    }
+    if (epoch !== this.epoch) return this.stale(url);
+    const capturedAt = earliest(all);
+    // The page object is read through the lookup (objectIds names what may be read): kept with the first answer's.
+    const objectIds = keyed && !ids.includes(keyed.id) ? [...ids, keyed.id] : ids;
     const found = { ...(keyed ? { keyedId: keyed.id } : {}), ...(capturedAt ? { capturedAt } : {}) };
     const answer = { url, total: res.total, objectIds, ...found };
     // The page was dropped meanwhile: the answer may predate what dropped
@@ -580,6 +600,45 @@ export class LookupWorker implements LookupService {
       return epoch !== this.epoch ? this.stale(url) : answer;
     }
     return answer;
+  }
+
+  /**
+   * Every object a URL lookup found, the first answer's and the rest read
+   * page by page after it (search has no order to ask the earliest of),
+   * up to LOOKUP_DATES_MAX. Null when a page comes back without the
+   * history opt-out.
+   */
+  private async rest(ctx: LookupContext, url: string, profile: string, first: LookupResponse): Promise<LookupResponse['data'] | null> {
+    const all = [...first.data];
+    const end = Math.min(first.total, LOOKUP_DATES_MAX);
+    while (all.length < end) {
+      const page = await ctx.api.lookup(lookupQuery(url), { limit: LOOKUP_PAGE, offset: all.length, ...(profile ? { profile } : {}) });
+      if (!page.historyOff) return null;
+      if (page.data.length === 0) break;
+      all.push(...page.data);
+    }
+    return all;
+  }
+
+  /**
+   * The page object: the one stored under the URL as source key in
+   * `profile`. Among the objects read when they are all of them; else
+   * asked for by key and profile, one object. Null when that answer
+   * comes back without the history opt-out.
+   */
+  private async keyed(
+    ctx: LookupContext,
+    url: string,
+    profile: string,
+    read: LookupResponse['data'],
+    total: number,
+  ): Promise<{ id: string } | undefined | null> {
+    const isPage = (o: LookupResponse['data'][number]) => o.source_key === url && o.profile_id === profile;
+    const found = read.find(isPage);
+    if (found || read.length >= total || /["\\]/.test(profile)) return found;
+    const res = await ctx.api.lookup(`source_key=="${url}";profile=="${profile}"`, { limit: 1, profile });
+    if (!res.historyOff) return null;
+    return res.data.find(isPage);
   }
 
   /** The server's probe answer; null while it cannot be reached (asked again next time). */

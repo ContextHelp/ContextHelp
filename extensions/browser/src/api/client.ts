@@ -201,10 +201,10 @@ export function createApiClient({
      * `X-Search-History: off`, that it recorded nothing; a server that
      * predates the opt-out records the search and sends no header.
      */
-    async lookup(q: string, { limit, profile }: Pick<SearchOptions, 'limit' | 'profile'> = {}): Promise<LookupResponse> {
+    async lookup(q: string, { limit, offset, profile }: SearchOptions = {}): Promise<LookupResponse> {
       const { data, headers } = await exchange<Nullable<SearchResponse, 'data'>>(
         'GET',
-        `/api/v1/search${query({ q, limit, profile, history: 'false' })}`,
+        `/api/v1/search${query({ q, limit, offset, profile, history: 'false' })}`,
       );
       const historyOff = headers?.get?.(SEARCH_HISTORY_HEADER)?.trim().toLowerCase() === 'off';
       return { data: (data.data ?? []).map(withMentionText), total: data.total, historyOff };
