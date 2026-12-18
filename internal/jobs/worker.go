@@ -1523,7 +1523,11 @@ func (p *WorkerPool) completeJob(ctx context.Context, job *storage.Job, resultID
 			return err
 		}
 		if !a.IsZero() && resultID != "" {
-			if reason := p.amendmentSealed(ctx, job, resultID); reason != "" {
+			reason := p.amendmentSealed(ctx, job, resultID)
+			if reason == "" {
+				reason = p.applyAmendment(ctx, resultID, a)
+			}
+			if reason != "" {
 				if !dropped {
 					dropped = true
 					p.amendmentsDropped.Add(1)
@@ -1532,8 +1536,6 @@ func (p *WorkerPool) completeJob(ctx context.Context, job *storage.Job, resultID
 						p.observer.AmendmentDropped(job)
 					}
 				}
-			} else {
-				p.applyAmendment(ctx, resultID, a)
 			}
 		}
 		ok, err := p.queue.CompleteAmended(ctx, job.ID, resultID, seq)
@@ -1587,14 +1589,20 @@ func (p *WorkerPool) amendmentSealed(ctx context.Context, job *storage.Job, resu
 
 // applyAmendment appends a's notes to object id's note as blocks and
 // adds its hints as user tags, on the object as loaded, read again
-// when another write landed first. A failure is logged: the result is
-// stored and the job does not fail for it.
-func (p *WorkerPool) applyAmendment(ctx context.Context, id string, a storage.JobAmendment) {
+// when another write landed first. The object is checked for a seal on
+// every load: the write lands only on the row as loaded, so one sealed
+// since amendmentSealed looked is never written; it returns
+// amendmentRefusedSealed then, "" otherwise. A failure is logged: the
+// result is stored and the job does not fail for it.
+func (p *WorkerPool) applyAmendment(ctx context.Context, id string, a storage.JobAmendment) string {
 	for attempt := 1; attempt <= completeAttempts; attempt++ {
 		obj, err := p.store.Objects().Get(ctx, id)
 		if err != nil {
 			slog.Warn("jobs: resubmit amendment: load object", "object", id, "err", err)
-			return
+			return ""
+		}
+		if obj.Encrypted {
+			return amendmentRefusedSealed
 		}
 		var fields []string
 		note, added := storageutil.AppendNoteBlocks(obj.InboxNote, a.Notes...)
@@ -1607,7 +1615,7 @@ func (p *WorkerPool) applyAmendment(ctx context.Context, id string, a storage.Jo
 			fields = append(fields, "tags")
 		}
 		if len(fields) == 0 {
-			return
+			return ""
 		}
 		obj.UpdatedAt = time.Now()
 		uctx, upEv := p.announceUpdated(ctx, obj, fields)
@@ -1617,12 +1625,13 @@ func (p *WorkerPool) applyAmendment(ctx context.Context, id string, a storage.Jo
 		}
 		if err != nil {
 			slog.Warn("jobs: resubmit amendment: update object", "object", id, "err", err)
-			return
+			return ""
 		}
 		p.publishAfter(ctx, upEv)
-		return
+		return ""
 	}
 	slog.Warn("jobs: resubmit amendment: object kept changing; not applied", "object", id)
+	return ""
 }
 
 // linkPartOf links resultID to the object the job names, with the
