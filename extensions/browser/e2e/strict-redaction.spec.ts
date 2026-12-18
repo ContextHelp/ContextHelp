@@ -5,8 +5,11 @@ import { savePage, settingsPage } from './settings';
 
 // What a page capture carries to the server under each redaction preset,
 // read at the proxy in front of dpkms. These tests state the requirement;
-// a test named `known gap:` is expected to fail: no reliable rule exists for
-// it, and Strict does not promise it.
+// a test named `known gap:` is one Strict does not meet: no reliable rule
+// exists for it, and Strict does not promise it. It is marked as an
+// expected failure (`test.fail()`), never skipped: it passes while the gap
+// is open and turns red the day the gap closes. Then drop `test.fail()`
+// so it guards the rule from then on.
 
 const EMAIL = 'ada.lovelace@example.com';
 const PHONE_US = '(415) 555-0132';
@@ -83,6 +86,7 @@ test('known gap: Strict: a postal address in page text reaches the server in cle
   site,
   page,
 }) => {
+  test.fail(true, 'no rule for a postal address: drop this line once Strict replaces it');
   await configure(extension, server, { lookups: false });
   await choosePreset(extension, 'Strict');
   await page.goto(site.article);

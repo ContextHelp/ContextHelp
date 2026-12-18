@@ -6,9 +6,12 @@
  * workers, the job registry with its daily limit, and the API client
  * against a fake server that records every body it is sent.
  *
- * These tests state the requirement. A case named `known gap:` is
- * expected to fail: no reliable rule exists for it, and Strict does not
- * promise it. It stays red, never skipped.
+ * These tests state the requirement. A case named `known gap:` is one
+ * Strict does not meet: no reliable rule exists for it, and Strict does
+ * not promise it. It runs as an expected failure (`it.failing`), never
+ * skipped: it passes while the gap is open, and turns red the day the gap
+ * closes. Then make it a plain `it` (drop the sample from KNOWN_GAP, or
+ * `.failing` from the case) so it guards the rule from then on.
  */
 import { createFakeAlarms, createFakeClock, createMemoryStorageAdapter } from '@exo/testing';
 import type { ExtractResult } from '../content/protocol';
@@ -53,9 +56,9 @@ const POSTAL: Sample = { name: 'postal address', typed: '1600 Amphitheatre Parkw
 const PERSONAL: readonly Sample[] = [EMAIL, PHONE_US, PHONE_E164, IPV4, IPV6_FULL, IPV6_SHORT, POSTAL];
 
 /**
- * Personal data Strict does not replace: a known gap, expected red. No
- * reliable rule exists for a postal address, so Strict promises emails,
- * phone numbers and IP addresses only.
+ * Personal data Strict does not replace: a known gap, run as an expected
+ * failure. No reliable rule exists for a postal address, so Strict
+ * promises emails, phone numbers and IP addresses only.
  */
 const KNOWN_GAP = new Map<Sample, string>([[POSTAL, 'no rule for it']]);
 const COVERED = PERSONAL.filter((x) => !KNOWN_GAP.has(x));
@@ -250,6 +253,15 @@ const SURFACES: ReadonlyArray<{ name: string; field: string; send: (w: World) =>
 
 const caseName = (s: Sample, what: string) => (KNOWN_GAP.has(s) ? `known gap: ${what} (${KNOWN_GAP.get(s)})` : what);
 
+/**
+ * One case per sample: a plain test for a covered one, an expected failure
+ * (`it.failing`) for a known gap, so the gap's case turns red once Strict
+ * replaces it.
+ */
+const eachSample = (samples: readonly Sample[], what: (s: Sample) => string, check: (s: Sample) => void) => {
+  for (const s of samples) (KNOWN_GAP.has(s) ? it.failing : it)(caseName(s, what(s)), () => check(s));
+};
+
 describe.each(SURFACES)('Strict: personal data in a $name is replaced before it leaves', ({ field, send }) => {
   let fields: Record<string, string>;
   let raw: string;
@@ -266,15 +278,15 @@ describe.each(SURFACES)('Strict: personal data in a $name is replaced before it 
     expect(fields.note ?? fields.inbox_note).toBeDefined();
   });
 
-  it.each(PERSONAL.map((s) => [caseName(s, `${s.name} in the captured text`), s] as const))('%s', (_n, s) => {
+  eachSample(PERSONAL, (s) => `${s.name} in the captured text`, (s) => {
     expectRedacted(fields[field], s);
   });
 
-  it.each(PERSONAL.map((s) => [caseName(s, `${s.name} in the note`), s] as const))('%s', (_n, s) => {
+  eachSample(PERSONAL, (s) => `${s.name} in the note`, (s) => {
     expectRedacted(fields.note ?? fields.inbox_note, s);
   });
 
-  it.each(PERSONAL.map((s) => [caseName(s, `${s.name} nowhere in the body`), s] as const))('%s', (_n, s) => {
+  eachSample(PERSONAL, (s) => `${s.name} nowhere in the body`, (s) => {
     for (const piece of [s.typed, ...(s.parts ?? [])]) expect(raw).not.toContain(piece);
   });
 });
@@ -402,7 +414,8 @@ describe('Strict: held captures resent after a server change', () => {
     }
   });
 
-  it('known gap: review off, the automatic resend carries no postal address', async () => {
+  // Expected to fail while the postal address gap is open (see KNOWN_GAP).
+  it.failing('known gap: review off, the automatic resend carries no postal address', async () => {
     const w = await world('strict');
     await w.heldAfterMove(pageOf(PERSONAL_TEXT));
     await w.settings.update({ reviewQueued: false });
