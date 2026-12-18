@@ -229,3 +229,40 @@ func TestSearch_ProfileIsALens(t *testing.T) {
 		}
 	}
 }
+
+// An identical Analyze within the dedup window answers with the first
+// job and says so; once that job failed, the answer carries its status
+// and nothing re-runs.
+func TestAnalyze_Dedup(t *testing.T) {
+	_, conn, driver := newTestServerOver(t)
+	c := pb.NewAnalyzeServiceClient(conn)
+	req := &pb.AnalyzeRequest{Content: "the same words", Type: "text"}
+	first, err := c.Analyze(context.Background(), req)
+	if err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+	if first.Deduplicated != "" || first.Status != "" {
+		t.Fatalf("first answer = %+v", first)
+	}
+	again, err := c.Analyze(context.Background(), req)
+	if err != nil {
+		t.Fatalf("analyze again: %v", err)
+	}
+	if again.JobId != first.JobId || again.Deduplicated != service.DeduplicatedContent || again.Status != "" {
+		t.Fatalf("dedup answer = %+v, want job %s deduplicated", again, first.JobId)
+	}
+	if err := driver.Jobs().Fail(context.Background(), first.JobId, "boom"); err != nil {
+		t.Fatal(err)
+	}
+	failed, err := c.Analyze(context.Background(), req)
+	if err != nil {
+		t.Fatalf("analyze after failure: %v", err)
+	}
+	if failed.JobId != first.JobId || failed.Deduplicated != service.DeduplicatedContent || failed.Status != string(storage.JobFailed) {
+		t.Fatalf("answer on the failed job = %+v", failed)
+	}
+	job, err := driver.Jobs().Get(context.Background(), first.JobId)
+	if err != nil || job.Status != storage.JobFailed || job.ReplayCount != 0 {
+		t.Fatalf("job = %+v, %v; want failed, not re-run", job, err)
+	}
+}

@@ -132,6 +132,15 @@ message AnalyzeRequest {
 
 message AnalyzeResponse {
   string job_id = 1;
+  // "content" when an identical request from the same caller within the
+  // dedup window answered: job_id is that request's job and nothing was
+  // enqueued. Empty otherwise.
+  string deduplicated = 2;
+  // Age in seconds of the request that answered, with deduplicated.
+  int32 duplicate_age_s = 3;
+  // "failed" or "cancelled" when the answering job ended so: it is not
+  // re-run. Empty otherwise.
+  string status = 4;
 }
 
 // ─── JobService ──────────────────────────────────────────────────────────────

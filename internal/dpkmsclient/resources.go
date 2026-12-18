@@ -74,7 +74,8 @@ type AnalyzeResult struct {
 	Deduplicated  string `json:"deduplicated,omitempty"`
 	DuplicateAgeS int    `json:"duplicate_age_s,omitempty"`
 	// Status is "failed" when an automatic resend's key named a failed
-	// job: JobID is that job, not re-run (200).
+	// job, and "failed" or "cancelled" when a dedup answer's job ended
+	// so: JobID is that job, not re-run (200).
 	Status string `json:"status,omitempty"`
 }
 

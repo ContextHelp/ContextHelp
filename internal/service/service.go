@@ -429,10 +429,11 @@ type AnalyzeResult struct {
 	Deduplicated  string `json:"deduplicated,omitempty"`
 	DuplicateAgeS int    `json:"duplicate_age_s,omitempty"`
 	// Status is "failed" when a resend marked NoReplay resolved to a
-	// failed job: JobID is that job, answered as it is, and Rerun is
+	// failed job, and "failed" or "cancelled" when a dedup answer's job
+	// ended so: JobID is that job, answered as it is, and Rerun is
 	// false. "" otherwise.
 	Status string `json:"status,omitempty"`
-	// Rerun is set, to false, with Status: the failed job was not re-run.
+	// Rerun is set, to false, with Status: the job was not re-run.
 	Rerun *bool `json:"replayed,omitempty"`
 }
 

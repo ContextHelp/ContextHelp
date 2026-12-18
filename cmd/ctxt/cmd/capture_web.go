@@ -757,8 +757,8 @@ func postCapture(cmd *cobra.Command, path string, body any) error {
 	if err := json.Unmarshal(raw, &res); err != nil {
 		return fmt.Errorf("decode capture answer: %w", err)
 	}
-	if res.Status == string(storage.JobFailed) {
-		return keptFailed(ctx, client, res.JobID)
+	if endedStatus(res.Status) {
+		return keptFailed(ctx, client, keptAnswer{JobID: res.JobID, Status: res.Status, Dedup: res.Deduplicated != ""})
 	}
 	out := cmd.OutOrStdout()
 	if res.Deduplicated != "" {
