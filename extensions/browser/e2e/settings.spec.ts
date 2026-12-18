@@ -165,7 +165,7 @@ test.describe('redaction on the way out', () => {
     await page.goto(site.article);
     const panel = await openPanel(extension, page);
     await panel.getByRole('tab', { name: 'Page' }).click();
-    await panel.getByRole('combobox', { name: 'Note (optional)' }).fill('ask ada@example.com');
+    await panel.getByRole('combobox', { name: /^Note \(optional/ }).fill('ask ada@example.com');
     await panel.getByRole('button', { name: 'Capture page' }).click();
     await expect.poll(() => server.proxy.count('POST', '/api/v1/capture/page')).toBe(1);
     const [post] = server.proxy.requests('POST', '/api/v1/capture/page');

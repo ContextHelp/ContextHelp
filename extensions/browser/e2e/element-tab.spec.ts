@@ -242,7 +242,7 @@ test('one staged: its row with remove, Capture element sends it once with the hi
   await panel.screenshot({ path: testInfo.outputPath('Element-tab-one-staged.png'), animations: 'disabled' });
 
   await panel.getByRole('combobox', { name: 'Hints' }).fill('visits');
-  await panel.getByRole('combobox', { name: 'Note (optional)' }).fill('visits doubled');
+  await panel.getByRole('combobox', { name: /^Note \(optional/ }).fill('visits doubled');
   await panel.getByRole('button', { name: 'Capture element' }).click();
   await expect.poll(() => server.proxy.count('POST', '/api/v1/capture/element')).toBe(1);
   const [post] = server.proxy.requests('POST', '/api/v1/capture/element');

@@ -173,7 +173,7 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
 }
 
 const submitButton = (name: string) => screen.getByRole('button', { name });
-const stanceRadio = (label: string) => within(screen.getByRole('radiogroup', { name: 'Stance' })).getByRole('radio', { name: stanceName(label) });
+const stanceRadio = (label: string) => within(screen.getByRole('radiogroup', { name: /^Stance/ })).getByRole('radio', { name: stanceName(label) });
 const tab = (name: string) => screen.getByRole('tab', { name });
 
 /** Radix tabs switch on mousedown (pointer) or keyboard focus. */
@@ -341,8 +341,8 @@ describe('capture form: stance', () => {
     setup();
     await ready();
     pickTab('Selection');
-    await waitFor(() => expect(screen.getByRole('radiogroup', { name: 'Stance' })).toBeTruthy());
-    const checked = within(screen.getByRole('radiogroup', { name: 'Stance' }))
+    await waitFor(() => expect(screen.getByRole('radiogroup', { name: /^Stance/ })).toBeTruthy());
+    const checked = within(screen.getByRole('radiogroup', { name: /^Stance/ }))
       .getAllByRole('radio')
       .filter((r) => r.getAttribute('aria-checked') === 'true');
     expect(checked).toEqual([]);
@@ -402,17 +402,64 @@ describe('capture form: stance', () => {
   });
 });
 
-describe('capture form: note hint (owner-only notes)', () => {
+describe('capture form: note and stance labels (owner-only notes)', () => {
+  it('the owner: the label says it, "Note (optional, private to you)", quieter after the word; no line under the field', async () => {
+    setup({ owner: true });
+    await ready();
+    const note = await screen.findByRole('combobox', { name: 'Note (optional, private to you)' });
+    expect(note.getAttribute('aria-describedby')).toBeNull();
+    expect(screen.queryByText(OWNER_NOTE_HINT)).toBeNull();
+  });
+
   it.each([
-    ['the owner', { owner: true }, OWNER_NOTE_HINT],
-    ['another principal', { owner: false }, RESTRICTED_NOTE_HINT],
-    ['a caller that cannot be read', {}, RESTRICTED_NOTE_HINT],
-  ])('%s', async (_, data, hint) => {
+    ['another principal', { owner: false }],
+    ['a caller that cannot be read', {}],
+  ])('%s: "Note (optional)", and the line under it says who reads notes', async (_, data) => {
     setup(data);
     await ready();
-    await waitFor(() => expect(screen.getByLabelText('Note (optional)').getAttribute('aria-describedby')).toBeTruthy());
-    const id = screen.getByLabelText('Note (optional)').getAttribute('aria-describedby')!;
-    await waitFor(() => expect(document.getElementById(id)?.textContent).toBe(hint));
+    const note = await screen.findByRole('combobox', { name: 'Note (optional)' });
+    await waitFor(() => expect(document.getElementById(note.getAttribute('aria-describedby')!)?.textContent).toBe(RESTRICTED_NOTE_HINT));
+  });
+
+  it('stance: "Stance (optional)", the aside quieter', async () => {
+    setup();
+    await ready();
+    const group = screen.getByRole('radiogroup', { name: 'Stance (optional)' });
+    const label = document.getElementById(group.getAttribute('aria-labelledby')!)!;
+    expect(label.querySelector('span')!.className).toMatch(/\bfont-normal\b.*\btext-muted-foreground\b|\btext-muted-foreground\b.*\bfont-normal\b/);
+  });
+});
+
+describe('capture form: layout', () => {
+  it('kind tabs and what is under them 14px apart', async () => {
+    setup();
+    await ready();
+    expect(tab('Page').closest('[data-slot="tabs"]')!.className).toMatch(/\bgap-3\.5\b/);
+  });
+
+  it('Selection: the selected text alone, no page title and address above it', async () => {
+    setup();
+    await ready();
+    pickTab('Selection');
+    await waitFor(() => expect(tab('Selection').getAttribute('data-state')).toBe('active'));
+    expect(within(screen.getByRole('tabpanel', { name: 'Selection' })).queryByRole('region', { name: 'Current page' })).toBeNull();
+  });
+
+  it('Element: no hints, note or stance until an element is staged', async () => {
+    setup();
+    await ready();
+    pickTab('Element');
+    await waitFor(() => expect(tab('Element').getAttribute('data-state')).toBe('active'));
+    expect(screen.queryByRole('combobox', { name: 'Hints' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: /^Note/ })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: /^Stance/ })).toBeNull();
+  });
+
+  it('the footer action: 38 tall, 18 across, radius 9, semibold', async () => {
+    setup();
+    await ready();
+    const submit = submitButton('Capture page');
+    expect(submit.className.split(/\s+/)).toEqual(expect.arrayContaining(['h-[38px]', 'px-[18px]', 'rounded-[9px]', 'font-semibold']));
   });
 });
 
@@ -423,8 +470,8 @@ describe('capture form: keyboard', () => {
     const order = [
       tab('Page'),
       screen.getByRole('combobox', { name: 'Hints' }),
-      screen.getByLabelText('Note (optional)'),
-      within(screen.getByRole('radiogroup', { name: 'Stance' })).getAllByRole('radio')[0],
+      screen.getByLabelText(/^Note \(optional/),
+      within(screen.getByRole('radiogroup', { name: /^Stance/ })).getAllByRole('radio')[0],
       screen.getByRole('button', { name: /^Saving to / }),
       submitButton('Capture page'),
     ];
@@ -460,7 +507,7 @@ describe('capture form: ingest preview', () => {
     fireEvent.click(submitButton('Capture page'));
     await screen.findByText('Captured.');
     expect(w.previews).toEqual(['hold 5', 'release 5']);
-    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'x' } });
+    fireEvent.change(screen.getByLabelText(/^Note \(optional/), { target: { value: 'x' } });
     await waitFor(() => expect(w.previews).toEqual(['hold 5', 'release 5', 'hold 5']));
   });
 

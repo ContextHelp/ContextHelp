@@ -99,7 +99,7 @@ async function ready() {
 }
 
 const hints = () => screen.getByRole('combobox', { name: 'Hints' }) as HTMLInputElement;
-const noteField = () => screen.getByRole('combobox', { name: 'Note (optional)' }) as HTMLTextAreaElement;
+const noteField = () => screen.getByRole('combobox', { name: /^Note \(optional/ }) as HTMLTextAreaElement;
 const clip = () => fireEvent.click(screen.getByRole('button', { name: 'Capture page' }));
 
 /** Type `value` with the caret at its end, as a person does. */

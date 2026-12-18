@@ -177,7 +177,7 @@ describe('related list', () => {
     const w = setup({ related: ok([]), activeProfile: 'work' });
     await ready();
     fireEvent.change(screen.getByRole('combobox', { name: 'Hints' }), { target: { value: '#go @person.ada' } });
-    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'orbits' } });
+    fireEvent.change(screen.getByLabelText(/^Note \(optional/), { target: { value: 'orbits' } });
     await waitFor(() =>
       expect(w.relatedCalls().at(-1)).toBe('related tab=5 mentions=@person.ada content=orbits'),
     );
@@ -252,14 +252,14 @@ describe('related list', () => {
     setup({ related: ok([row('a1', 'same_source')]), objects: [object('a1', { summaries: ['Opened object'] })] });
     await ready();
     fireEvent.change(screen.getByRole('combobox', { name: 'Hints' }), { target: { value: '#go' } });
-    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'half a thought' } });
+    fireEvent.change(screen.getByLabelText(/^Note \(optional/), { target: { value: 'half a thought' } });
     fireEvent.mouseDown(screen.getByRole('tab', { name: 'Selection' }), { button: 0, ctrlKey: false });
     fireEvent.click(within(await relatedList()).getByRole('button', { name: 'Title a1' }));
     expect(await screen.findByText('Opened object')).toBeTruthy();
-    expect(screen.queryByLabelText('Note (optional)')).toBeNull();
+    expect(screen.queryByLabelText(/^Note \(optional/)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(((await screen.findByLabelText('Note (optional)')) as HTMLTextAreaElement).value).toBe('half a thought');
+    expect(((await screen.findByLabelText(/^Note \(optional/)) as HTMLTextAreaElement).value).toBe('half a thought');
     expect((screen.getByRole('combobox', { name: 'Hints' }) as HTMLInputElement).value).toBe('#go');
     expect(screen.getByRole('tab', { name: 'Selection' }).getAttribute('aria-selected')).toBe('true');
   });
@@ -268,13 +268,13 @@ describe('related list', () => {
     setup({ related: ok([]), connection: 'unreachable' });
     await screen.findByText('A post');
     fireEvent.change(screen.getByRole('combobox', { name: 'Hints' }), { target: { value: '#go' } });
-    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'half a thought' } });
+    fireEvent.change(screen.getByLabelText(/^Note \(optional/), { target: { value: 'half a thought' } });
     fireEvent.click(await screen.findByRole('button', { name: 'Open settings' }));
     expect(screen.getByText('options view')).toBeTruthy();
-    expect(screen.queryByLabelText('Note (optional)')).toBeNull();
+    expect(screen.queryByLabelText(/^Note \(optional/)).toBeNull();
 
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-    expect(((await screen.findByLabelText('Note (optional)')) as HTMLTextAreaElement).value).toBe('half a thought');
+    expect(((await screen.findByLabelText(/^Note \(optional/)) as HTMLTextAreaElement).value).toBe('half a thought');
     expect((screen.getByRole('combobox', { name: 'Hints' }) as HTMLInputElement).value).toBe('#go');
   });
 });
@@ -322,7 +322,7 @@ describe('embedder kind, worker behind the form (ADR-092 rule 18)', () => {
     const server = serverBehind('hosted');
     setup({}, server.related);
     await ready();
-    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'orbits' } });
+    fireEvent.change(screen.getByLabelText(/^Note \(optional/), { target: { value: 'orbits' } });
     expect(await screen.findByText(HOSTED_EMBEDDER)).toBeTruthy();
     await waitFor(() => expect(server.posts().length).toBeGreaterThan(1));
     expect(server.asked.filter((a) => a.method === 'GET')).toEqual([{ method: 'GET', path: '/api/v1/suggest/tags?q=a&limit=1' }]);
@@ -336,7 +336,7 @@ describe('embedder kind, worker behind the form (ADR-092 rule 18)', () => {
     const server = serverBehind(kind);
     setup({}, server.related);
     await ready();
-    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'orbits' } });
+    fireEvent.change(screen.getByLabelText(/^Note \(optional/), { target: { value: 'orbits' } });
     await waitFor(() => expect(server.posts().at(-1)?.body).toMatchObject({ title: 'A post', content: 'orbits' }));
     expect(server.posts()[0].body).toMatchObject({ title: 'A post' });
     expect(screen.queryByText(HOSTED_EMBEDDER)).toBeNull();

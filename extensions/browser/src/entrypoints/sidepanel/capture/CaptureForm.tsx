@@ -375,6 +375,8 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
   // page could be read); elements, all picked on the shown page.
   const elementsHere = elements.length > 0 && elements.every((e) => pickedOn(e, page));
   const label = submitLabel(kind, { staged: elements.length, picking }, view, page?.captureUrl);
+  // The Element tab asks for hints, a note and a stance once something is staged and picking is done.
+  const fields = kind !== 'element' || (elements.length > 0 && !picking);
   const ready =
     !!page?.captureUrl &&
     page.tabId !== undefined &&
@@ -518,7 +520,7 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
       <CardTitle id={`${ids}-title`} role="heading" aria-level={1} className="sr-only">
         Capture
       </CardTitle>
-      <Tabs value={kind} onValueChange={edit((v: string) => setKind(v as ExtractKind))}>
+      <Tabs value={kind} onValueChange={edit((v: string) => setKind(v as ExtractKind))} className="gap-3.5">
         <TabsList className="w-full">
           {KINDS.map((k) => (
             <TabsTrigger key={k.kind} value={k.kind}>
@@ -535,8 +537,8 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
               </div>
             ) : k.kind === 'selection' ? (
               <div className="flex flex-col gap-3.5">
-                <PageSummary page={page} />
-                {page?.captureUrl && <SelectionPreview peek={peek} />}
+                {/* The selected text alone; the page only when it cannot be captured (why not). */}
+                {page?.captureUrl ? <SelectionPreview peek={peek} /> : <PageSummary page={page} />}
               </div>
             ) : k.kind === 'element' ? (
               page === null ? (
@@ -568,6 +570,8 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
           </TabsContent>
         ))}
       </Tabs>
+      {fields && (
+        <>
       <Field>
         <HintField
           label={kind === 'element' && elements.length > 1 ? `Hints · applied to all ${elements.length}` : undefined}
@@ -590,21 +594,22 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
       </Field>
       <Field>
         <Autocomplete
-          label="Note (optional)"
+          label="Note"
+          aside={owner ? '(optional, private to you)' : '(optional)'}
           multiline
           value={note}
-          describedBy={`${ids}-note-hint`}
+          {...(owner ? {} : { describedBy: `${ids}-note-hint` })}
           onChange={edit(setNote)}
           items={noteCompletions.items}
           onQuery={noteCompletions.onQuery}
           onCreate={created.onCreate}
         />
-        <Help id={`${ids}-note-hint`}>{owner ? OWNER_NOTE_HINT : RESTRICTED_NOTE_HINT}</Help>
+        {!owner && <Help id={`${ids}-note-hint`}>{RESTRICTED_NOTE_HINT}</Help>}
         <TagChips chips={created.chipsIn(note)} label="New in note" />
       </Field>
       <Field>
         <span id={`${ids}-stance`} className={LABEL}>
-          Stance
+          Stance <span className="font-normal text-muted-foreground">(optional)</span>
         </span>
         <StancePicker
           size="compact"
@@ -618,10 +623,12 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
         isLoading={related.isLoading}
         onOpen={(id) => navigate({ kind: 'object', id })}
       />
+        </>
+      )}
       {unreadable && <Help>{UNAVAILABLE_TEXT.defaultProfile}</Help>}
       {/* Where it goes and the submit sit in the panel footer: the target there, this button at its end. */}
       <FooterAction>
-        <Button type="submit" form={`${ids}-form`} size="lg" disabled={!ready || sending} aria-busy={sending || undefined}>
+        <Button type="submit" form={`${ids}-form`} size="lg" className="h-[38px] rounded-[9px] px-[18px] font-semibold" disabled={!ready || sending} aria-busy={sending || undefined}>
           {label.text}
         </Button>
       </FooterAction>
