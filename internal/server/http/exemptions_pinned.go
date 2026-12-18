@@ -13,7 +13,7 @@ var (
 	waiverEntities = ExemptOwnerWaiver{Group: "W-ent", Until: day(2027, 2, 28),
 		FollowUp: "ctxt find --graph, ctxt entity pull, ctxt registry sync, pending, approve, reject over the entity routes"}
 	waiverImporters = ExemptOwnerWaiver{Group: "W-imp", Until: day(2027, 2, 28),
-		FollowUp: "ctxt import dropbox, discord server-run mode, ctxt import status"}
+		FollowUp: "ctxt import dropbox server-run mode, ctxt import status"}
 	waiverReminders = ExemptOwnerWaiver{Group: "W-rem", Until: day(2027, 2, 28),
 		FollowUp: "ctxt remind system list, dismiss over the system reminder routes"}
 	waiverWatches = ExemptOwnerWaiver{Group: "W-watch", Until: day(2027, 3, 31),
@@ -54,7 +54,6 @@ var pinnedExemptions = func() []PinnedExemption {
 		{post, "/entities/registry-pending/approve", waiverEntities},
 		{post, "/entities/registry-pending/reject", waiverEntities},
 		{post, "/importers/dropbox/run", waiverImporters},
-		{post, "/importers/discord/run", waiverImporters},
 		{get, "/importers/runs/{id}", waiverImporters},
 		{get, "/system/reminders", waiverReminders},
 		{post, "/system/reminders/{id}/dismiss", waiverReminders},
