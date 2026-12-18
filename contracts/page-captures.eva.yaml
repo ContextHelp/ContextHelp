@@ -23,8 +23,17 @@
 #                  next, changed_at and, when known, principal) and
 #                  highlight_color (yellow, cyan, pink, or null when
 #                  none).
+#                  The body carries set_note, the page's set note
+#                  ("" when none; PATCH /api/v1/captures/note), and
+#                  set_note_version, its version (0 when none; the
+#                  If-Match of a conditional PATCH). When the note
+#                  could not be read (a sealed note that does not open,
+#                  or the key unavailable), set_note is "" and
+#                  set_note_unavailable says why; the highlights are
+#                  answered all the same.
 #   - any other    no row carries a note, stance, stance_history or
-#                  highlight_color key.
+#                  highlight_color key, and the body none of the
+#                  set_note keys.
 #     caller
 #
 # An empty answer fits both. Error answers (400 INVALID_PARAM, 500
@@ -37,8 +46,9 @@
 # Fixtures: page-captures-{owner,empty,restricted}.json are recorded by
 # TestEvaStanceFixtures from the handler: the owner's lookup through the
 # router dpkms serve builds (a highlight with note, stance, history and
-# colour, one with none), a page with no highlight, and the owner's page as a
-# principal with a share grant (served as RequireAuth attaches it).
+# colour, one with none, and a set note), a page with no highlight, and
+# the owner's page as a principal with a share grant (served as
+# RequireAuth attaches it).
 # Re-record with EVA_RECORD=1 go test -tags fts5 ./internal/server/http/
 # -run TestEvaStanceFixtures; without the flag that test fails when a
 # committed fixture differs from what the handler answers now.
@@ -83,8 +93,18 @@ evaluators:
           type: [string, "null"]
           minLength: 1
       anyOf:
-        # The owner: note, stance, stance history and colour on every row.
-        - properties:
+        # The owner: note, stance, stance history and colour on every
+        # row, the set note on the body.
+        - required: [set_note, set_note_version]
+          properties:
+            set_note:
+              type: string
+            set_note_version:
+              type: integer
+              minimum: 0
+            set_note_unavailable:
+              type: string
+              minLength: 1
             data:
               items:
                 required: [note, stance, stance_history, highlight_color]
@@ -111,8 +131,13 @@ evaluators:
                         principal:
                           type: string
                           minLength: 1
-        # Any other caller: none of the four keys.
-        - properties:
+        # Any other caller: none of the four keys, no set note.
+        - not:
+            anyOf:
+              - required: [set_note]
+              - required: [set_note_version]
+              - required: [set_note_unavailable]
+          properties:
             data:
               items:
                 not:

@@ -102,3 +102,27 @@ func TestNoteSealedOnRepeat_Postgres(t *testing.T) {
 func TestRestrictedNoteKeepsOwnerNote_Postgres(t *testing.T) {
 	RunRestrictedNoteKeepsOwnerNote(t, freshPostgres)
 }
+
+func TestErasePageNotes_Postgres(t *testing.T) {
+	RunErasePageNotes(t, freshPostgres)
+}
+
+func TestPlainNoteSealedWhenPageTurnsEncrypted_Postgres(t *testing.T) {
+	RunPlainNoteSealedWhenPageTurnsEncrypted(t, freshPostgres)
+}
+
+func TestSealedNoteStaysSealedAfterHighlightsDeleted_Postgres(t *testing.T) {
+	RunSealedNoteStaysSealedAfterHighlightsDeleted(t, freshPostgres)
+}
+
+func TestClearPageNoteKeyDown_Postgres(t *testing.T) {
+	RunClearPageNoteKeyDown(t, freshPostgres)
+}
+
+func TestPageNoteConcurrentWrites_Postgres(t *testing.T) {
+	RunPageNoteConcurrentWrites(t, freshPostgres)
+}
+
+func TestEncryptedCaptureSealsPageNote_Postgres(t *testing.T) {
+	RunEncryptedCaptureSealsPageNote(t, freshPostgres)
+}

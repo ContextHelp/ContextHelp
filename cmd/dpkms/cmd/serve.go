@@ -406,6 +406,10 @@ func runServe(cmd *cobra.Command, args []string) error {
 	if err := seedDefaultRegistry(cmd.Context(), svc); err != nil {
 		return err
 	}
+	// A pulled encrypted capture's page keeps no plain set note: the
+	// service seals it, under the instance's key, before the pull stores
+	// the capture.
+	fedSet.SetPageNoteSealer(svc.SealPageNotesFor)
 	fmt.Println("Job queue initialized")
 	fmt.Println("Pipeline runtime initialized (with overrides)")
 	reportEmbeddingProvider(os.Stdout, embResolver)
@@ -509,6 +513,10 @@ func runServe(cmd *cobra.Command, args []string) error {
 	// replaces it in place and re-derives the object, under the job's
 	// viewer.
 	pool.SetReplaceBody(svc.ReplaceBodyHook(asSystem))
+	// An encrypted capture's page keeps no plain set note: the service
+	// seals it, under the instance's key, before the worker stores the
+	// capture.
+	pool.SetPageNoteSealer(svc.SealPageNotesFor)
 
 	// 10a. Wire fan-out enrichment (bidirectional edges + audit log).
 	if cfg.FanOut.Enabled {

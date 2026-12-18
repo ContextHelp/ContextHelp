@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -14,8 +15,8 @@ import (
 )
 
 var editCmd = &cobra.Command{
-	Use:   "edit <id>",
-	Short: "Modify knowledge object metadata",
+	Use:   "edit <id> | edit --page <url>",
+	Short: "Modify knowledge object metadata or a page's set note",
 	Long: `Edit metadata for a knowledge object on the dpkms instance.
 
 Editable fields are title, summary, tags, mentions, subtype, stance, note
@@ -37,6 +38,25 @@ instance refuses it on any other object (exit 2). The note and the
 colour are the instance owner's alone, like the stance: any other
 principal is refused (exit 5) and nothing is written. The note of an
 encrypted object is sealed with it and is not edited (exit 2).
+
+--page URL edits the set note of a page instead of an object: the one
+note on all the highlights captured from that page (ctxt capture
+highlights prints it). Give the page's canonical URL, as capture
+highlights takes it, and no id; --note replaces the set note and
+--clear-note removes it, and no other field goes with --page. --page-file
+F reads the URL from file F (- for stdin), keeping it out of shell
+history. --if-version N applies the edit only while the set note is
+still at version N (capture highlights prints it); otherwise nothing is
+written and the command exits 4 naming the current version. A page
+with no highlight takes no set note (exit 3). The set note is the
+instance owner's alone: any other principal is refused (exit 5) and
+nothing is written. On a page with an encrypted capture the instance
+seals the set note, and it stays sealed after those highlights are
+gone. Without the instance's key an edit of a sealed set note, a
+--clear-note too, fails, nothing is written, and the command exits 70
+saying to restore the key and run it again. The edit goes through PATCH /api/v1/captures/note
+(write:objects); with --format json it prints the set note as the
+instance answers it.
 
 --if-version N applies the edit only while the object is still at
 version N (ctxt show prints it); if someone changed it since, nothing is
@@ -68,8 +88,12 @@ Examples:
   ctxt edit obj_12345678 --clear-stance
 
   # Edit a highlight's note and colour
-  ctxt edit obj_12345678 --note "the key claim" --color cyan`,
-	Args: cobra.ExactArgs(1),
+  ctxt edit obj_12345678 --note "the key claim" --color cyan
+
+  # Set, then clear, the set note of a page's highlights
+  ctxt edit --page https://example.com/post --note "why these matter"
+  ctxt edit --page https://example.com/post --clear-note`,
+	Args: cobra.MaximumNArgs(1),
 	RunE: runEdit,
 }
 
@@ -82,6 +106,7 @@ func init() {
 		{Title: "Update multiple fields", Command: "ctxt edit obj_12345678 --title \"X\" --subtype article"},
 		{Title: "Set your stance at a known version", Command: "ctxt edit obj_12345678 --stance agree --if-version 3"},
 		{Title: "Edit a highlight's note and colour", Command: "ctxt edit obj_12345678 --note \"the key claim\" --color cyan"},
+		{Title: "Set the set note of a page's highlights", Command: "ctxt edit --page https://example.com/post --note \"why these matter\""},
 	})
 	cliconv.WithNextSteps(editCmd, []cliconv.NextStep{
 		{When: "on success", Suggest: "ctxt show <id>", Reason: "confirm the updated metadata"},
@@ -101,6 +126,8 @@ func init() {
 	editCmd.Flags().Bool("clear-note", false, "remove the note (the owner's only)")
 	editCmd.Flags().String("color", "", "set a highlight's colour: "+storage.HighlightColorNames()+" (the owner's only)")
 	editCmd.Flags().Bool("clear-color", false, "remove a highlight's colour (the owner's only)")
+	editCmd.Flags().String("page", "", "edit the set note of this page's highlights (its canonical URL) instead of an object; with --note or --clear-note only")
+	editCmd.Flags().String("page-file", "", "read the --page URL from file F (- for stdin)")
 	editCmd.Flags().Int64("if-version", 0, "apply only while the object is at this version (ctxt show prints it); otherwise exit 4")
 }
 
@@ -108,6 +135,12 @@ func init() {
 type editField struct{ name, value string }
 
 func runEdit(cmd *cobra.Command, args []string) error {
+	if cmd.Flags().Changed("page") || cmd.Flags().Changed("page-file") {
+		return runEditPage(cmd, args)
+	}
+	if len(args) != 1 {
+		return output.UsageError("give one object id (ctxt edit <id>), or --page <url> to edit a page's set note")
+	}
 	id := args[0]
 	flag := func(name string) string {
 		v, _ := cmd.Flags().GetString(name)
@@ -245,4 +278,81 @@ func editNoteFlags(cmd *cobra.Command, patch *dpkmsclient.ObjectPatch) ([]editFi
 		fields = append(fields, editField{"color", "(cleared)"})
 	}
 	return fields, nil
+}
+
+// objectOnlyEditFlags are the edit flags that change an object, never a
+// page's set note.
+var objectOnlyEditFlags = []string{"title", "summary", "tags", "mention", "subtype", "stance", "clear-stance", "color", "clear-color"}
+
+// runEditPage sets or clears the set note of the page --page (or
+// --page-file) names: no id, and no flag but --note or --clear-note
+// and --if-version.
+func runEditPage(cmd *cobra.Command, args []string) error {
+	if len(args) > 0 {
+		return output.UsageError("--page edits a page's set note, not an object: drop the id " + strconv.QuoteToASCII(args[0]))
+	}
+	for _, name := range objectOnlyEditFlags {
+		if cmd.Flags().Changed(name) {
+			return output.UsageError("--" + name + " edits an object; --page takes only --note or --clear-note, and --if-version")
+		}
+	}
+	note, shown, err := pageNoteFlag(cmd)
+	if err != nil {
+		return err
+	}
+	var ifVersion int64
+	if cmd.Flags().Changed("if-version") {
+		if ifVersion, _ = cmd.Flags().GetInt64("if-version"); ifVersion < 1 {
+			return output.UsageError(fmt.Sprintf("--if-version %d: want a version >= 1, as capture highlights prints it", ifVersion))
+		}
+	}
+	source, err := flagOrFile(&textInputs{cmd: cmd}, "page", "page-file")
+	if err != nil {
+		return err
+	}
+	if source == "" {
+		return output.UsageError("--page is empty: give the page's canonical URL")
+	}
+	client, err := newDpkmsClient(cmd, dpkmsclient.DefaultTimeout)
+	if err != nil {
+		return err
+	}
+	raw, err := client.SetPageNote(cmd.Context(), source, note, ifVersion)
+	if err != nil {
+		return err
+	}
+	var served struct {
+		Version int64 `json:"version"`
+	}
+	if err := json.Unmarshal(raw, &served); err != nil {
+		return fmt.Errorf("edit --page: decode answer: %w", err)
+	}
+	w := cmd.OutOrStdout()
+	if isJSONOutput() {
+		return outputServed(w, raw)
+	}
+	fmt.Fprintf(w, "Updated the set note of %s\n  note: %s\n  version: %d\n", source, shown, served.Version)
+	return nil
+}
+
+// pageNoteFlag reads --note or --clear-note for a page's set note: the
+// note to send ("" clears) and how edit reports it. Neither, both or an
+// empty --note is a usage error.
+func pageNoteFlag(cmd *cobra.Command) (note, shown string, err error) {
+	clearNote, _ := cmd.Flags().GetBool("clear-note")
+	switch {
+	case cmd.Flags().Changed("note") && clearNote:
+		return "", "", output.UsageError("--note and --clear-note cannot be combined")
+	case cmd.Flags().Changed("note"):
+		v, _ := cmd.Flags().GetString("note")
+		if v == "" {
+			return "", "", output.UsageError("--note is empty; to remove the set note, pass --clear-note")
+		}
+		return v, v, nil
+	case clearNote:
+		return "", "(cleared)", nil
+	}
+	e := output.UsageError("no set note to update")
+	e.SuggestedFix = "pass --note TEXT or --clear-note with --page"
+	return "", "", e
 }

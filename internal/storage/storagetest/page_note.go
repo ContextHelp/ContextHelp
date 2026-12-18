@@ -30,22 +30,26 @@ func PageNoteConformance(t *testing.T, drv storage.StorageDriver) {
 	if _, err := notes.Get(ctx, page); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("Get(missing) err = %v, want ErrNotFound", err)
 	}
-	plain := storage.PageNote{Key: page, Note: "the set's point", UpdatedAt: at}
+	plain := storage.PageNote{Key: page, Note: "the set's point", Version: 1, UpdatedAt: at}
 	if err := notes.Put(ctx, plain, ""); err != nil {
 		t.Fatalf("Put: %v", err)
+	}
+	assertPageNote(t, notes, plain)
+	if err := notes.Put(ctx, storage.PageNote{Key: page, Note: "no version", UpdatedAt: at}, ""); err == nil {
+		t.Fatal("Put(version 0) = nil, want an error")
 	}
 	assertPageNote(t, notes, plain)
 	if _, err := notes.Get(ctx, page+"/more"); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("Get(longer url) err = %v, want ErrNotFound: keys are exact", err)
 	}
 
-	replaced := storage.PageNote{Key: page, Note: "rewritten", UpdatedAt: at.Add(1e9)}
+	replaced := storage.PageNote{Key: page, Note: "rewritten", Version: 2, UpdatedAt: at.Add(1e9)}
 	if err := notes.Put(ctx, replaced, page); err != nil {
 		t.Fatalf("Put(replace, drop = own key): %v", err)
 	}
 	assertPageNote(t, notes, replaced)
 
-	sealed := storage.PageNote{Key: storage.PageNoteSealedKeyPrefix + "ab12", Note: "ctxt:enc:v1:AAAA", Sealed: true, UpdatedAt: at.Add(2e9)}
+	sealed := storage.PageNote{Key: storage.PageNoteSealedKeyPrefix + "ab12", Note: "ctxt:enc:v1:AAAA", Sealed: true, Version: 3, UpdatedAt: at.Add(2e9)}
 	if err := notes.Put(ctx, sealed, page); err != nil {
 		t.Fatalf("Put(sealed, drop plain): %v", err)
 	}
@@ -85,14 +89,14 @@ func pageNoteHasSealed(t *testing.T, notes storage.PageNoteStore) {
 	if has() {
 		t.Fatal("HasSealed on a store with no sealed note = true")
 	}
-	plain := storage.PageNote{Key: "https://example.com/plain-only", Note: "plain", UpdatedAt: fixtureTime()}
+	plain := storage.PageNote{Key: "https://example.com/plain-only", Note: "plain", Version: 1, UpdatedAt: fixtureTime()}
 	if err := notes.Put(ctx, plain, ""); err != nil {
 		t.Fatalf("Put(plain): %v", err)
 	}
 	if has() {
 		t.Fatal("HasSealed with a plain note only = true")
 	}
-	sealed := storage.PageNote{Key: storage.PageNoteSealedKeyPrefix + "cd34", Note: "ctxt:enc:v1:BBBB", Sealed: true, UpdatedAt: fixtureTime()}
+	sealed := storage.PageNote{Key: storage.PageNoteSealedKeyPrefix + "cd34", Note: "ctxt:enc:v1:BBBB", Sealed: true, Version: 1, UpdatedAt: fixtureTime()}
 	if err := notes.Put(ctx, sealed, ""); err != nil {
 		t.Fatalf("Put(sealed): %v", err)
 	}
@@ -120,7 +124,7 @@ func pageNoteLocked(t *testing.T, notes storage.PageNoteStore) {
 
 	boom := errors.New("boom")
 	err := notes.Locked(ctx, page, func(ctx context.Context) error {
-		if err := notes.Put(ctx, storage.PageNote{Key: page, Note: "rolled back", UpdatedAt: at}, ""); err != nil {
+		if err := notes.Put(ctx, storage.PageNote{Key: page, Note: "rolled back", Version: 1, UpdatedAt: at}, ""); err != nil {
 			return err
 		}
 		return boom
@@ -151,7 +155,7 @@ func pageNoteLocked(t *testing.T, notes storage.PageNoteStore) {
 						return fmt.Errorf("note %q: %w", cur.Note, err)
 					}
 				}
-				return notes.Put(ctx, storage.PageNote{Key: page, Note: strconv.Itoa(n + 1), UpdatedAt: at}, "")
+				return notes.Put(ctx, storage.PageNote{Key: page, Note: strconv.Itoa(n + 1), Version: int64(n + 1), UpdatedAt: at}, "")
 			})
 		}()
 	}
@@ -180,7 +184,7 @@ func assertPageNote(t *testing.T, notes storage.PageNoteStore, want storage.Page
 	if err != nil {
 		t.Fatalf("Get(%s): %v", want.Key, err)
 	}
-	if got.Key != want.Key || got.Note != want.Note || got.Sealed != want.Sealed || !got.UpdatedAt.Equal(want.UpdatedAt) {
+	if got.Key != want.Key || got.Note != want.Note || got.Sealed != want.Sealed || got.Version != want.Version || !got.UpdatedAt.Equal(want.UpdatedAt) {
 		t.Fatalf("Get(%s) = %+v, want %+v", want.Key, *got, want)
 	}
 }

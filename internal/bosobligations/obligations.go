@@ -175,7 +175,8 @@ func (r *Receiver) Apply(ctx context.Context, req Request) (Status, int, error) 
 	drv := r.svc.Store(ownerCtx)
 	reqHash := CanonicalHash(req)
 
-	// Idempotency check.
+	// Idempotency check. A pending erase (accepted, not applied) is run
+	// again: it is done only once it is complete.
 	if existing, err := drv.Obligations().Get(ownerCtx, req.ID); err == nil && existing != nil {
 		if existing.RequestSHA256 != reqHash {
 			return Status{}, http.StatusConflict, &Error{
@@ -192,7 +193,9 @@ func (r *Receiver) Apply(ctx context.Context, req Request) (Status, int, error) 
 				Message:    "stored obligation receipt unreadable",
 			}
 		}
-		return prev, http.StatusOK, nil
+		if req.Kind != KindErase || prev.State != StateAccepted {
+			return prev, http.StatusOK, nil
+		}
 	} else if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return Status{}, http.StatusServiceUnavailable, &Error{
 			HTTPStatus: http.StatusServiceUnavailable,
@@ -248,6 +251,9 @@ func (r *Receiver) Apply(ctx context.Context, req Request) (Status, int, error) 
 			Code:       CodeUnavailable,
 			Message:    err.Error(),
 		}
+	}
+	if st.State == StateAccepted {
+		return st, http.StatusAccepted, nil
 	}
 	return st, http.StatusOK, nil
 }
@@ -344,11 +350,22 @@ func (r *Receiver) applyErase(ctx context.Context, drv storage.StorageDriver, re
 		}
 	}
 
+	// The owner's erase is complete or not done: while a sealed set note
+	// the erase would meet cannot be named, nothing is erased and the
+	// obligation stays pending, its subjects whole so the retry finds
+	// their pages' notes.
+	if err := r.svc.SealedPageNotesErasable(ctx); errors.Is(err, service.ErrSealedPageNoteUnerasable) {
+		return pendingErase(req), nil
+	} else if err != nil {
+		return Status{}, err
+	}
+
 	rc := Receipt{
 		CompletedAt: time.Now().UTC().Format(time.RFC3339Nano),
 		Digest:      SubjectDigest(req.Subjects),
 		Counts:      ReceiptCounts{Derived: map[string]int64{}},
 	}
+	incomplete := false
 	for _, subj := range req.Subjects {
 		res, err := r.svc.EraseBySourceKey(ctx, service.EraseBySourceOptions{
 			SourceKey:    subj,
@@ -378,6 +395,23 @@ func (r *Receiver) applyErase(ctx context.Context, drv storage.StorageDriver, re
 		if res.ScrubbedPages+res.DeletedPages > 0 {
 			rc.Counts.Derived["pages"] += int64(res.ScrubbedPages + res.DeletedPages)
 		}
+		// The key went down after the check: a sealed note may be left.
+		incomplete = incomplete || res.SealedPageNotesUnavailable
+	}
+	if incomplete {
+		return pendingErase(req), nil
 	}
 	return Status{ID: req.ID, State: StateApplied, Receipt: &rc}, nil
+}
+
+// pendingErase is the status of an erase that could not be complete: a
+// sealed set note it meets cannot be erased while the key is down.
+// Accepted, not applied, with no receipt; sending the same obligation
+// again once the key is back runs it again.
+func pendingErase(req Request) Status {
+	return Status{
+		ID:      req.ID,
+		State:   StateAccepted,
+		Message: "pending: a sealed set note cannot be erased until the key is available; send the obligation again once it is",
+	}
 }

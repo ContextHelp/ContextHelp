@@ -111,7 +111,11 @@ type WorkerPool struct {
 	encryptLocator keys.SpanLocator
 	// hashKeys hands out the content hash key an encrypted capture's
 	// hashes are keyed with (set with the key provider).
-	hashKeys     *hashkey.Keyer
+	hashKeys *hashkey.Keyer
+	// sealNotes seals the plain set note of the pages an encrypted
+	// capture lands on (SetPageNoteSealer); nil refuses such a capture
+	// over a plain note with text.
+	sealNotes    PageNoteSealer
 	leaseTTL     time.Duration  // task job lease; renewed every leaseTTL/3
 	recoverEvery time.Duration  // stale recovery interval
 	backoff      backoff.Policy // delay before a failed run's retry
@@ -191,6 +195,15 @@ func (p *WorkerPool) SetRetryBackoff(b backoff.Policy) { p.backoff = b }
 
 // SetFanOut installs a post-ingest fan-out callback.
 func (p *WorkerPool) SetFanOut(fn FanOutFunc) { p.fanOut = fn }
+
+// PageNoteSealer seals the plain set note of every page an encrypted
+// capture in objs lands on, failing when it cannot
+// (service.Service.SealPageNotesFor).
+type PageNoteSealer func(ctx context.Context, objs []storage.KnowledgeObject) error
+
+// SetPageNoteSealer makes the pool seal, with f, the plain set note of
+// the page of each encrypted capture before it stores it.
+func (p *WorkerPool) SetPageNoteSealer(f PageNoteSealer) { p.sealNotes = f }
 
 // ReplaceBodyFunc replaces the body of the stored object id with the
 // body a re-submission under its source key carries, re-deriving it, and
@@ -445,8 +458,39 @@ func (p *WorkerPool) processWithHops(ctx context.Context, job *storage.Job) (*st
 		if err := p.sealDraft(ctx, draft, strings.TrimSpace(job.UserEncryptScope)); err != nil {
 			return nil, fmt.Errorf("encrypt capture draft: %w", err)
 		}
+		if err := p.sealPageNotes(ctx, draft); err != nil {
+			return nil, fmt.Errorf("encrypt capture draft: %w", err)
+		}
 	}
 	return draft, nil
+}
+
+// sealPageNotes runs before draft, an encrypted capture, is stored: with
+// the pool's sealer it seals the plain set note of each page the draft
+// lands on (failing, to be retried, without the key); with none it
+// refuses the draft, for good, when one of them holds a plain note with
+// text (storage.RefusePlainPageNotes).
+func (p *WorkerPool) sealPageNotes(ctx context.Context, draft *storage.KnowledgeObject) error {
+	objs := []storage.KnowledgeObject{*draft}
+	if p.sealNotes != nil {
+		return p.sealNotes(ctx, objs)
+	}
+	if err := storage.RefusePlainPageNotes(ctx, p.store.PageNotes(), objs); err != nil {
+		return pipeline.Permanent(err)
+	}
+	return nil
+}
+
+// resealPageNotes seals again, once draft is stored, the plain set note
+// a concurrent writer stored on the page of draft, an encrypted capture,
+// in between: the capture is stored, so a failure is logged.
+func (p *WorkerPool) resealPageNotes(ctx context.Context, draft *storage.KnowledgeObject) {
+	if !draft.Encrypted || p.sealNotes == nil {
+		return
+	}
+	if err := p.sealNotes(ctx, []storage.KnowledgeObject{*draft}); err != nil {
+		slog.Warn("jobs: seal the set note of an encrypted capture's page", "object", draft.ID, "err", err)
+	}
 }
 
 // SetKeyProvider configures the KEK provider (and optional NL span locator)
@@ -903,6 +947,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 		p.markFailed(ctx, job.ID, fmt.Sprintf("store: %s", err), draft.ID)
 		return
 	}
+	p.resealPageNotes(ctx, draft)
 	// A delete or sweep of the same blob key may have deleted the blob
 	// the externalize step put before this row landed: put it back. If
 	// that fails, the retry runs the pipeline again, which puts it.

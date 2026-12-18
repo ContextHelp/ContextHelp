@@ -29,6 +29,16 @@ const credentialForOtherFix = "Only the owner can issue a key, a sign-in link, a
 // request no usable model can answer (internal/server/http mirrors it).
 const codeContentProviderUnavailable = "CONTENT_PROVIDER_UNAVAILABLE"
 
+// codeKeyUnavailable is the dpkms error code of a write the instance
+// refused because its key provider is unavailable (a sealed page set
+// note, say): nothing was written.
+const codeKeyUnavailable = "KEY_UNAVAILABLE"
+
+// keyUnavailableFix is the suggested fix of a write refused for want of
+// the instance's key.
+const keyUnavailableFix = "the dpkms instance's key provider is unavailable: restore it (the instance's keys settings, " +
+	"or the key service they name), then run the command again"
+
 // CodeContentNoObjects is the dpkms error code of a content request whose
 // scope selected no object.
 const CodeContentNoObjects = "CONTENT_NO_OBJECTS"
@@ -149,7 +159,7 @@ func (c *Client) statusError(status int, header http.Header, body []byte) error 
 		re.Code, re.Message = env.Error.Code, env.Error.Message
 	}
 	code, exit := statusClass(status)
-	if re.Code == codeContentProviderUnavailable {
+	if re.Code == codeContentProviderUnavailable || re.Code == codeKeyUnavailable {
 		// No model can answer a mode that must not invent text: the
 		// instance lacks a prerequisite, as for an unreachable one.
 		code, exit = output.CodePrerequisite, output.ExitPrerequisite
@@ -164,6 +174,8 @@ func (c *Client) statusError(status int, header http.Header, body []byte) error 
 		e.SuggestedFix = credentialForOtherFix
 	case re.Code == CodeEventIDExpired:
 		e.SuggestedFix = "re-read current state (ctxt find, ctxt list), then follow again without --last-event-id"
+	case re.Code == codeKeyUnavailable:
+		e.SuggestedFix = keyUnavailableFix
 	case re.Code == codeContentProviderUnavailable:
 		e.SuggestedFix = "set providers.content (or providers.llm) on the dpkms instance to a model that can run, " +
 			"or use a named type (brief, plan, summary, draft), which lists sources without one"

@@ -2,6 +2,7 @@ package dpkmsclient
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -195,6 +196,28 @@ func (c *Client) UpdateObject(ctx context.Context, id string, p ObjectPatch) (*s
 	return &obj, nil
 }
 
+// SetPageNote replaces the set note of the page at source (its
+// canonical URL) with note, "" clearing it (PATCH
+// /api/v1/captures/note, scope write:objects), and returns the served
+// body: {"source", "note", "version"} as stored. ifVersion, when
+// positive, applies the write only while the note is still at that
+// version (sent as If-Match); otherwise dpkms answers
+// PRECONDITION_FAILED (exit 4). The set note is the owner's: any other
+// principal gets an OWNER_ONLY_FIELD error (exit 5); a page with no
+// highlight is a NOT_FOUND error (exit 3); a sealed set note while the
+// instance's key is unavailable, KEY_UNAVAILABLE (exit 70).
+func (c *Client) SetPageNote(ctx context.Context, source, note string, ifVersion int64) (json.RawMessage, error) {
+	var raw json.RawMessage
+	r := Request{Method: http.MethodPatch, Path: "/api/v1/captures/note", Body: map[string]string{"source": source, "note": note}}
+	if ifVersion > 0 {
+		r.Header = http.Header{"If-Match": {strconv.Quote(strconv.FormatInt(ifVersion, 10))}}
+	}
+	if err := c.Do(ctx, r, &raw); err != nil {
+		return nil, err
+	}
+	return raw, nil
+}
+
 // DeleteObject deletes the object id and its edges (DELETE
 // /api/v1/objects/{id}, scope delete:objects, which only admin tokens
 // hold). A missing object is a NOT_FOUND error (exit 3).
@@ -204,14 +227,19 @@ func (c *Client) DeleteObject(ctx context.Context, id string) error {
 
 // EraseResult is the response of DELETE /api/v1/objects/by-source.
 type EraseResult struct {
-	SourceKey          string   `json:"source_key"`
-	MatchedIDs         []string `json:"matched_ids"`
-	DeletedIDs         []string `json:"deleted_ids"`
-	DerivedDeletedIDs  []string `json:"derived_deleted_ids,omitempty"`
-	ScrubbedPages      int      `json:"scrubbed_pages"`
-	DeletedPages       int      `json:"deleted_pages"`
-	ScrubbedTopicIndex bool     `json:"scrubbed_topic_index"`
-	TombstoneWritten   bool     `json:"tombstone_written"`
+	SourceKey         string   `json:"source_key"`
+	MatchedIDs        []string `json:"matched_ids"`
+	DeletedIDs        []string `json:"deleted_ids"`
+	DerivedDeletedIDs []string `json:"derived_deleted_ids,omitempty"`
+	ScrubbedPages     int      `json:"scrubbed_pages"`
+	DeletedPages      int      `json:"deleted_pages"`
+	// PageNotesDeleted counts the set note rows erased with the pages
+	// of the erased highlights; SealedPageNotesUnavailable says a sealed
+	// one may be left for want of the key (not erased).
+	PageNotesDeleted           int  `json:"page_notes_deleted"`
+	SealedPageNotesUnavailable bool `json:"sealed_page_notes_unavailable,omitempty"`
+	ScrubbedTopicIndex         bool `json:"scrubbed_topic_index"`
+	TombstoneWritten           bool `json:"tombstone_written"`
 }
 
 // DeleteBySource erases all objects with sourceKey and their derived data

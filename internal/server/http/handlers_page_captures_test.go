@@ -134,7 +134,7 @@ func TestPageCaptures_Owner(t *testing.T) {
 
 	resp, body := getPageCaptures(t, ts, "source="+url.QueryEscape("https://example.com/none"))
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
-	assert.JSONEq(t, `{"data":[],"total":0,"next_cursor":null}`, string(body))
+	assert.JSONEq(t, `{"data":[],"total":0,"next_cursor":null,"set_note":"","set_note_version":0}`, string(body))
 }
 
 // A selection posted from a tab URL with tracking keys and a fragment

@@ -35,5 +35,7 @@
     }
   ],
   "next_cursor": null,
+  "set_note": "why this page matters",
+  "set_note_version": 1,
   "total": 2
 }

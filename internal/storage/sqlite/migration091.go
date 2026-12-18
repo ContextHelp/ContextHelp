@@ -13,6 +13,7 @@ func migrate091PageNotes(ctx context.Context, d *Driver) error {
 		page_key   TEXT PRIMARY KEY,
 		note       TEXT NOT NULL,
 		sealed     INTEGER NOT NULL DEFAULT 0 CHECK (sealed IN (0, 1)),
+		version    INTEGER NOT NULL CHECK (version > 0),
 		updated_at INTEGER NOT NULL
 	)`); err != nil {
 		return fmt.Errorf("create page_notes: %w", err)

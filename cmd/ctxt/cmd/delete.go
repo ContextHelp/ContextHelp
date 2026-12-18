@@ -475,6 +475,9 @@ func runDelete(cmd *cobra.Command, args []string) error {
 			return err
 		}
 		fmt.Fprintf(w, "Erased %d object(s) for source_key %s (tombstone=%v)\n", len(res.DeletedIDs), res.SourceKey, res.TombstoneWritten)
+		if res.SealedPageNotesUnavailable {
+			return sealedNoteLeftError(cmd)
+		}
 		return nil
 	}
 
@@ -544,4 +547,16 @@ func confirmDelete(w io.Writer, prompt string) bool {
 	var response string
 	_, _ = fmt.Scanln(&response)
 	return response == "y" || response == "Y"
+}
+
+// sealedNoteLeftError reports an erase by source the instance could not
+// complete: a sealed page set note may be left, the key unavailable to
+// name it. The objects are erased; the erase is not done until the
+// note is too, so it warns and fails (exit PREREQUISITE).
+func sealedNoteLeftError(cmd *cobra.Command) error {
+	const msg = "a sealed page set note may be left: the key is unavailable, so it was not erased"
+	fmt.Fprintln(cmd.ErrOrStderr(), "warning: "+msg)
+	e := output.WrapError(errors.New("erase incomplete: "+msg), output.CodePrerequisite, output.ExitPrerequisite)
+	e.SuggestedFix = "restore the dpkms instance's key provider, then run the erase again once the key is back"
+	return e
 }

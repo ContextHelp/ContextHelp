@@ -107,6 +107,11 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 	if err := s.sealInboxItem(ctx, obj, req); err != nil {
 		return nil, fmt.Errorf("capture to inbox: %w", err)
 	}
+	// An encrypted capture's page keeps no plain set note: it is sealed
+	// before the capture is stored, or the capture fails.
+	if err := s.SealPageNotesFor(ctx, []storage.KnowledgeObject{*obj}); err != nil {
+		return nil, fmt.Errorf("capture to inbox: %w", err)
+	}
 
 	if err := s.Store(ctx).Objects().Create(ctx, obj); err != nil {
 		// A concurrent replay stored the same note first (same content,
@@ -130,6 +135,11 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 			}
 			return nil, fmt.Errorf("capture to inbox: %w", err)
 		}
+	}
+	// Again once stored: a note a concurrent writer stored plain in
+	// between is sealed too.
+	if err := s.SealPageNotesFor(ctx, []storage.KnowledgeObject{*obj}); err != nil {
+		return nil, fmt.Errorf("capture to inbox: %w", err)
 	}
 
 	_ = s.Bus.Publish(ctx, kitbus.NewEvent(events.TopicInboxCaptured, "service.inbox", obj))

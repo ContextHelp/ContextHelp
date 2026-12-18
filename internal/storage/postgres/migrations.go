@@ -878,6 +878,7 @@ var pgMigrations = []pgMigration{
 			page_key   TEXT PRIMARY KEY,
 			note       TEXT NOT NULL,
 			sealed     BOOLEAN NOT NULL DEFAULT FALSE,
+			version    BIGINT NOT NULL CHECK (version > 0),
 			updated_at TIMESTAMPTZ NOT NULL
 		)`,
 	}},
