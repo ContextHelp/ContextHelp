@@ -253,7 +253,7 @@ describe('startPicker', () => {
     await expect(picked).rejects.toBeInstanceOf(PickerCancelled);
   });
 
-  it('the hover outline is two tones, ink and a white halo: it shows on a light or a dark page', async () => {
+  it('the hover outline is two tones from the theme, ink and a halo of the ground: it shows on a light or a dark page; system colours under forced colours', async () => {
     const shadows: ShadowRoot[] = [];
     const attach = Element.prototype.attachShadow;
     const spy = jest.spyOn(Element.prototype, 'attachShadow').mockImplementation(function (this: Element, init) {
@@ -264,8 +264,10 @@ describe('startPicker', () => {
     const picked = pick();
     spy.mockRestore();
     const css = shadows[0].querySelector('style')!.textContent!;
-    expect(css).toContain('border: 2px dashed #1b2430');
-    expect(css).toContain('box-shadow: 0 0 0 2px #ffffff');
+    expect(css).toContain('border: 2px dashed var(--foreground)');
+    expect(css).toContain('box-shadow: 0 0 0 2px var(--background)');
+    expect(css).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i);
+    expect(css).toMatch(/@media \(forced-colors: active\)\s*{\s*div\s*{[^}]*border-color: CanvasText;[^}]*box-shadow: 0 0 0 2px Canvas;[^}]*background: transparent;/);
     userKey(document, 'Escape');
     await expect(picked).rejects.toBeInstanceOf(PickerCancelled);
   });

@@ -8,6 +8,7 @@
  * only. No id, class or attribute of the page is ever in it, and a custom
  * or unknown tag is named by position alone.
  */
+import tokensCss from '../ui/tokens.css?inline';
 import { capMarkdown, htmlToMarkdown } from '../models/markdown';
 import { MAX_ELEMENT_LABEL } from '../models/selection-draft';
 
@@ -103,15 +104,21 @@ export function buildSelector(el: Element): string {
   throw new SelectorNotUnique();
 }
 
-// The hovered element: a dashed ink outline on a faint tint, apart from
-// the solid outlines of elements already staged, with a white halo so it
-// shows on a dark page too. Literals: this root holds no token sheet.
+// The hovered element: a dashed outline in the theme's ink on a faint
+// tint of it, apart from the solid outlines of elements already staged,
+// with a halo of the theme's ground so it shows on a light or a dark page.
+// The theme's tokens come in with the sheet (this root holds no other);
+// under forced colours, the system's text and canvas colours.
 const OUTLINE_CSS = `
 :host { all: initial; }
 div {
   position: fixed; pointer-events: none; z-index: 2147483647; display: none;
-  box-sizing: border-box; border: 2px dashed #1b2430; background: rgb(27 36 48 / 0.05);
-  box-shadow: 0 0 0 2px #ffffff; border-radius: 2px;
+  box-sizing: border-box; border: 2px dashed var(--foreground);
+  background: color-mix(in srgb, var(--foreground) 5%, transparent);
+  box-shadow: 0 0 0 2px var(--background); border-radius: 0;
+}
+@media (forced-colors: active) {
+  div { border-color: CanvasText; box-shadow: 0 0 0 2px Canvas; background: transparent; }
 }`;
 
 let active: (() => void) | undefined;
@@ -137,7 +144,7 @@ export function startPicker(options: PickerOptions = {}): Promise<PickResult> {
   const host = doc.createElement('div');
   const shadow = host.attachShadow({ mode: 'closed' });
   const style = doc.createElement('style');
-  style.textContent = OUTLINE_CSS;
+  style.textContent = tokensCss + OUTLINE_CSS;
   const outline = doc.createElement('div');
   shadow.append(style, outline);
   doc.documentElement.append(host);
