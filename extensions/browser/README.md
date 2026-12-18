@@ -511,9 +511,10 @@ background script also toggles the sidebar once.
   server redaction library's, labels verbatim and patterns too but one
   (`src/redact/testdata/pii.json`, checked against the library by
   `internal/ambient/redact/pii_parity_test.go`). The exception is IPv6:
-  the extension replaces a compressed address whole (`2001:db8::8a2e:370:7334`
-  is one `<IP>`), where the library's pattern stops at `::` and leaves the
-  groups after it. An element's selector names a place on the page, not
+  both replace a compressed address whole (`2001:db8::8a2e:370:7334` is one
+  `<IP>`) and leave a bare `::` alone, but the extension keeps its own
+  pattern, which leaves a zone id (`%eth0`) after the address and, in the
+  full IPv4-mapped form, replaces only the IPv4 part. An element's selector names a place on the page, not
   page text; under Strict the same rules still run on each id and class in
   it, escapes undone, and a match gives way to its label, CSS-escaped.
   Names and postal addresses are not removed by any preset. The AWS
