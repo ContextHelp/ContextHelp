@@ -6,7 +6,7 @@
 import { createFakeAlarms, createFakeClock, createMemoryStorageAdapter, type FakeClock } from '@exo/testing';
 import { createApiClient } from '../../api/client';
 import type { Embedding } from '../../assist/related';
-import type { ExtractKind, ExtractResult } from '../../content/protocol';
+import type { ExtractKind, ExtractResult, SelectionPeek } from '../../content/protocol';
 import { createCaptureJobs, type CaptureJobs } from '../../jobs/registry';
 import { createCaptureStore, type CaptureStore, type Stance } from '../../models/captures';
 import type { StanceStyle } from '../../ui/stance';
@@ -88,6 +88,11 @@ export function world() {
       if (tabs.deny) throw tabs.deny;
     },
   };
+  /** What each tab's content script answers a selection read; absent: no answer. */
+  const selections = new Map<number, SelectionPeek | null>();
+  const peeked: number[] = [];
+  /** Runs as a tab's selection is read: the tab may move on, a setting change, meanwhile. */
+  let duringPeek: (tabId: number) => void = () => undefined;
   /** Set: what every content script answers, as is (kind included). */
   let answer: ((tabId: number, kind: ExtractKind, opts?: ExtractOptions) => ExtractResult) | undefined;
   const content = {
@@ -97,6 +102,11 @@ export function world() {
       const r = pages.get(tabId);
       if (!r) throw new Error('no content script in tab');
       return { ...r, kind };
+    },
+    async selection(tabId: number): Promise<SelectionPeek | null> {
+      peeked.push(tabId);
+      duringPeek(tabId);
+      return selections.has(tabId) ? selections.get(tabId)! : null;
     },
   };
   /** The pending page capture holding the tab's preview, as the pending list answers it; none by default. */
@@ -134,6 +144,10 @@ export function world() {
     jobs,
     limit,
     pages,
+    selections,
+    peeked,
+    /** Set what happens while a selection is read. */
+    whilePeeking: (f: (tabId: number) => void) => (duringPeek = f),
     tabs,
     tabFacts,
     factsAfterEnsure,

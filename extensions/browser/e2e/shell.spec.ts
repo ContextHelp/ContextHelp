@@ -90,7 +90,7 @@ test.describe('online', () => {
 
       await expect(savingTo(panel)).toHaveAccessibleName(`Saving to ${host} › work`);
       expect((await box(savingTo(panel))).height).toBe(40);
-      const submit = footer(panel).getByRole('button', { name: 'Clip page' });
+      const submit = footer(panel).getByRole('button', { name: 'Capture page' });
       await expect(submit).toBeEnabled();
       expect((await box(submit)).height).toBeGreaterThanOrEqual(32);
       // Kept at the bottom of the panel, the action at the end of the row.
@@ -304,13 +304,13 @@ test.describe('long names', () => {
       await expect(name).toHaveAttribute('title', host);
       expect(await name.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
       // The gear keeps its place at the end of the header.
-      const gear = await box(panel.getByRole('button', { name: 'Settings' }));
+      const gear = await box(panel.getByRole('button', { name: 'Settings', exact: true }));
       expect(PANEL.width - (gear.x + gear.width)).toBeLessThanOrEqual(16);
 
       const target = savingTo(panel).locator('[data-slot="saving-to-line"]').nth(1);
       await expect(target).toHaveText(`${host} › ${PROFILE}`);
       expect(await target.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
-      await expect(footer(panel).getByRole('button', { name: 'Clip page' })).toBeInViewport({ ratio: 1 });
+      await expect(footer(panel).getByRole('button', { name: 'Capture page' })).toBeInViewport({ ratio: 1 });
       expect(await panel.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(PANEL.width);
       await panel.screenshot({
         path: testInfo.outputPath(`Long-server-and-profile-names-truncation${scheme === 'dark' ? '-dark' : ''}.png`),

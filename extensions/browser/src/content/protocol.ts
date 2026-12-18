@@ -65,6 +65,12 @@ export type ItemsScope = { selected: number; onPage: number };
 
 /** The worker hands the tab its page's highlights to repaint. */
 export const CONTENT_PAINT = 'content.paint';
+/** The side panel's Selection tab, through the worker: a bounded preview of the selection. */
+export const CONTENT_SELECTION = 'content.selection';
+/** Longest preview a selection read answers, in characters; `length` counts the whole selection. */
+export const MAX_SELECTION_PREVIEW = 1_000;
+/** The selection's start (at most `MAX_SELECTION_PREVIEW` characters) and its full length; '' and 0 for none. */
+export type SelectionPeek = { text: string; length: number };
 /** The worker clears every repainted highlight from the tab. */
 export const CONTENT_UNPAINT = 'content.unpaint';
 
@@ -112,6 +118,8 @@ export interface ContentProtocol {
   [CONTENT_PAINT]: (request: PaintRequest) => PaintResult;
   [CONTENT_UNPAINT]: (request: Record<string, never>) => { ok: true };
   [CONTENT_ITEMS]: (request: ItemsRequest) => ItemsScope;
+  /** Page text back, bounded: the start of the selection and how long it is. Nothing is sent to a server. */
+  [CONTENT_SELECTION]: (request: Record<string, never>) => SelectionPeek;
 }
 
 export class UntrustedSender extends Error {
@@ -212,5 +220,19 @@ export function serveItems(bus: MessageBus<ContentProtocol>, items: ItemsTarget)
     if (!fromWorker(sender)) throw new UntrustedSender();
     const { op, confirmed } = (data ?? {}) as { op?: unknown; confirmed?: unknown };
     return op === 'all' ? items.selectAll({ confirmed: confirmed === true }) : items.scope();
+  });
+}
+
+/**
+ * Answer the worker's selection read on `bus` with what `read` gives (the
+ * selected text, '' for none): its first `MAX_SELECTION_PREVIEW`
+ * characters, never splitting a surrogate pair, and its length in
+ * characters. Only the worker is answered.
+ */
+export function serveSelection(bus: MessageBus<ContentProtocol>, read: () => string): Unsubscribe {
+  return bus.onMessage(CONTENT_SELECTION, async ({ sender }) => {
+    if (!fromWorker(sender)) throw new UntrustedSender();
+    const chars = Array.from(read());
+    return { text: chars.slice(0, MAX_SELECTION_PREVIEW).join(''), length: chars.length };
   });
 }

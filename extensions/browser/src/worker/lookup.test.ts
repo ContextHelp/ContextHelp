@@ -93,6 +93,42 @@ describe('lookup worker', () => {
     });
   });
 
+  describe('the page object: the one stored under the page as source key, in the profile looked up with', () => {
+    const rows = (profile: string) =>
+      [
+        { id: 'h1', source: PAGE, source_key: `${PAGE}#sel:abc`, profile_id: profile },
+        { id: 'p1', source: `${PAGE}?utm_source=x`, source_key: PAGE, profile_id: profile },
+      ] as LookupResponse['data'];
+    const keyedWorld = (profile: string, rowProfile: string) => {
+      const w = world({ profile });
+      w.api.lookup.mockImplementation(async (q: string) =>
+        isProbe(q) ? { data: [], total: 0, historyOff: true } : { data: rows(rowProfile), total: 2, historyOff: true },
+      );
+      return w;
+    };
+
+    it('named in the answer and kept with it', async () => {
+      const w = keyedWorld('work', 'work');
+      await expect(w.worker.page(PAGE)).resolves.toEqual({ url: PAGE, total: 2, objectIds: ['h1', 'p1'], keyedId: 'p1' });
+      await expect(w.store.fresh(PAGE, { serverOrigin: LOCAL, profile: 'work' })).resolves.toMatchObject({ keyedId: 'p1' });
+      // From the cache, after a restart.
+      const fresh = new LookupWorker({ store: createLookupStore({ adapter: w.adapter, now: () => 2000 }), context: async () => ({ ...w.ctx }), tabsGranted: async () => true });
+      await expect(fresh.page(PAGE)).resolves.toMatchObject({ keyedId: 'p1' });
+    });
+
+    it('none when it is in another profile', async () => {
+      const w = keyedWorld('work', 'home');
+      const r = await w.worker.page(PAGE);
+      expect(r).toEqual({ url: PAGE, total: 2, objectIds: ['h1', 'p1'] });
+    });
+
+    it('none when the lookup went with no profile: the server picks it, so it cannot be told', async () => {
+      const w = keyedWorld('', 'work');
+      const r = await w.worker.page(PAGE);
+      expect(r).not.toHaveProperty('keyedId');
+    });
+  });
+
   it('asks for the canonical URL as source or as source key, the same value in both terms', async () => {
     const w = world();
     await w.worker.forUrl('https://Example.com/post/?utm_source=feed&id=7#comments');

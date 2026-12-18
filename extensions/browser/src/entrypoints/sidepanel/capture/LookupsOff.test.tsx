@@ -1,0 +1,87 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { LOOKUPS_DENIED, LOOKUPS_NOT_SAVED, LookupsOff, TURNING_ON, whyText } from './LookupsOff';
+
+describe('why lookups are off', () => {
+  it('says what a lookup sends, and where the page was found on this device', () => {
+    expect(whyText(null)).toBe(
+      'A lookup sends this page URL to your ctxt server to find earlier captures. With lookups off, nothing is sent until you capture.',
+    );
+    expect(whyText('9 months ago')).toBe(
+      'A lookup sends this page URL to your ctxt server to find earlier captures. With lookups off, nothing is sent until you capture. You captured this page 9 months ago (found in Recent on this device).',
+    );
+  });
+});
+
+describe('Page lookups are off banner', () => {
+  it('a region with the reason, Why? closed, and both actions', () => {
+    render(<LookupsOff capturedHere={null} turnOn={async () => true} openSettings={() => undefined} />);
+    const banner = screen.getByRole('region', { name: 'Page lookups are off' });
+    expect(banner.textContent).toContain('Turn on lookups to see what you saved from this page.');
+    const why = within(banner).getByRole('button', { name: 'Why?' });
+    expect(why.getAttribute('aria-expanded')).toBe('false');
+    expect(banner.textContent).not.toContain('A lookup sends');
+    expect(within(banner).getByRole('button', { name: 'Open in settings' })).toBeTruthy();
+    expect(within(banner).getByRole('button', { name: 'Turn on lookups' })).toBeTruthy();
+  });
+
+  it('Why? opens the explanation with the hint from Recent, and closes it', () => {
+    render(<LookupsOff capturedHere="9 months ago" turnOn={async () => true} openSettings={() => undefined} />);
+    const why = screen.getByRole('button', { name: 'Why?' });
+    fireEvent.click(why);
+    expect(why.getAttribute('aria-expanded')).toBe('true');
+    const panel = document.getElementById(why.getAttribute('aria-controls')!)!;
+    expect(panel.textContent).toBe(whyText('9 months ago'));
+    fireEvent.click(why);
+    expect(screen.queryByText(/A lookup sends/)).toBeNull();
+  });
+
+  it('Open in settings opens them', () => {
+    const openSettings = jest.fn();
+    render(<LookupsOff capturedHere={null} turnOn={async () => true} openSettings={openSettings} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Open in settings' }));
+    expect(openSettings).toHaveBeenCalledTimes(1);
+  });
+
+  it('no way to open settings here: no such button', () => {
+    render(<LookupsOff capturedHere={null} turnOn={async () => true} />);
+    expect(screen.queryByRole('button', { name: 'Open in settings' })).toBeNull();
+  });
+
+  it('Turn on lookups calls turnOn once, busy meanwhile', async () => {
+    let finish!: (v: boolean) => void;
+    const turnOn = jest.fn(() => new Promise<boolean>((r) => (finish = r)));
+    render(<LookupsOff capturedHere={null} turnOn={turnOn} />);
+    const button = screen.getByRole('button', { name: 'Turn on lookups' });
+    fireEvent.click(button);
+    fireEvent.click(button);
+    expect(turnOn).toHaveBeenCalledTimes(1);
+    expect(button.getAttribute('aria-busy')).toBe('true');
+    expect(button.textContent).toBe(TURNING_ON);
+    await act(async () => finish(true));
+    expect(button.getAttribute('aria-busy')).toBeNull();
+    expect(button.textContent).toBe('Turn on lookups');
+    expect(screen.queryByText(LOOKUPS_DENIED)).toBeNull();
+  });
+
+  it('the browser refused the tabs grant: says so in a status mounted beforehand, cleared on the next try', async () => {
+    let answer!: (v: boolean) => void;
+    render(<LookupsOff capturedHere={null} turnOn={() => new Promise<boolean>((r) => (answer = r))} />);
+    const status = screen.getByRole('status');
+    expect(status.textContent).toBe('');
+    const button = screen.getByRole('button', { name: 'Turn on lookups' });
+    fireEvent.click(button);
+    await act(async () => answer(false));
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status.textContent).toBe(LOOKUPS_DENIED);
+    fireEvent.click(button);
+    expect(status.textContent).toBe('');
+    await act(async () => answer(false));
+    expect(status.textContent).toBe(LOOKUPS_DENIED);
+  });
+
+  it('a failed save says lookups stay off, and why', async () => {
+    render(<LookupsOff capturedHere={null} turnOn={() => Promise.reject(new Error('settings: write failed'))} />);
+    await act(async () => fireEvent.click(screen.getByRole('button', { name: 'Turn on lookups' })));
+    expect(screen.getByRole('status').textContent).toBe(LOOKUPS_NOT_SAVED);
+  });
+});

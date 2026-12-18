@@ -5,15 +5,14 @@ import '../../ui/styles.css';
 import { createPortFeed } from '../../data/events';
 import { createPreviewHolds } from '../../data/preview-holds';
 import { createWorkerSource, watchActiveTab } from '../../data/rpc-source';
-import { ThisPageSections, PageSearch } from '../../routes/views/PageSections';
+import { PageSearch } from '../../routes/views/PageSections';
 import type { PageEvents } from '../../services/page';
 import { pageIn } from '../../page';
 import { followWindow, useFollowedWindow, type FollowedWindow, type WindowApis } from '../../followed-window';
-import { requestClipAccess } from '../../access';
+import { ensureTabsAccess, requestClipAccess, tabsGrant, turnOnLookups } from '../../access';
 import { EVENT_STREAM_PORT } from '../../services/events';
 import { pendingRoute, pendingSwitcher } from '../../routes/pending';
 import { captureService } from '../../services/contracts';
-import { inboxService } from '../../services/inbox';
 import { suggestService } from '../../assist/suggest';
 import { SWITCH_PROFILE } from '../../commands';
 import { PREVIEW_PORT } from '../../services/preview';
@@ -46,7 +45,8 @@ const formServices = (w: FollowedWindow): FormServices => ({
   // The first clip of a site asks for it here, in the click handler.
   clipAccess: { request: (url) => requestClipAccess(url) },
   capture: captureService.get(),
-  inbox: inboxService.get(),
+  // The tabs grant is asked first thing in the click, then the setting saved.
+  lookups: { turnOn: () => turnOnLookups(ensureTabsAccess, (patch) => settingsService.get().update(patch), tabsGrant) },
   suggest: suggestService.get(),
   ...pageIn(w),
   // The ingest preview is held over a port: closing the panel lets go of it.
@@ -116,7 +116,6 @@ void Promise.all([followed, shortcut]).then(([w, keys]) => {
               <ActivePending services={services} />
               <CaptureForm services={services} draft={draft} />
             </div>
-            <ThisPageSections />
           </>
         }
         events={events}

@@ -191,6 +191,7 @@ describe('page capture service over the extension transport', () => {
       discard: async () => undefined,
       recent: async () => [],
       pick: async () => ({ selector: '', url: '', title: '', preview: '' }),
+      selection: async () => null,
     };
     offs.push(
       servePageCapture(

@@ -1,0 +1,23 @@
+import { render, screen } from '@testing-library/react';
+import { EmptyState } from './EmptyState';
+
+describe('EmptyState', () => {
+  it('is a region named by its title, with the body and note inside; the icon is hidden', () => {
+    render(
+      <EmptyState icon={(props) => <svg data-testid="icon" {...props} />} title="Nothing yet" note="A quieter line.">
+        What goes here.
+      </EmptyState>,
+    );
+    const region = screen.getByRole('region', { name: 'Nothing yet' });
+    expect(region.textContent).toContain('What goes here.');
+    expect(region.textContent).toContain('A quieter line.');
+    expect(screen.getByRole('heading', { name: 'Nothing yet' })).toBeTruthy();
+    expect(screen.getByTestId('icon').getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('no note, no icon: nothing extra drawn', () => {
+    const { container } = render(<EmptyState title="Empty">Body</EmptyState>);
+    expect(container.querySelectorAll('[aria-hidden]')).toHaveLength(0);
+    expect(screen.getByRole('region', { name: 'Empty' }).children).toHaveLength(2);
+  });
+});

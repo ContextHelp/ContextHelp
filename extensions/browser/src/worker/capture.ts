@@ -1,5 +1,5 @@
 import type { ApiClient } from '../api/client';
-import { MAX_PREVIEW_INCLUDE, type ExtractKind, type ExtractResult } from '../content/protocol';
+import { MAX_PREVIEW_INCLUDE, type ExtractKind, type ExtractResult, type SelectionPeek } from '../content/protocol';
 import type { ServerCapture } from '../data/source';
 import { outcomeOf } from '../jobs/job-poll';
 import { outboundCapture } from '../jobs/capture-submit';
@@ -165,6 +165,8 @@ export interface ExtractOptions {
 /** The content script protocol, as the worker calls it per tab. */
 export interface ContentClient {
   extract(tabId: number, kind: ExtractKind, opts?: ExtractOptions): Promise<ExtractResult>;
+  /** The tab's selection, bounded and checked; null when the tab did not answer (`ContentTabs.selection`). */
+  selection(tabId: number): Promise<SelectionPeek | null>;
 }
 
 /**
@@ -507,6 +509,37 @@ export class CaptureWorker implements CaptureService {
     if (r.kind !== 'element' || !r.selector) throw new CaptureRefused('origin');
     if (!isCapturable(r.url) || originOfPage(r.url) !== originOfPage(url)) throw new CaptureRefused('origin');
     return { selector: r.selector, url, title: r.title, preview: previewOf(r.content ?? '') };
+  }
+
+  /**
+   * The Selection tab's preview: what the tab has selected right now, read
+   * under the rules a capture of it would meet (not private, an http(s)
+   * page that is not the server's, a site the domain lists allow, access
+   * held). Null when any of them refuses, or the tab does not answer:
+   * nothing is staged, sent or asked for. The rules are met again once the
+   * text is read: a tab that moved to another origin meanwhile, or a site
+   * the domain lists now refuse, drops it.
+   */
+  async selection(tabId: number): Promise<SelectionPeek | null> {
+    const s = await this.deps.settings();
+    let url: string;
+    try {
+      url = await this.readyTab(tabId, s, originOf(s.serverUrl));
+    } catch {
+      return null;
+    }
+    const peek = await this.deps.content.selection(tabId);
+    if (peek === null) return null;
+    try {
+      const now = await this.deps.settings();
+      const facts = await this.deps.tabInfo.get(tabId);
+      if (facts.incognito) return null;
+      const after = capturableUrl(facts, originOf(now.serverUrl));
+      checkDomain(after, now.rules);
+      return originOfPage(after) === originOfPage(url) ? peek : null;
+    } catch {
+      return null;
+    }
   }
 
   /**

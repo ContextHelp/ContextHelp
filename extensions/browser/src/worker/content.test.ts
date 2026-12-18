@@ -5,13 +5,23 @@ import {
   CONTENT_ITEMS,
   CONTENT_PAINT,
   CONTENT_PREVIEW,
+  CONTENT_SELECTION,
   CONTENT_UNMARK,
   CONTENT_UNPAINT,
+  MAX_SELECTION_PREVIEW,
   type ContentProtocol,
   type ExtractResult,
 } from '../content/protocol';
 import { CardGestures } from './card-gestures';
-import { ITEMS_ALL_TIMEOUT_MS, ITEMS_SCOPE_TIMEOUT_MS, MAX_ITEMS_COUNT, PICK_TIMEOUT_MS, PREVIEW_TIMEOUT_MS, contentClient } from './content';
+import {
+  ITEMS_ALL_TIMEOUT_MS,
+  ITEMS_SCOPE_TIMEOUT_MS,
+  MAX_ITEMS_COUNT,
+  PICK_TIMEOUT_MS,
+  PREVIEW_TIMEOUT_MS,
+  SELECTION_TIMEOUT_MS,
+  contentClient,
+} from './content';
 
 function fakeBus(answer: unknown) {
   const sent: { type: string; data: unknown; options: unknown }[] = [];
@@ -125,6 +135,43 @@ describe('contentClient.items', () => {
   it('no content script: null, not an error', async () => {
     const bus = { send: async () => Promise.reject(new Error('Receiving end does not exist.')) } as unknown as MessageBus<ContentProtocol>;
     await expect(contentClient(bus, new CardGestures()).items(4, 'all')).resolves.toBeNull();
+  });
+});
+
+describe('contentClient.selection', () => {
+  it('asks the top frame for the selection, briefly, never replayed', async () => {
+    const { bus, sent } = fakeBus({ text: 'Apples grow on trees.', length: 21 });
+    await expect(contentClient(bus, new CardGestures()).selection(4)).resolves.toEqual({ text: 'Apples grow on trees.', length: 21 });
+    expect(sent).toEqual([
+      { type: CONTENT_SELECTION, data: {}, options: { target: { tabId: 4, frameId: 0 }, maxReplays: 0, timeoutMs: SELECTION_TIMEOUT_MS } },
+    ]);
+  });
+
+  it('nothing selected comes back as empty text', async () => {
+    const { bus } = fakeBus({ text: '', length: 0 });
+    await expect(contentClient(bus, new CardGestures()).selection(4)).resolves.toEqual({ text: '', length: 0 });
+  });
+
+  it.each<[string, unknown]>([
+    ['no answer', undefined],
+    ['text that is not a string', { text: 7, length: 1 }],
+    ['a preview over the limit', { text: 'a'.repeat(MAX_SELECTION_PREVIEW + 1), length: MAX_SELECTION_PREVIEW + 1 }],
+    ['a length shorter than the preview', { text: 'abc', length: 2 }],
+    ['a fractional length', { text: 'abc', length: 3.5 }],
+    ['text but no length', { text: 'abc' }],
+  ])('an answer with %s is not believed', async (_, answer) => {
+    const { bus } = fakeBus(answer);
+    await expect(contentClient(bus, new CardGestures()).selection(4)).resolves.toBeNull();
+  });
+
+  it('keeps only the text and the length', async () => {
+    const { bus } = fakeBus({ text: 'abc', length: 3, url: 'https://a.test/secret' });
+    await expect(contentClient(bus, new CardGestures()).selection(4)).resolves.toEqual({ text: 'abc', length: 3 });
+  });
+
+  it('no content script: null, not an error', async () => {
+    const bus = { send: async () => Promise.reject(new Error('Receiving end does not exist.')) } as unknown as MessageBus<ContentProtocol>;
+    await expect(contentClient(bus, new CardGestures()).selection(4)).resolves.toBeNull();
   });
 });
 

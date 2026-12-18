@@ -143,7 +143,7 @@ async function world(preset: RedactPreset, redactCustom: string[] = []) {
     jobs,
     tabs: { ensure: async () => undefined },
     tabInfo,
-    content: { extract: async (id, kind) => ({ ...pages.get(id)!, kind }) },
+    content: { extract: async (id, kind) => ({ ...pages.get(id)!, kind }), selection: async () => null },
     settings: readSettings,
     server: async () => {
       throw new Error('unused');

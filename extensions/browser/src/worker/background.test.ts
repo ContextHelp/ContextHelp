@@ -660,6 +660,7 @@ describe('worker skeleton services', () => {
       fake.chrome.tabs.query.mockResolvedValue([{ id: 4, windowId: 2, url: 'https://example.com/p', title: 'P' }]);
       fetchSpy.mockClear();
       await expect(pageService.get(opts(SIDE_PANEL, 'sidepanel')).view({ windowId: 2 })).resolves.toEqual({
+        url: 'https://example.com/p',
         title: 'P',
         total: 1,
       });

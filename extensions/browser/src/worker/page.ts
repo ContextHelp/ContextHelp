@@ -140,9 +140,11 @@ export class PageWorker implements PageService {
     const found = await this.deps.lookups.page(tab.url ?? '');
     if (found.blocked) return { blocked: found.blocked };
     const title = tab.title ?? '';
-    const first = found.objectIds[0];
-    if (!first) return { title, total: found.total };
-    return { title, total: found.total, object: await this.deps.knowledge.objects.get(first) };
+    // The page object a page capture would update, else the first found.
+    const first = found.keyedId ?? found.objectIds[0];
+    if (!first) return { url: found.url, title, total: found.total };
+    const object = await this.deps.knowledge.objects.get(first);
+    return { url: found.url, title, total: found.total, object, ...(found.keyedId ? { keyed: true as const } : {}) };
   }
 
   /** Related by mentions, for the window's active tab: the gate runs again in the lookup worker. */

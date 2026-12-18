@@ -6,7 +6,8 @@ import { startCard } from '../content/card/mount';
 import { startCaptureMode } from '../content/mode/mode';
 import { hidePreview, showPreview } from '../content/preview/overlay';
 import { servePreview } from '../content/preview/serve';
-import { CONTENT_NAMESPACE, serveCardOpener, serveContent, serveItems, serveUnmark } from '../content/protocol';
+import { CONTENT_NAMESPACE, serveCardOpener, serveContent, serveItems, serveSelection, serveUnmark } from '../content/protocol';
+import { NoSelection, selectionText } from '../content/selection';
 import type { ContentProtocol } from '../content/protocol';
 import { startRepaint } from '../content/repaint/paint';
 import { servePainter } from '../content/repaint/serve';
@@ -75,6 +76,15 @@ export default defineContentScript({
     serveUnmark(bus, { remove: (captureId) => mode.unmark(captureId) });
     // The sidebar's Scope block, through the worker: the item picker's counts, and all on this page.
     serveItems(bus, mode.items);
+    // The sidebar's Selection tab, through the worker: what is selected right now, '' for nothing.
+    serveSelection(bus, () => {
+      try {
+        return selectionText();
+      } catch (err) {
+        if (err instanceof NoSelection) return '';
+        throw err;
+      }
+    });
     servePainter(bus, startRepaint({ css }));
   },
 });

@@ -58,6 +58,7 @@ function captureService(calls: string[], list: Capture[] = []): CaptureService {
     list: rec('list', list),
     recent: rec('recent', []),
     pick: rec('pick', { selector: '', url: '', title: '', preview: '' }),
+    selection: rec('selection', null),
   };
 }
 
@@ -128,7 +129,7 @@ describe('worker RPC knowledge source', () => {
   it("reads the page through the worker with its own window, never a URL, title or profile", async () => {
     const calls: string[] = [];
     const page = {
-      view: async (p: unknown) => (calls.push(`view ${JSON.stringify(p)}`), { title: 'T', total: 0 }),
+      view: async (p: unknown) => (calls.push(`view ${JSON.stringify(p)}`), { url: 'https://example.com/post', title: 'T', total: 0 }),
       related: async (p: unknown) => (calls.push(`related ${JSON.stringify(p)}`), { items: [] }),
       captures: async (p: unknown) => (calls.push(`captures ${JSON.stringify(p)}`), { items: [], missing: [], overLimit: 0, moreOnServer: false }),
       stanceSpread: async (p: unknown) => (calls.push(`spread ${JSON.stringify(p)}`), { ownerOnly: true as const }),
@@ -158,7 +159,7 @@ describe('worker RPC knowledge source', () => {
 
   it('no window known: page reads name none (the worker takes the last focused)', async () => {
     const calls: unknown[] = [];
-    const page = { view: async (p: unknown) => (calls.push(p), { title: 'T', total: 0 }) };
+    const page = { view: async (p: unknown) => (calls.push(p), { url: 'https://example.com/post', title: 'T', total: 0 }) };
     const s = createRpcSource({ ...deps(), page: page as never, windowId: () => undefined });
     await s.thisPage!.view({});
     expect(calls).toEqual([{}]);
@@ -272,13 +273,13 @@ describe('worker RPC knowledge source', () => {
     await expect(s.session.get()).resolves.toEqual({ activeProfile: null, defaultProfile: null, server: null, serverUnknown: true });
   });
 
-  it('a settings change reaches subscribers as a session change, until they leave', () => {
+  it('a settings change reaches subscribers as a session change and a page change (lookups, domain lists), until they leave', () => {
     const listeners = new Set<() => void>();
     const s = createRpcSource({ ...deps(), settingsChanged: (fn) => (listeners.add(fn), () => void listeners.delete(fn)) });
     const got: unknown[] = [];
     const off = s.subscribe!((c) => got.push(c));
     listeners.forEach((fn) => fn());
-    expect(got).toEqual([{ kind: 'session' }]);
+    expect(got).toEqual([{ kind: 'session' }, { kind: 'page' }]);
     off();
     expect(listeners.size).toBe(0);
   });

@@ -100,8 +100,9 @@ function setup(data: FakeData = {}, related?: KnowledgeSource['related'], pages 
       submit: async () => undefined,
       pick: async () => ({ selector: 'main', url: 'https://example.com/post', title: '', preview: '' }),
       list: async () => [] as Capture[],
+      selection: async () => ({ text: 'quoted', length: 6 }),
     },
-    inbox: { send: async () => ({ captureId: 'n1' }) },
+    lookups: { turnOn: async () => true },
     activePage: pages.activePage,
     watchActivePage: pages.watchActivePage,
     preview: { hold: () => undefined, release: () => undefined },
@@ -240,7 +241,7 @@ describe('related list', () => {
   it('a failed read does not block the capture: no error state, submit works', async () => {
     const w = setup({ failing: { related: new Error('down') } });
     await ready();
-    fireEvent.click(screen.getByRole('button', { name: 'Clip page' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Capture page' }));
     await screen.findByText('Captured.');
     expect(w.requests).toHaveLength(1);
     expect(screen.queryByRole('list', { name: 'Related captures' })).toBeNull();
@@ -251,7 +252,7 @@ describe('related list', () => {
     await ready();
     fireEvent.change(screen.getByRole('combobox', { name: 'Hints' }), { target: { value: '#go' } });
     fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'half a thought' } });
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Highlight' }), { button: 0, ctrlKey: false });
+    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Selection' }), { button: 0, ctrlKey: false });
     fireEvent.click(within(await relatedList()).getByRole('button', { name: 'Title a1' }));
     expect(await screen.findByText('Opened object')).toBeTruthy();
     expect(screen.queryByLabelText('Note (optional)')).toBeNull();
@@ -259,7 +260,7 @@ describe('related list', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(((await screen.findByLabelText('Note (optional)')) as HTMLTextAreaElement).value).toBe('half a thought');
     expect((screen.getByRole('combobox', { name: 'Hints' }) as HTMLInputElement).value).toBe('#go');
-    expect(screen.getByRole('tab', { name: 'Highlight' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByRole('tab', { name: 'Selection' }).getAttribute('aria-selected')).toBe('true');
   });
 
   it('options in the panel replace the form; back, the draft is kept', async () => {
@@ -338,158 +339,6 @@ describe('embedder kind, worker behind the form (ADR-092 rule 18)', () => {
     await waitFor(() => expect(server.posts().at(-1)?.body).toMatchObject({ title: 'A post', content: 'orbits' }));
     expect(server.posts()[0].body).toMatchObject({ title: 'A post' });
     expect(screen.queryByText(HOSTED_EMBEDDER)).toBeNull();
-  });
-});
-
-describe('seen before', () => {
-  const banner = () => screen.findByRole('region', { name: 'Seen before' });
-
-  it('known URL: "You captured this page on <date> · <n> captures"', async () => {
-    setup({ related: SEEN });
-    await ready();
-    expect(within(await banner()).getByText('You captured this page on 2026-11-02 · 2 captures')).toBeTruthy();
-  });
-
-  it('one capture: singular', async () => {
-    setup({ related: { ...SEEN, seenBefore: { objectId: 'o9', capturedAt: '2026-11-02T09:00:00Z', count: 1 } } as RelatedAnswer });
-    await ready();
-    expect(within(await banner()).getByText('You captured this page on 2026-11-02 · 1 capture')).toBeTruthy();
-  });
-
-  it('no seen-before: no banner', async () => {
-    setup({ related: ok([row('m1', 'shared_mention')]) });
-    await ready();
-    await relatedList();
-    expect(screen.queryByRole('region', { name: 'Seen before' })).toBeNull();
-  });
-
-  it('"Add to it" sends attach_to = that object; "New capture" omits it', async () => {
-    const w = setup({ related: SEEN });
-    await ready();
-    const b = await banner();
-    const choice = within(b).getByRole('radiogroup', { name: 'You captured this page on 2026-11-02 · 2 captures' });
-    expect(within(choice).getByRole('radio', { name: 'New capture' }).getAttribute('aria-checked')).toBe('true');
-    fireEvent.click(within(b).getByRole('radio', { name: 'Add to it' }));
-    expect(within(b).getByRole('radio', { name: 'Add to it' }).getAttribute('aria-checked')).toBe('true');
-    // Clicking the chosen one again keeps it chosen.
-    fireEvent.click(within(b).getByRole('radio', { name: 'Add to it' }));
-    expect(within(b).getByRole('radio', { name: 'Add to it' }).getAttribute('aria-checked')).toBe('true');
-    fireEvent.click(screen.getByRole('button', { name: 'Clip page' }));
-    await screen.findByText('Captured.');
-    expect(w.requests[0].meta.attachTo).toBe('o9');
-
-    // After a send the next capture starts as a new one again.
-    fireEvent.click(screen.getByRole('button', { name: 'Clip page' }));
-    await waitFor(() => expect(w.requests).toHaveLength(2));
-    expect(w.requests[1].meta).not.toHaveProperty('attachTo');
-
-    fireEvent.click(within(await banner()).getByRole('radio', { name: 'Add to it' }));
-    fireEvent.click(within(await banner()).getByRole('radio', { name: 'New capture' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Clip page' }));
-    await waitFor(() => expect(w.requests).toHaveLength(3));
-    expect(w.requests[2].meta).not.toHaveProperty('attachTo');
-  });
-
-  it('the Note tab (an inbox item) shows no banner and sends no attach_to', async () => {
-    setup({ related: SEEN });
-    await ready();
-    fireEvent.click(within(await banner()).getByRole('radio', { name: 'Add to it' }));
-    fireEvent.mouseDown(screen.getByRole('tab', { name: 'Note' }), { button: 0, ctrlKey: false });
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Seen before' })).toBeNull());
-  });
-
-  it('"Add to it" is dropped when the page no longer has that seen-before', async () => {
-    const w = setup({ related: SEEN });
-    await ready();
-    fireEvent.click(within(await banner()).getByRole('radio', { name: 'Add to it' }));
-    await act(async () => {
-      w.source.emit({ kind: 'session' });
-    });
-    (w.source as unknown as { setRelated(a: RelatedAnswer): void }).setRelated(ok([]));
-    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'x' } });
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Seen before' })).toBeNull());
-    fireEvent.click(screen.getByRole('button', { name: 'Clip page' }));
-    await waitFor(() => expect(w.requests).toHaveLength(1));
-    expect(w.requests[0].meta).not.toHaveProperty('attachTo');
-  });
-});
-
-/**
- * "Add to it" never uses a related answer from another tab, URL or profile:
- * while the new answer is pending, a submit carries no
- * attach_to.
- */
-describe('seen before: a pending refetch for another page or profile drops "Add to it"', () => {
-  const banner = () => screen.findByRole('region', { name: 'Seen before' });
-
-  async function chooseAddToIt() {
-    await ready();
-    fireEvent.click(within(await banner()).getByRole('radio', { name: 'Add to it' }));
-  }
-
-  async function clip(w: ReturnType<typeof setup>) {
-    fireEvent.click(screen.getByRole('button', { name: 'Clip page' }));
-    await waitFor(() => expect(w.requests).toHaveLength(1));
-    return w.requests[0];
-  }
-
-  it('tab switch while the new answer is pending: no attach_to, no banner', async () => {
-    const r = heldRelated();
-    const pages = pageControl();
-    const w = setup({}, r.related, pages);
-    await chooseAddToIt();
-    r.hold();
-    const other: Page = { tabId: 6, title: 'Another post', url: 'https://example.org/b', captureUrl: 'https://example.org/b' };
-    await pages.goTo(other);
-    await screen.findByText('Another post');
-    await waitFor(() => expect(r.asked.at(-1)?.tabId).toBe(6));
-    const req = await clip(w);
-    expect(req.tabId).toBe(6);
-    expect(req.meta).not.toHaveProperty('attachTo');
-    expect(screen.queryByRole('region', { name: 'Seen before' })).toBeNull();
-  });
-
-  it('new URL in the same tab while the new answer is pending: no attach_to, no banner', async () => {
-    const r = heldRelated();
-    const pages = pageControl();
-    const w = setup({}, r.related, pages);
-    await chooseAddToIt();
-    r.hold();
-    const asked = r.asked.length;
-    await pages.goTo({ ...PAGE, title: 'Next post', url: 'https://example.com/next', captureUrl: 'https://example.com/next' });
-    await screen.findByText('Next post');
-    await waitFor(() => expect(r.asked.length).toBeGreaterThan(asked));
-    const req = await clip(w);
-    expect(req.tabId).toBe(5);
-    expect(req.meta).not.toHaveProperty('attachTo');
-    expect(screen.queryByRole('region', { name: 'Seen before' })).toBeNull();
-  });
-
-  it('profile switch while the new answer is pending: no attach_to, no banner', async () => {
-    const r = heldRelated();
-    const w = setup({ activeProfile: 'personal' }, r.related);
-    await chooseAddToIt();
-    r.hold();
-    const asked = r.asked.length;
-    fireEvent.keyDown(screen.getByRole('button', { name: /^Saving to / }), { key: 'Enter' });
-    fireEvent.keyDown(screen.getByRole('menu'), { key: '2' });
-    await waitFor(() => expect(r.asked.length).toBeGreaterThan(asked));
-    const req = await clip(w);
-    expect(req.meta).not.toHaveProperty('attachTo');
-    expect(screen.queryByRole('region', { name: 'Seen before' })).toBeNull();
-  });
-
-  it('same page and profile, only the typed text changed while pending: "Add to it" holds', async () => {
-    const r = heldRelated();
-    const w = setup({}, r.related);
-    await chooseAddToIt();
-    r.hold();
-    const asked = r.asked.length;
-    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'more' } });
-    await waitFor(() => expect(r.asked.length).toBeGreaterThan(asked));
-    expect(within(await banner()).getByRole('radio', { name: 'Add to it' }).getAttribute('aria-checked')).toBe('true');
-    const req = await clip(w);
-    expect(req.meta.attachTo).toBe('o9');
   });
 });
 

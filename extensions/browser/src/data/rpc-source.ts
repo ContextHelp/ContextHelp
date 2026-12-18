@@ -129,7 +129,14 @@ export function createRpcSource({
   };
   const watches: Array<(listener: (c: SourceChange) => void) => () => void> = [];
   // A server change drops the pick in the worker; the page re-reads it.
-  if (settingsChanged) watches.push((listener) => settingsChanged(() => listener({ kind: 'session' })));
+  // A settings write can change the profile and whether the page may be looked up (lookups, domain lists).
+  if (settingsChanged)
+    watches.push((listener) =>
+      settingsChanged(() => {
+        listener({ kind: 'session' });
+        listener({ kind: 'page' });
+      }),
+    );
   if (tabChanged) watches.push((listener) => tabChanged(() => listener({ kind: 'page' })));
   return {
     ...(pending ? { pending } : {}),

@@ -108,15 +108,30 @@ describe('page worker (sidebar this page)', () => {
     expect(w.knowledge.objects.get).toHaveBeenCalledTimes(1);
   });
 
+  it('the page object a page capture would update comes first, marked keyed; only it is read', async () => {
+    const w = world({ lookup: { url: 'https://example.com/a', total: 2, objectIds: ['bare', 'o1'], keyedId: 'o1' } });
+    const view = await w.worker.view({ windowId: 1 });
+    expect(view).toEqual({ url: 'https://example.com/a', title: 'Page A', total: 2, object: expect.objectContaining({ id: 'o1' }), keyed: true });
+    expect(w.knowledge.objects.get).toHaveBeenCalledTimes(1);
+    expect(w.knowledge.objects.get).toHaveBeenCalledWith('o1');
+  });
+
+  it('with no page object, the first found is shown, not marked keyed', async () => {
+    const w = world({ lookup: { url: 'u', total: 2, objectIds: ['bare', 'o1'] } });
+    const view = await w.worker.view({ windowId: 1 });
+    expect(view).toMatchObject({ object: { id: 'bare' } });
+    expect(view).not.toHaveProperty('keyed');
+  });
+
   it('a blocked page passes the reason on and reads nothing more', async () => {
     const w = world({ lookup: { blocked: 'domain' } });
     await expect(w.worker.view({ windowId: 1 })).resolves.toEqual({ blocked: 'domain' });
     expect(w.knowledge.objects.get).not.toHaveBeenCalled();
   });
 
-  it('a page not captured yet: title and no object', async () => {
-    const w = world({ lookup: { url: 'u', total: 0, objectIds: [] } });
-    await expect(w.worker.view({})).resolves.toEqual({ title: 'Page A', total: 0 });
+  it('a page not captured yet: its canonical URL and title, no object', async () => {
+    const w = world({ lookup: { url: 'https://example.com/a', total: 0, objectIds: [] } });
+    await expect(w.worker.view({})).resolves.toEqual({ url: 'https://example.com/a', title: 'Page A', total: 0 });
   });
 
   it('no tab in the window: no-tab, nothing looked up', async () => {

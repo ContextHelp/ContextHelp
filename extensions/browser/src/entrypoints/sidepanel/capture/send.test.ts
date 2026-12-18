@@ -2,13 +2,11 @@
 import type { Capture } from '../../../models/captures';
 import { GRANT_DENIED } from '../../../models/captures';
 import type { CaptureRequest } from '../../../services/contracts';
-import type { InboxNote } from '../../../services/inbox';
 import { NothingToSend, Refused, send, type Draft, type Senders } from './send';
 
 const draft = (d: Partial<Draft> = {}): Draft => ({
   kind: 'page',
   tabId: 5,
-  text: '',
   hint: '',
   note: '',
   stance: null,
@@ -18,7 +16,6 @@ const draft = (d: Partial<Draft> = {}): Draft => ({
 function senders(list: Partial<Capture>[] = []) {
   const calls: string[] = [];
   const requests: CaptureRequest[] = [];
-  const notes: InboxNote[] = [];
   let submitError: unknown;
   const s: Senders = {
     capture: {
@@ -33,15 +30,8 @@ function senders(list: Partial<Capture>[] = []) {
       },
       list: async () => list as Capture[],
     },
-    inbox: {
-      send: async (n) => {
-        calls.push('inbox.send');
-        notes.push(n);
-        return { captureId: 'n1' };
-      },
-    },
   };
-  return { s, calls, requests, notes, failSubmit: (e: unknown) => (submitError = e) };
+  return { s, calls, requests, failSubmit: (e: unknown) => (submitError = e) };
 }
 
 const invalidTransition = { name: 'InvalidTransition', message: 'capture: invalid transition sent -> queued' };
@@ -71,10 +61,10 @@ describe('send: one user action', () => {
     });
   });
 
-  it.each(['page', 'selection', 'element', 'note'] as const)('%s: no profile in what is sent', async (kind) => {
+  it.each(['page', 'selection', 'element'] as const)('%s: no profile in what is sent', async (kind) => {
     const w = senders();
-    await send(draft({ kind, text: 'x', ...({ profile: 'work' } as object) }), w.s);
-    expect(JSON.stringify([...w.requests, ...w.notes])).not.toContain('profile');
+    await send(draft({ kind, ...({ profile: 'work' } as object) }), w.s);
+    expect(JSON.stringify(w.requests)).not.toContain('profile');
   });
 
   it('no stance field when none is picked', async () => {
@@ -83,28 +73,9 @@ describe('send: one user action', () => {
     expect(w.requests[0].meta).not.toHaveProperty('stance');
   });
 
-  it('a clip without a tab sends nothing', async () => {
+  it('a capture without a tab sends nothing', async () => {
     const w = senders();
     await expect(send(draft({ tabId: undefined }), w.s)).rejects.toBeInstanceOf(NothingToSend);
-    expect(w.calls).toEqual([]);
-  });
-
-  it('note: the text goes to the inbox service with the shared fields and the tab id; no URL', async () => {
-    const w = senders();
-    await send(draft({ kind: 'note', text: ' a thought ', note: 'mine', hint: '#idea', stance: 'neutral' }), w.s);
-    expect(w.calls).toEqual(['inbox.send']);
-    expect(w.notes[0]).toEqual({ tabId: 5, content: 'a thought', note: 'mine', hints: ['idea'], stance: 'neutral' });
-  });
-
-  it('a note with no tab sends nothing', async () => {
-    const w = senders();
-    await expect(send(draft({ kind: 'note', text: 'x', tabId: undefined }), w.s)).rejects.toBeInstanceOf(NothingToSend);
-    expect(w.calls).toEqual([]);
-  });
-
-  it('an empty note sends nothing', async () => {
-    const w = senders();
-    await expect(send(draft({ kind: 'note', text: '  ' }), w.s)).rejects.toBeInstanceOf(NothingToSend);
     expect(w.calls).toEqual([]);
   });
 

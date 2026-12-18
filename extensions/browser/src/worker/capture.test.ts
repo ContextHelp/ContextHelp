@@ -1488,6 +1488,82 @@ describe('pick: the side panel picks an element, nothing staged', () => {
   });
 });
 
+describe('selection: the side panel reads what is selected, nothing staged or sent', () => {
+  it('once the tab is ready, answers what the content script reads; nothing stored, nothing sent', async () => {
+    const w = world();
+    w.pages.set(7, ELEMENT);
+    w.selections.set(7, { text: 'Apples grow on trees.', length: 21 });
+    await expect(w.worker.selection(7)).resolves.toEqual({ text: 'Apples grow on trees.', length: 21 });
+    expect(w.ensured).toEqual([7]);
+    expect(w.peeked).toEqual([7]);
+    expect(await w.captures.list()).toEqual([]);
+    await w.jobs.settled();
+    expect(w.calls).toEqual([]);
+  });
+
+  it('no answer from the tab: null', async () => {
+    const w = world();
+    w.pages.set(7, ELEMENT);
+    await expect(w.worker.selection(7)).resolves.toBeNull();
+  });
+
+  it.each([
+    ['incognito', { url: ELEMENT.url, incognito: true }],
+    ['server', { url: `${SERVER}/s/abc`, incognito: false }],
+    ['scheme', { url: 'chrome://settings/', incognito: false }],
+  ] as const)('a %s tab: null, the tab is not read', async (_, facts) => {
+    const w = world();
+    w.tabFacts.set(1, facts);
+    w.selections.set(1, { text: 'secret', length: 6 });
+    await expect(w.worker.selection(1)).resolves.toBeNull();
+    expect(w.peeked).toEqual([]);
+  });
+
+  it('a site the domain lists refuse: null, nothing read', async () => {
+    const w = world();
+    w.pages.set(1, ELEMENT);
+    w.selections.set(1, { text: 'secret', length: 6 });
+    w.settings.rules.domainDeny = ['example.com'];
+    await expect(w.worker.selection(1)).resolves.toBeNull();
+    expect(w.peeked).toEqual([]);
+  });
+
+  it('access not granted: null, nothing read, nothing asked', async () => {
+    const w = world();
+    w.pages.set(1, ELEMENT);
+    w.selections.set(1, { text: 'secret', length: 6 });
+    w.tabs.deny = new GrantDenied();
+    await expect(w.worker.selection(1)).resolves.toBeNull();
+    expect(w.peeked).toEqual([]);
+  });
+
+  it('the tab moved to another site while it was read: null, the text is dropped', async () => {
+    const w = world();
+    w.pages.set(1, ELEMENT);
+    w.selections.set(1, { text: 'from the next site', length: 18 });
+    w.whilePeeking((tabId) => w.tabFacts.set(tabId, { url: 'https://other.test/inbox', incognito: false }));
+    await expect(w.worker.selection(1)).resolves.toBeNull();
+    expect(w.peeked).toEqual([1]);
+  });
+
+  it('the domain lists refuse the site once it was read: null, the text is dropped', async () => {
+    const w = world();
+    w.pages.set(1, ELEMENT);
+    w.selections.set(1, { text: 'secret', length: 6 });
+    w.whilePeeking(() => (w.settings.rules.domainDeny = ['example.com']));
+    await expect(w.worker.selection(1)).resolves.toBeNull();
+    expect(w.peeked).toEqual([1]);
+  });
+
+  it('the tab moved within the same site while it was read: the text is kept', async () => {
+    const w = world();
+    w.pages.set(1, ELEMENT);
+    w.selections.set(1, { text: 'kept', length: 4 });
+    w.whilePeeking((tabId) => w.tabFacts.set(tabId, { url: new URL('/elsewhere', ELEMENT.url).href, incognito: false }));
+    await expect(w.worker.selection(1)).resolves.toEqual({ text: 'kept', length: 4 });
+  });
+});
+
 describe('capture request: an element already picked', () => {
   it('reads the named element in the top frame without the picker; sent with the note and hints', async () => {
     const w = world();

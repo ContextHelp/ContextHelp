@@ -48,3 +48,41 @@ export function requestClipAccess(url: string, seam: PermissionsLike = detectPer
 export function revokeTabsAccess(): Promise<void> {
   return permissions.api('tabs').revoke();
 }
+
+/** The tabs grant as turnOnLookups sees it: whether it is held, and giving it back. */
+export interface LookupsGrant {
+  held: () => Promise<boolean>;
+  revoke: () => Promise<void>;
+}
+
+/** The tabs grant through the permissions handle. */
+export const tabsGrant: LookupsGrant = {
+  held: () => permissions.api('tabs').granted(),
+  revoke: revokeTabsAccess,
+};
+
+/**
+ * Turn lookups on from a click outside the options (the side panel's
+ * Page tab): the `tabs` grant is asked first, then the setting saved.
+ * Nothing is saved when the grant is refused; resolves whether it was.
+ * When the save fails, a grant this click gave is given back (one held
+ * before stays) and the save error is rethrown. Whether it was held is
+ * read before the ask, with nothing awaited first, so the click still
+ * counts as the user's action.
+ */
+export async function turnOnLookups(
+  ask: () => Promise<boolean>,
+  save: (patch: { lookupsEnabled: true }) => Promise<unknown>,
+  grant?: LookupsGrant,
+): Promise<boolean> {
+  // Unknown counts as held: a grant that may predate the click is never taken back.
+  const before = grant?.held().catch(() => true);
+  if (!(await ask())) return false;
+  try {
+    await save({ lookupsEnabled: true });
+  } catch (err) {
+    if (grant && !(await before)) await grant.revoke().catch(() => undefined);
+    throw err;
+  }
+  return true;
+}

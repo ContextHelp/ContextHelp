@@ -15,6 +15,12 @@ export interface LookupEntry {
   total: number;
   /** The first few of them (the lookup asks for 5). */
   objectIds: string[];
+  /**
+   * The one among them stored under the URL as its source key in
+   * `profile`: the page object a page capture to that profile updates.
+   * Absent when none is, or `profile` is empty.
+   */
+  keyedId?: string;
   fetchedAt: number;
   serverOrigin: string;
   /** Profile sent with the lookup; empty for none. */
@@ -41,6 +47,7 @@ const lookupSchema: StandardSchemaV1<LookupEntry> = {
       for (const k of ['serverOrigin', 'profile']) if (!str(e[k])) bad.push(k);
       for (const k of ['total', 'fetchedAt']) if (!num(e[k])) bad.push(k);
       if (!Array.isArray(e.objectIds) || !e.objectIds.every(str)) bad.push('objectIds');
+      if (e.keyedId !== undefined && (!str(e.keyedId) || !(e.objectIds as unknown[]).includes(e.keyedId))) bad.push('keyedId');
       return bad.length
         ? { issues: bad.map((path) => ({ message: `invalid ${path}`, path: [path] })) }
         : { value: value as LookupEntry };

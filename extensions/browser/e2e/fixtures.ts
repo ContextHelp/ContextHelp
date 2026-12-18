@@ -199,11 +199,11 @@ export async function openPanel(extension: ExtensionFixture, page: Page): Promis
   return panel;
 }
 
-/** Clip `page` from the panel's Page tab; resolves once the panel says it is captured. */
+/** Capture `page` from the panel's Page tab; resolves once the panel says it is captured. */
 export async function clipPage(panel: Page): Promise<void> {
   await panel.getByRole('tab', { name: 'Page' }).click();
   await expect(panel.getByRole('region', { name: 'Current page' })).toContainText(ARTICLE_TITLE);
-  await panel.getByRole('button', { name: 'Clip page' }).click();
+  await panel.getByRole('button', { name: 'Capture page' }).click();
   await expect(panel.getByRole('status').filter({ hasText: 'Captured.' })).toBeVisible();
 }
 

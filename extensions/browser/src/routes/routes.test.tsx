@@ -15,7 +15,7 @@ const DATA: FakeData = {
   backlinks: { 'people.ada': [object('o2', { summaries: ['Second object'] })] },
   results: { '': [object('o1', { summaries: ['First object'] })] },
   lists: [{ id: 'l1', title: 'Reading list', items: [object('o2', { summaries: ['Second object'] })] }],
-  page: { title: 'A page', total: 1, object: object('o1', { summaries: ['First object'] }) },
+  page: { url: 'https://example.com/post', title: 'A page', total: 1, object: object('o1', { summaries: ['First object'] }) },
 };
 
 function mount(history: RouteHistory, data: FakeData = DATA) {

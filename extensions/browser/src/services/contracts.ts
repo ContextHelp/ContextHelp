@@ -8,7 +8,7 @@ import { defineService } from '@exo/messaging';
 import type { ServerCapture } from '../data/source';
 import type { Capture, Stance } from '../models/captures';
 import type { DailyLimitRefusal } from '../models/daily-limit';
-import type { ExtractKind } from '../content/protocol';
+import type { ExtractKind, SelectionPeek } from '../content/protocol';
 import type { SuggestionFeedback } from '../api/types';
 
 export { apiService } from './api';
@@ -20,7 +20,7 @@ export type { NavigateService, Opening, Target } from './navigate';
 export type { KnowledgeService } from './knowledge';
 export { settingsService } from './settings';
 export { EVENT_STREAM_PORT, type EventKind, type RelayedEvent } from './events';
-export type { ContentProtocol, ExtractKind, ExtractResult } from '../content/protocol';
+export type { ContentProtocol, ExtractKind, ExtractResult, SelectionPeek } from '../content/protocol';
 
 /**
  * What a capture gesture carries besides the page itself. No profile: the
@@ -84,6 +84,13 @@ export interface CaptureService {
    * record kept. Esc in the page passes the picker's cancel through.
    */
   pick(tabId: number): Promise<PickedElement>;
+  /**
+   * What the tab has selected right now, for the Selection tab's preview:
+   * its start and length; '' and 0 for nothing. Null when the tab may not
+   * be captured, access is not held or the tab does not answer. Nothing is
+   * staged, sent or asked for.
+   */
+  selection(tabId: number): Promise<SelectionPeek | null>;
   /**
    * "Capture N": count the pending captures against the daily limit and
    * send them. A batch that would pass the limit is refused whole with

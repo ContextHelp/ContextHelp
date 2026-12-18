@@ -55,8 +55,13 @@ export interface LookupWorkerDeps {
 /** How a server answered the history probe. */
 type Probe = 'confirmed' | 'refused';
 
-/** A page lookup: why nothing was sent, or what the server holds for the page. */
-export type PageLookup = { blocked: PageBlock } | { blocked?: undefined; url: string; total: number; objectIds: string[] };
+/**
+ * A page lookup: why nothing was sent, or what the server holds for the
+ * page; `keyedId` names the page object (see `LookupEntry.keyedId`).
+ */
+export type PageLookup =
+  | { blocked: PageBlock }
+  | { blocked?: undefined; url: string; total: number; objectIds: string[]; keyedId?: string };
 
 /** A related search for a page's object: why nothing was sent, or the objects found (the object itself left out). */
 export type RelatedLookup = { blocked: PageBlock } | { blocked?: undefined; items: KnowledgeObject[] };
@@ -220,7 +225,7 @@ export class LookupWorker implements LookupService {
     const { url, ctx } = gate;
     const scope: LookupScope = { serverOrigin: originOf(ctx.serverUrl), profile: ctx.profile };
     const hit = await this.deps.store.fresh(url, scope);
-    if (hit) return { url, total: hit.total, objectIds: hit.objectIds };
+    if (hit) return { url, total: hit.total, objectIds: hit.objectIds, ...(hit.keyedId ? { keyedId: hit.keyedId } : {}) };
 
     const key = JSON.stringify([scope.serverOrigin, scope.profile, url]);
     const pending = this.inflight.get(key);
@@ -252,12 +257,13 @@ export class LookupWorker implements LookupService {
   }
 
   /**
-   * The rules about the server alone, page or not: lookups on, the server
-   * on this computer, not known to record history. Null when all allow it.
+   * The rules about the server alone, page or not: the server on this
+   * computer (asked first: lookups cannot be turned on for any other),
+   * lookups on, not known to record history. Null when all allow it.
    */
   private serverGate(ctx: LookupContext): PageBlock | null {
-    if (!ctx.lookupsEnabled) return 'lookups-off';
-    if (!isLocalhost(ctx.serverUrl) || !inEffect(ctx)) return 'remote-server';
+    if (!isLocalhost(ctx.serverUrl)) return 'remote-server';
+    if (!inEffect(ctx)) return 'lookups-off';
     if (this.probes.get(originOf(ctx.serverUrl)) === 'refused') return 'history-recorded';
     return null;
   }
@@ -531,11 +537,13 @@ export class LookupWorker implements LookupService {
       return { blocked: 'history-recorded' };
     }
     const objectIds = res.data.map((o) => o.id);
-    const answer = { url, total: res.total, objectIds };
+    // A page capture to the profile updates the object under the URL's key there; with no profile the server picks one.
+    const keyed = scope.profile ? res.data.find((o) => o.source_key === url && o.profile_id === scope.profile) : undefined;
+    const answer = { url, total: res.total, objectIds, ...(keyed ? { keyedId: keyed.id } : {}) };
     // The page was dropped meanwhile: the answer may predate what dropped
     // it, so it goes to those who asked before, and is not kept.
     if (flight.dropped) return answer;
-    await this.deps.store.put({ urlNormalized: url, total: res.total, objectIds, ...scope });
+    await this.deps.store.put({ urlNormalized: url, total: res.total, objectIds, ...(keyed ? { keyedId: keyed.id } : {}), ...scope });
     // Wiped or dropped while it was being written: not kept either.
     if (epoch !== this.epoch || flight.dropped) {
       await this.deps.store.invalidate(url);

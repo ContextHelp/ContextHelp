@@ -242,7 +242,11 @@ export function RecentView() {
   if (recent.error != null) body = <ReadError error={recent.error} />;
   else if (recent.isLoading) body = <Skeleton role="status" aria-label="Loading" className="h-16 w-full" />;
   else if (recent.rows.length === 0) {
-    body = <EmptyState title="No captures yet" description="Captures you make show up here, with their status." />;
+    body = (
+      <EmptyState title="No captures yet" headingLevel={3}>
+        Captures you make show up here, with their status.
+      </EmptyState>
+    );
   } else {
     body = (
       <>
@@ -263,8 +267,8 @@ export function RecentView() {
           // Only the latest captures are here: say so, and offer the server's search.
           <EmptyState
             framed={false}
+            headingLevel={3}
             title={`No recent captures match "${query.trim()}"`}
-            description="Only your latest captures are listed here."
             action={
               <>
                 <Button
@@ -290,7 +294,9 @@ export function RecentView() {
                 </Button>
               </>
             }
-          />
+          >
+            Only your latest captures are listed here.
+          </EmptyState>
         ) : (
           <>
             {groups.others.map(({ origin, rows }) => {

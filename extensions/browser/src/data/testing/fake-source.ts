@@ -165,7 +165,7 @@ export function fakeSource(data: FakeData = {}): FakeSource {
     },
     thisPage: {
       view: (params) =>
-        call('thisPage.view', `profile=${params?.profile ?? ''}`, () => data.page ?? { title: 'Untitled', total: 0 }),
+        call('thisPage.view', `profile=${params?.profile ?? ''}`, () => data.page ?? { url: 'https://example.com/post', title: 'Untitled', total: 0 }),
       related: (params) =>
         call('thisPage.related', `${params.objectId} profile=${params.profile ?? ''}`, () => data.pageRelated?.[params.objectId] ?? { items: [] }),
       captures: (params) =>

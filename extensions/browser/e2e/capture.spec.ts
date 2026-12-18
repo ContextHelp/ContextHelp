@@ -85,15 +85,15 @@ async function pickIn(page: Page, selector: string) {
 }
 
 // Picking stages the element in the Element tab; nothing is sent until
-// Clip element, which sends it once with the note and tag typed after the pick.
-test('pick element: staged without a send; Clip element sends it once with the note and tag', async ({ extension, server, site, page }) => {
+// Capture element, which sends it once with the note and tag typed after the pick.
+test('pick element: staged without a send; Capture element sends it once with the note and tag', async ({ extension, server, site, page }) => {
   await configure(extension, server);
   await page.goto(site.article);
   const panel = await openPanel(extension, page);
 
   await panel.getByRole('tab', { name: 'Element' }).click();
   await expect(panel.getByRole('region', { name: 'Current page' })).toContainText(ARTICLE_TITLE);
-  const clip = panel.getByRole('button', { name: 'Clip element' });
+  const clip = panel.getByRole('button', { name: 'Capture element' });
   await expect(clip).toBeDisabled();
 
   await panel.getByRole('button', { name: 'Pick element' }).click();
@@ -123,7 +123,7 @@ test('pick element: staged without a send; Clip element sends it once with the n
 });
 
 // Pick again replaces the staged element; Clear removes it and turns
-// Clip element off. Neither sends anything.
+// Capture element off. Neither sends anything.
 test('pick element: pick again replaces it, clear removes it, nothing sent', async ({ extension, server, site, page }) => {
   await configure(extension, server);
   await page.goto(site.article);
@@ -142,7 +142,7 @@ test('pick element: pick again replaces it, clear removes it, nothing sent', asy
 
   await panel.getByRole('button', { name: 'Clear' }).click();
   await expect(picked).toHaveCount(0);
-  await expect(panel.getByRole('button', { name: 'Clip element' })).toBeDisabled();
+  await expect(panel.getByRole('button', { name: 'Capture element' })).toBeDisabled();
   await expect(panel.getByRole('button', { name: 'Pick element' })).toBeEnabled();
   expect(server.proxy.count('POST', '/api/v1/capture/element')).toBe(0);
 });
@@ -181,18 +181,19 @@ test('in a popup window: follows the last focused normal window, takes its route
 });
 
 /**
- * Clip the page in `page` from `panel` with an entity mention in Hints, then
- * check the panel still shows its views once the server has stored the
- * object: the confirmation, and This page with the mention. The server
- * sends an object's mentions as URI records, not strings.
+ * Capture the page in `page` from `panel` with an entity mention in Hints,
+ * then check the panel still shows its views once the server has stored
+ * the object: the confirmation, and Captured before with the mention in
+ * Details. The server sends an object's mentions as URI records, not strings.
  */
 async function clipWithMention(panel: Page, server: Server, article: string) {
   await panel.getByRole('tab', { name: 'Page' }).click();
   await panel.getByRole('combobox', { name: 'Hints' }).fill('@person.ada ');
   await clipPage(panel);
   await expect.poll(async () => (await searchBySource(server, article)).data?.length ?? 0).toBe(1);
-  const thisPage = panel.getByRole('region', { name: 'This page' });
-  await expect(thisPage.getByRole('button', { name: '@person/ada' })).toBeVisible();
+  const banner = panel.getByRole('region', { name: 'Captured before' });
+  await banner.getByRole('button', { name: 'Details' }).click();
+  await expect(banner.getByRole('button', { name: '@person/ada' })).toBeVisible();
   await expect(panel.getByRole('status').filter({ hasText: 'Captured.' })).toBeVisible();
   await expect(panel.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: 'Recent' })).toBeVisible();
   await expect(panel.getByRole('alert')).toHaveCount(0);

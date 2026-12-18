@@ -60,6 +60,8 @@ describe('page lookups for the sidebar', () => {
   it.each<[string, Partial<LookupContext>, string]>([
     ['lookups off', { lookupsEnabled: false }, 'lookups-off'],
     ['a server not on this computer', { serverUrl: 'https://ctxt.example.test' }, 'remote-server'],
+    // Turning lookups on would not help: they stay off for such a server.
+    ['a server not on this computer, lookups off', { serverUrl: 'https://ctxt.example.test', lookupsEnabled: false }, 'remote-server'],
     ['the domain denied', { domainDeny: ['example.com'] }, 'domain'],
     ['the domain not on the allow list', { domainAllow: ['other.test'] }, 'domain'],
   ])('%s: sends nothing at all, not even the probe, and says why', async (_, over, reason) => {

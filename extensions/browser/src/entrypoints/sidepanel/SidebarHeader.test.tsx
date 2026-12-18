@@ -303,7 +303,7 @@ describe('sidebar header: refetch with the profile', () => {
   it('search and this page are read again with the new profile', async () => {
     const w = setup({
       results: { personal: [object('a')], work: [object('b', { summaries: ['From work'] })] },
-      page: { title: 'P', total: 1, object: object('p1') },
+      page: { url: 'https://example.com/post', title: 'P', total: 1, object: object('p1') },
     });
     await ready();
     await act(async () => {

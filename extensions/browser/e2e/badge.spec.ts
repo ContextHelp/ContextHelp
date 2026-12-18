@@ -74,7 +74,7 @@ test('queued while the server is down: amber count over the page count', async (
 
   await server.dpkms.stop();
   await panel.getByRole('tab', { name: 'Page' }).click();
-  await panel.getByRole('button', { name: 'Clip page' }).click();
+  await panel.getByRole('button', { name: 'Capture page' }).click();
   await expect
     .poll(() => badgeState(extension, site.article))
     .toEqual({ text: '1', background: BADGE_QUEUED.background, title: '1 capture queued' });
@@ -85,7 +85,7 @@ test('a rejected token: red "!"', async ({ extension, server, site, page }) => {
   await page.goto(site.article);
   const panel = await openPanel(extension, page);
   await panel.getByRole('tab', { name: 'Page' }).click();
-  await panel.getByRole('button', { name: 'Clip page' }).click();
+  await panel.getByRole('button', { name: 'Capture page' }).click();
   await expect
     .poll(() => badgeState(extension, site.article))
     .toEqual({ text: '!', background: BADGE_ERROR.background, title: BADGE_TITLE });

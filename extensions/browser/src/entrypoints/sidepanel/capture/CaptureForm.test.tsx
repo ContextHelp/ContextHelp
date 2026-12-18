@@ -1,12 +1,11 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { fakeSource, type FakeData } from '../../../data/testing/fake-source';
+import { fakeSource, object, type FakeData } from '../../../data/testing/fake-source';
 import { installDomShims } from '../../../ui/testing/dom';
 import { memoryRouteStore, memorySwitcherStore } from '../../../worker/testing/navigator';
 import type { Capture } from '../../../models/captures';
 import { CaptureOff, CaptureRefused } from '../../../models/outbound';
 import type { Page } from '../../../page';
-import { LimitReached, type CaptureRequest, type PickedElement } from '../../../services/contracts';
-import type { InboxNote } from '../../../services/inbox';
+import { LimitReached, type CaptureRequest, type PickedElement, type SelectionPeek } from '../../../services/contracts';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 installDomShims();
@@ -20,7 +19,7 @@ jest.mock('../../../settings', () => ({
 }));
 
 import { Sidebar } from '../Sidebar';
-import { CaptureForm, NOTE_REFUSED, PICKED_ELSEWHERE, NOTE_SOURCE, NOTE_TEXT_HINT, OWNER_NOTE_HINT, RESTRICTED_NOTE_HINT, type FormServices } from './CaptureForm';
+import { CaptureForm, PICKED_ELSEWHERE, OWNER_NOTE_HINT, RESTRICTED_NOTE_HINT, capturedHere, shortUrl, LOOKUPS_ON, type FormServices } from './CaptureForm';
 import { stanceName } from '../../../ui/testing/stance';
 
 const PAGE: Page = { tabId: 5, title: 'A post', url: 'https://example.com/post', captureUrl: 'https://example.com/post' };
@@ -38,7 +37,9 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
   let settingsChanged = () => undefined as void;
   const calls: string[] = [];
   const requests: CaptureRequest[] = [];
-  const notes: InboxNote[] = [];
+  const lookups = { answer: true, calls: 0 };
+  /** What the Selection tab reads from the page; null: the page could not be read. */
+  const selected: { peek: SelectionPeek | null; until?: Promise<unknown> } = { peek: { text: 'a quoted line', length: 13 } };
   const previews: string[] = [];
   let fail: unknown;
   /** What the next picks answer, in order; the last one repeats. */
@@ -68,13 +69,15 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
         if (next instanceof Error) throw next;
         return next;
       },
+      selection: async () => {
+        await selected.until;
+        return selected.peek;
+      },
     },
-    inbox: {
-      send: async (n) => {
-        calls.push('inbox.send');
-        notes.push(n);
-        if (fail) throw fail;
-        return { captureId: 'n1' };
+    lookups: {
+      turnOn: async () => {
+        lookups.calls += 1;
+        return lookups.answer;
       },
     },
     suggest: { draft: async () => null, prefix: async () => null },
@@ -125,8 +128,9 @@ function setup(data: FakeData = {}, first: Page = PAGE) {
   return {
     calls,
     requests,
-    notes,
     previews,
+    lookups,
+    selected,
     source,
     access,
     switchTo,
@@ -167,7 +171,7 @@ describe('capture form: profile', () => {
     const w = setup({ activeProfile: 'work' });
     await ready();
     await waitFor(() => expect(footer('work')).toBeTruthy());
-    fireEvent.click(submitButton('Clip page'));
+    fireEvent.click(submitButton('Capture page'));
     await waitFor(() => expect(w.requests).toHaveLength(1));
     expect(w.requests[0].meta).not.toHaveProperty('profile');
   });
@@ -176,7 +180,7 @@ describe('capture form: profile', () => {
     const w = setup();
     await ready();
     expect(footer('default profile')).toBeTruthy();
-    fireEvent.click(submitButton('Clip page'));
+    fireEvent.click(submitButton('Capture page'));
     await waitFor(() => expect(w.requests).toHaveLength(1));
     expect(w.requests[0].meta).not.toHaveProperty('profile');
   });
@@ -187,30 +191,24 @@ describe('capture form: profile', () => {
     expect(screen.getByText('Default profile setting unreadable, re-save in options.')).toBeTruthy();
   });
 
-  it('after a switch in the footer: it shows the new target; neither clip nor note names a profile', async () => {
+  it('after a switch in the footer: it shows the new target; the capture names no profile', async () => {
     const w = setup({ activeProfile: 'personal' });
     await ready();
     await waitFor(() => expect(footer('personal')).toBeTruthy());
     fireEvent.keyDown(footer('personal'), { key: 'Enter' });
     fireEvent.keyDown(screen.getByRole('menu'), { key: '2' });
     await waitFor(() => expect(footer('work')).toBeTruthy());
-    fireEvent.click(submitButton('Clip page'));
+    fireEvent.click(submitButton('Capture page'));
     await screen.findByText('Captured.');
     expect(w.requests[0].meta).not.toHaveProperty('profile');
-
-    pickTab('Note');
-    fireEvent.change(await screen.findByLabelText('Text'), { target: { value: 'a thought' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send to inbox' }));
-    await screen.findByText('Note captured.');
-    expect(w.notes[0]).not.toHaveProperty('profile');
   });
 });
 
 describe('capture form: clip', () => {
-  it('Clip page requests a page capture of the active tab, then submits exactly it', async () => {
+  it('Capture page requests a page capture of the active tab, then submits exactly it', async () => {
     const w = setup();
     await ready();
-    fireEvent.click(submitButton('Clip page'));
+    fireEvent.click(submitButton('Capture page'));
     await screen.findByText('Captured.');
     expect(sends(w.calls)).toEqual(['access https://example.com/post', 'request page tab=5', 'submit c1']);
   });
@@ -223,7 +221,7 @@ describe('capture form: clip', () => {
     // fireEvent runs the handler synchronously: the request is already made
     // when it returns, with no await before it (Firefox drops the user
     // action after one), and nothing has been sent.
-    fireEvent.click(submitButton('Clip page'));
+    fireEvent.click(submitButton('Capture page'));
     expect(sends(w.calls)).toEqual(['access https://example.com/post']);
     // The worker is asked only once the prompt is answered.
     await act(async () => undefined);
@@ -241,7 +239,7 @@ describe('capture form: clip', () => {
     await ready();
     w.access.answer = answer();
     w.access.answer.catch(() => undefined);
-    fireEvent.click(submitButton('Clip page'));
+    fireEvent.click(submitButton('Capture page'));
     await waitFor(() => expect(sends(w.calls)).toEqual(['access https://example.com/post', 'request page tab=5', 'submit c1']));
   });
 
@@ -255,18 +253,18 @@ describe('capture form: clip', () => {
     expect(w.requests[0].meta.hints).toEqual(['reading']);
   });
 
-  it('Highlight tab: requests a selection capture', async () => {
+  it('Selection tab: requests a selection capture', async () => {
     const w = setup();
     await ready();
-    pickTab('Highlight');
-    fireEvent.click(await screen.findByRole('button', { name: 'Clip selection' }));
+    pickTab('Selection');
+    fireEvent.click(await screen.findByRole('button', { name: 'Capture selection' }));
     await waitFor(() => expect(sends(w.calls)).toEqual(['access https://example.com/post', 'request selection tab=5', 'submit c1']));
   });
 
   it('a page that cannot be captured: says so, submit off', async () => {
     setup({}, { tabId: 5, title: 'Extensions', url: 'chrome://extensions' });
     await screen.findByText('Only http and https pages can be captured.');
-    expect((submitButton('Clip page') as HTMLButtonElement).disabled).toBe(true);
+    expect((submitButton('Capture page') as HTMLButtonElement).disabled).toBe(true);
   });
 
   it.each([
@@ -277,111 +275,10 @@ describe('capture form: clip', () => {
     const w = setup();
     await ready();
     w.failWith(err);
-    fireEvent.click(submitButton('Clip page'));
+    fireEvent.click(submitButton('Capture page'));
     const alert = await screen.findByRole('alert');
     expect(alert.textContent).toBe(text);
     expect(alert.textContent).not.toMatch(/https?:|example/);
-  });
-});
-
-describe('capture form: note to inbox', () => {
-  it('sends the text with hints, note and profile; the button waits for text', async () => {
-    const w = setup({ activeProfile: 'work' });
-    await ready();
-    pickTab('Note');
-    const send = await screen.findByRole('button', { name: 'Send to inbox' });
-    expect((send as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'compare with the 2019 paper' } });
-    fireEvent.change(screen.getByRole('combobox', { name: 'Hints' }), { target: { value: '#reading @project.ctxt' } });
-    fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'why I kept it' } });
-    fireEvent.click(send);
-    await screen.findByText('Note captured.');
-    expect(w.notes).toEqual([
-      { tabId: 5, content: 'compare with the 2019 paper', note: 'why I kept it', hints: ['reading'], mentions: ['@project.ctxt'] },
-    ]);
-    expect(w.requests).toEqual([]);
-    // A note reads nothing from the page: no grant asked for.
-    expect(sends(w.calls)).toEqual(['inbox.send']);
-  });
-
-  it('shows the source URL that will be sent, before submit: a Source section, the caption under the URL', async () => {
-    setup();
-    await ready();
-    pickTab('Note');
-    const panel = await screen.findByRole('tabpanel', { name: 'Note' });
-    const section = await within(panel).findByRole('region', { name: 'Source' });
-    const url = within(section).getByText('https://example.com/post');
-    const caption = within(section).getByText(NOTE_SOURCE);
-    expect(url.compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(section.getAttribute('aria-describedby')).toBe(caption.id);
-    expect(within(panel).getByLabelText('Text')).toBeTruthy();
-  });
-
-  it('other tabs keep the current-page section, no source caption', async () => {
-    setup();
-    await ready();
-    expect(await screen.findByRole('region', { name: 'Current page' })).toBeTruthy();
-    expect(screen.queryByText(NOTE_SOURCE)).toBeNull();
-  });
-
-  it.each([
-    ['no URL', { tabId: 5, title: 'New tab', url: '' }, '(no URL)'],
-    ['a page that cannot be captured', { tabId: 5, title: 'Extensions', url: 'chrome://extensions' }, 'chrome://extensions'],
-  ] as const)('%s: shows it and why, submit off with text', async (_, page, shown) => {
-    const w = setup({}, page);
-    pickTab('Note');
-    const panel = await screen.findByRole('tabpanel', { name: 'Note' });
-    await waitFor(() => expect(within(panel).getByText(shown)).toBeTruthy());
-    const refusal = within(panel).getByText(NOTE_REFUSED);
-    expect(refusal.textContent).not.toMatch(/:\/\/|example|extensions/);
-    expect(within(panel).queryByText('Only http and https pages can be captured.')).toBeNull();
-    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'a thought' } });
-    const send = screen.getByRole('button', { name: 'Send to inbox' }) as HTMLButtonElement;
-    expect(send.disabled).toBe(true);
-    fireEvent.click(send);
-    await act(async () => undefined);
-    expect(w.notes).toEqual([]);
-  });
-
-  it.each([
-    ['no URL', { tabId: 5, title: 'New tab', url: '' }],
-    ['a refused page', { tabId: 5, title: 'Extensions', url: 'chrome://extensions' }],
-  ] as const)('%s: no source caption, since no URL is sent', async (_, page) => {
-    setup({}, page);
-    pickTab('Note');
-    const panel = await screen.findByRole('tabpanel', { name: 'Note' });
-    await within(panel).findByText(NOTE_REFUSED);
-    const section = within(panel).getByRole('region', { name: 'Source' });
-    expect(within(section).queryByText(NOTE_SOURCE)).toBeNull();
-    expect(section.hasAttribute('aria-describedby')).toBe(false);
-  });
-
-  it('sends the tab it shows: after another tab becomes active, that one', async () => {
-    const w = setup();
-    await ready();
-    pickTab('Note');
-    await w.switchTo({ tabId: 9, title: 'Other', url: 'https://other.test/read', captureUrl: 'https://other.test/read' });
-    const panel = await screen.findByRole('tabpanel', { name: 'Note' });
-    await waitFor(() => expect(within(panel).getByText('https://other.test/read')).toBeTruthy());
-    fireEvent.change(screen.getByLabelText('Text'), { target: { value: 'a thought' } });
-    fireEvent.click(screen.getByRole('button', { name: 'Send to inbox' }));
-    await screen.findByText('Note captured.');
-    expect(w.notes.map((n) => n.tabId)).toEqual([9]);
-  });
-
-  it('note copy, word for word', () => {
-    expect(NOTE_SOURCE).toBe("This page's URL is sent with the text.");
-    expect(NOTE_TEXT_HINT).toBe('Saved as the inbox item; people it is shared with can read it.');
-    expect(NOTE_REFUSED).toBe('Notes can only be sent from an http or https page.');
-  });
-
-  it('the text says it is saved as the inbox item', async () => {
-    setup();
-    await ready();
-    pickTab('Note');
-    const text = await screen.findByLabelText('Text');
-    const id = text.getAttribute('aria-describedby')!;
-    expect(document.getElementById(id)?.textContent).toBe(NOTE_TEXT_HINT);
   });
 });
 
@@ -402,7 +299,7 @@ describe('capture form: stance', () => {
     mockFailed.add('defaultHighlightStance');
     setup();
     await ready();
-    pickTab('Highlight');
+    pickTab('Selection');
     await waitFor(() => expect(screen.getByRole('radiogroup', { name: 'Stance' })).toBeTruthy());
     const checked = within(screen.getByRole('radiogroup', { name: 'Stance' }))
       .getAllByRole('radio')
@@ -410,17 +307,17 @@ describe('capture form: stance', () => {
     expect(checked).toEqual([]);
   });
 
-  it('unset on page, element and note unless picked: nothing sent', async () => {
+  it('unset on page and element unless picked: nothing sent', async () => {
     const w = setup();
     await ready();
     expect(screen.getByText('optional · none set')).toBeTruthy();
-    fireEvent.click(submitButton('Clip page'));
+    fireEvent.click(submitButton('Capture page'));
     await waitFor(() => expect(w.requests).toHaveLength(1));
     expect(w.requests[0].meta).not.toHaveProperty('stance');
     pickTab('Element');
     fireEvent.click(await screen.findByRole('button', { name: 'Pick element' }));
     await screen.findByRole('region', { name: 'Picked element' });
-    fireEvent.click(submitButton('Clip element'));
+    fireEvent.click(submitButton('Capture element'));
     await waitFor(() => expect(w.requests).toHaveLength(2));
     expect(w.requests[1].meta).not.toHaveProperty('stance');
   });
@@ -429,7 +326,7 @@ describe('capture form: stance', () => {
     const w = setup();
     await ready();
     fireEvent.click(stanceRadio('Lean disagree'));
-    fireEvent.click(submitButton('Clip page'));
+    fireEvent.click(submitButton('Capture page'));
     await waitFor(() => expect(w.requests).toHaveLength(1));
     expect(w.requests[0].meta.stance).toBe('lean-disagree');
   });
@@ -437,10 +334,10 @@ describe('capture form: stance', () => {
   it('a highlight starts at its default from options, shown picked and changeable before sending', async () => {
     const w = setup();
     await ready();
-    pickTab('Highlight');
+    pickTab('Selection');
     await waitFor(() => expect(stanceRadio('Neutral').getAttribute('aria-checked')).toBe('true'));
     fireEvent.click(stanceRadio('Neutral')); // picked again: none
-    fireEvent.click(screen.getByRole('button', { name: 'Clip selection' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Capture selection' }));
     await waitFor(() => expect(w.requests).toHaveLength(1));
     expect(w.requests[0].meta).not.toHaveProperty('stance');
   });
@@ -453,11 +350,11 @@ describe('capture form: stance', () => {
     await w.settingsSaved();
     await waitFor(() => expect(stanceRadio('Agree').getAttribute('aria-checked')).toBe('true'));
     fireEvent.click(stanceRadio('Disagree'));
-    fireEvent.click(submitButton('Clip page'));
+    fireEvent.click(submitButton('Capture page'));
     await screen.findByText('Captured.');
     expect(w.requests[0].meta.stance).toBe('disagree');
     await waitFor(() => expect(stanceRadio('Agree').getAttribute('aria-checked')).toBe('true'));
-    fireEvent.click(submitButton('Clip page'));
+    fireEvent.click(submitButton('Capture page'));
     await waitFor(() => expect(w.requests).toHaveLength(2));
     expect(w.requests[1].meta.stance).toBe('agree');
   });
@@ -487,7 +384,7 @@ describe('capture form: keyboard', () => {
       screen.getByLabelText('Note (optional)'),
       within(screen.getByRole('radiogroup', { name: 'Stance' })).getAllByRole('radio')[0],
       screen.getByRole('button', { name: /^Saving to / }),
-      submitButton('Clip page'),
+      submitButton('Capture page'),
     ];
     for (let i = 1; i < order.length; i++) {
       expect(order[i - 1].compareDocumentPosition(order[i]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -508,7 +405,7 @@ describe('capture form: ingest preview', () => {
     const w = setup();
     await ready();
     await waitFor(() => expect(w.previews).toEqual(['hold 5']));
-    pickTab('Highlight');
+    pickTab('Selection');
     await waitFor(() => expect(w.previews).toEqual(['hold 5', 'release 5']));
     pickTab('Page');
     await waitFor(() => expect(w.previews).toEqual(['hold 5', 'release 5', 'hold 5']));
@@ -518,7 +415,7 @@ describe('capture form: ingest preview', () => {
     const w = setup();
     await ready();
     await waitFor(() => expect(w.previews).toEqual(['hold 5']));
-    fireEvent.click(submitButton('Clip page'));
+    fireEvent.click(submitButton('Capture page'));
     await screen.findByText('Captured.');
     expect(w.previews).toEqual(['hold 5', 'release 5']);
     fireEvent.change(screen.getByLabelText('Note (optional)'), { target: { value: 'x' } });
@@ -529,7 +426,7 @@ describe('capture form: ingest preview', () => {
     const w = setup();
     await ready();
     w.failWith(new CaptureOff());
-    fireEvent.click(submitButton('Clip page'));
+    fireEvent.click(submitButton('Capture page'));
     await screen.findByRole('alert');
     await waitFor(() => expect(w.previews).toEqual(['hold 5', 'release 5', 'hold 5']));
   });
@@ -567,7 +464,7 @@ describe('capture form: ingest preview', () => {
 
 describe('capture form: Element tab, the pick staged until submit', () => {
   const picked = () => screen.queryByRole('region', { name: 'Picked element' });
-  const clip = () => submitButton('Clip element') as HTMLButtonElement;
+  const clip = () => submitButton('Capture element') as HTMLButtonElement;
 
   async function pickOne(w: ReturnType<typeof setup>) {
     fireEvent.click(await screen.findByRole('button', { name: 'Pick element' }));
@@ -708,5 +605,226 @@ describe('capture form: Element tab, the pick staged until submit', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Pick element' }));
     expect((await screen.findByRole('alert')).textContent).toBe('Something went wrong. Try again.');
     expect(picked()).toBeNull();
+  });
+});
+
+describe('capture form: kind tabs', () => {
+  it('Page, Selection and Element, in that order; no quick note', async () => {
+    setup();
+    await ready();
+    // The form's own tabs, not the panel's Capture / Recent nav around it.
+    const nav = screen.getByRole('tablist', { name: 'Views' });
+    const kinds = screen.getAllByRole('tab').filter((t) => !nav.contains(t));
+    expect(kinds.map((t) => t.textContent)).toEqual(['Page', 'Selection', 'Element']);
+    expect(screen.queryByLabelText('Text')).toBeNull();
+  });
+
+  it('the page is named by its title and its address without the scheme', async () => {
+    setup();
+    await ready();
+    const page = screen.getAllByRole('region', { name: 'Current page' })[0];
+    expect(page.textContent).toBe('A postexample.com/post');
+  });
+});
+
+describe('capture form: Page tab banner and primary label', () => {
+  const CAPTURED = object('p1', { summaries: ['A post'], created_at: '2026-03-01T09:00:00Z' });
+
+  it('the page object for this profile: Captured before, and the button reads Update', async () => {
+    const w = setup({ objects: [CAPTURED], page: { url: PAGE.captureUrl!, title: 'A post', total: 1, object: CAPTURED, keyed: true } });
+    await ready();
+    await screen.findByRole('region', { name: 'Captured before' });
+    expect(submitButton('Update')).toBeTruthy();
+    fireEvent.click(submitButton('Update'));
+    await waitFor(() => expect(w.requests).toHaveLength(1));
+    expect(w.requests[0].kind).toBe('page');
+  });
+
+  it('an object from the page that is not its page object: Captured before, the button stays Capture page', async () => {
+    setup({ objects: [CAPTURED], page: { url: PAGE.captureUrl!, title: 'A post', total: 1, object: CAPTURED } });
+    await ready();
+    await screen.findByRole('region', { name: 'Captured before' });
+    expect(submitButton('Capture page')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
+  });
+
+  it('Update is for the page only: Selection and Element read Capture', async () => {
+    setup({ objects: [CAPTURED], page: { url: PAGE.captureUrl!, title: 'A post', total: 1, object: CAPTURED, keyed: true } });
+    await ready();
+    await screen.findByRole('button', { name: 'Update' });
+    pickTab('Selection');
+    expect(await screen.findByRole('button', { name: 'Capture selection' })).toBeTruthy();
+    pickTab('Element');
+    expect(await screen.findByRole('button', { name: 'Capture element' })).toBeTruthy();
+  });
+
+  it('an answer about another page: no Captured before, the button stays Capture page', async () => {
+    setup({ objects: [CAPTURED], page: { url: 'https://example.com/other', title: 'Other', total: 1, object: CAPTURED, keyed: true } });
+    await ready();
+    await waitFor(() => expect(submitButton('Capture page')).toBeTruthy());
+    expect(screen.queryByRole('region', { name: 'Captured before' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
+  });
+
+  it('a failed read after a tab switch: no banner or Update left from the page before', async () => {
+    const w = setup({ objects: [CAPTURED], page: { url: PAGE.captureUrl!, title: 'A post', total: 1, object: CAPTURED, keyed: true } });
+    await ready();
+    await screen.findByRole('region', { name: 'Captured before' });
+    expect(submitButton('Update')).toBeTruthy();
+    w.source.thisPage!.view = async () => Promise.reject(new Error('worker gone'));
+    const OTHER: Page = { tabId: 6, title: 'Another post', url: 'https://example.com/another', captureUrl: 'https://example.com/another' };
+    await w.switchTo(OTHER);
+    await act(async () => w.source.emit({ kind: 'page' }));
+    await screen.findByText('Another post');
+    await waitFor(() => expect(submitButton('Capture page')).toBeTruthy());
+    expect(screen.queryByRole('region', { name: 'Captured before' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Update' })).toBeNull();
+  });
+
+  it('never captured: no banner, Capture page', async () => {
+    setup();
+    await ready();
+    expect(submitButton('Capture page')).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Captured before' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Page lookups are off' })).toBeNull();
+  });
+
+  it('lookups off: the banner, with when Recent here captured the page; Turn on lookups asks the worker', async () => {
+    const w = setup({
+      page: { blocked: 'lookups-off' },
+      captures: [
+        { id: 'c0', kind: 'page', url: 'https://example.com/other', title: '', profile: '', state: 'sent', serverOrigin: '', createdAt: new Date().toISOString(), updatedAt: '' },
+        { id: 'c1', kind: 'page', url: 'https://example.com/post#top', title: '', profile: '', state: 'done', serverOrigin: '', createdAt: new Date().toISOString(), updatedAt: '' },
+      ],
+    });
+    await ready();
+    const banner = await screen.findByRole('region', { name: 'Page lookups are off' });
+    expect(submitButton('Capture page')).toBeTruthy();
+    fireEvent.click(within(banner).getByRole('button', { name: 'Why?' }));
+    await waitFor(() => expect(banner.textContent).toContain('You captured this page just now (found in Recent on this device).'));
+    fireEvent.click(within(banner).getByRole('button', { name: 'Turn on lookups' }));
+    await waitFor(() => expect(w.lookups.calls).toBe(1));
+  });
+
+  it('Turn on lookups that works: focus moves to what replaces the banner, and a status says lookups are on', async () => {
+    const CAPTURED_ON = object('p1', { summaries: ['A post'], created_at: '2026-03-01T09:00:00Z' });
+    const w = setup({ objects: [CAPTURED_ON], page: { blocked: 'lookups-off' } });
+    await ready();
+    const banner = await screen.findByRole('region', { name: 'Page lookups are off' });
+    const button = within(banner).getByRole('button', { name: 'Turn on lookups' });
+    button.focus();
+    // The worker saves the setting; the page is read again and now found.
+    w.source.thisPage!.view = async () => ({ url: PAGE.captureUrl!, title: 'A post', total: 1, object: CAPTURED_ON, keyed: true });
+    fireEvent.click(button);
+    await waitFor(() => expect(w.lookups.calls).toBe(1));
+    await act(async () => w.source.emit({ kind: 'page' }));
+    const found = await screen.findByRole('region', { name: 'Captured before' });
+    await waitFor(() => expect(found.parentElement!.contains(document.activeElement) || document.activeElement === found.parentElement).toBe(true));
+    expect(screen.getAllByRole('status').some((el) => el.textContent === LOOKUPS_ON)).toBe(true);
+  });
+
+  it('Turn on lookups refused: focus stays on the button, no status that lookups are on', async () => {
+    const w = setup({ page: { blocked: 'lookups-off' } });
+    w.lookups.answer = false;
+    await ready();
+    const banner = await screen.findByRole('region', { name: 'Page lookups are off' });
+    const button = within(banner).getByRole('button', { name: 'Turn on lookups' });
+    button.focus();
+    fireEvent.click(button);
+    await waitFor(() => expect(w.lookups.calls).toBe(1));
+    await waitFor(() => expect(button.textContent).toBe('Turn on lookups'));
+    expect(document.activeElement).toBe(button);
+    expect(screen.getAllByRole('status').some((el) => el.textContent === LOOKUPS_ON)).toBe(false);
+  });
+
+  it('lookups off: Open in settings shows the options in the panel', async () => {
+    setup({ page: { blocked: 'lookups-off' } });
+    await ready();
+    const banner = await screen.findByRole('region', { name: 'Page lookups are off' });
+    expect(within(banner).getByRole('button', { name: /Open in settings/ })).toBeTruthy();
+  });
+
+  it('any other reason nothing was looked up: no banner', async () => {
+    setup({ page: { blocked: 'remote-server' } });
+    await ready();
+    await waitFor(() => expect(submitButton('Capture page')).toBeTruthy());
+    expect(screen.queryByRole('region', { name: 'Page lookups are off' })).toBeNull();
+  });
+});
+
+describe('capture form: Selection tab', () => {
+  it('shows the selected text and sends a selection capture', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Selection');
+    const region = await screen.findByRole('region', { name: 'Selected text' });
+    expect(region.textContent).toContain('a quoted line');
+    fireEvent.click(submitButton('Capture selection'));
+    await waitFor(() => expect(w.requests).toHaveLength(1));
+    expect(w.requests[0].kind).toBe('selection');
+  });
+
+  it('nothing selected: the empty state, submit off', async () => {
+    const w = setup();
+    w.selected.peek = { text: '', length: 0 };
+    await ready();
+    pickTab('Selection');
+    await screen.findByRole('region', { name: 'Select text on the page' });
+    expect((submitButton('Capture selection') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('before the first read answers: loading, submit off until the text is there', async () => {
+    const w = setup();
+    let answer = () => undefined as void;
+    w.selected.until = new Promise<void>((r) => (answer = r));
+    await ready();
+    pickTab('Selection');
+    await screen.findByRole('status', { name: 'Loading' });
+    expect((submitButton('Capture selection') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(submitButton('Capture selection'));
+    await act(async () => answer());
+    await screen.findByRole('region', { name: 'Selected text' });
+    expect((submitButton('Capture selection') as HTMLButtonElement).disabled).toBe(false);
+    expect(w.requests).toHaveLength(0);
+  });
+
+  it('a page that cannot be read: the hint only, submit stays on (the capture reads the selection itself)', async () => {
+    const w = setup();
+    w.selected.peek = null;
+    await ready();
+    pickTab('Selection');
+    await waitFor(() => expect(screen.queryByRole('status', { name: 'Loading' })).toBeNull());
+    expect(screen.queryByRole('region', { name: 'Selected text' })).toBeNull();
+    expect((submitButton('Capture selection') as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('captured here and the short address', () => {
+  const NOW = Date.parse('2026-12-18T12:00:00Z');
+  const row = (url: string, state: 'sent' | 'done' | 'failed', createdAt: string) =>
+    ({ id: url + state, kind: 'page', url, title: '', profile: '', state, serverOrigin: '', createdAt, updatedAt: createdAt }) as const;
+
+  it('the newest sent capture of the page, by normalized URL', () => {
+    const rows = [
+      row('https://example.com/post', 'failed', '2026-12-18T11:59:00Z'),
+      row('https://example.com/post#a', 'sent', '2026-12-18T09:00:00Z'),
+      row('https://example.com/post', 'done', '2026-12-01T09:00:00Z'),
+    ];
+    expect(capturedHere(rows, 'https://example.com/post', NOW)).toBe('3 hours ago');
+  });
+
+  it('none sent, no URL or no list: null', () => {
+    expect(capturedHere([row('https://example.com/post', 'failed', '2026-12-18T11:00:00Z')], 'https://example.com/post', NOW)).toBeNull();
+    expect(capturedHere([], undefined, NOW)).toBeNull();
+    expect(capturedHere(undefined, 'https://example.com/post', NOW)).toBeNull();
+  });
+
+  it.each([
+    ['https://example.com/', 'example.com'],
+    ['http://localhost:47610/article?x=1', 'localhost:47610/article?x=1'],
+    ['about:blank', 'about:blank'],
+    ['not a url', 'not a url'],
+  ])('%s → %s', (url, short) => {
+    expect(shortUrl(url)).toBe(short);
   });
 });

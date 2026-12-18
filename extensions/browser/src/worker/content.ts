@@ -5,13 +5,16 @@ import {
   CONTENT_OPEN_CARD,
   CONTENT_PAINT,
   CONTENT_PREVIEW,
+  CONTENT_SELECTION,
   CONTENT_UNMARK,
   CONTENT_UNPAINT,
   type ContentProtocol,
   type ExtractKind,
   type ItemsRequest,
   type ItemsScope,
+  MAX_SELECTION_PREVIEW,
   type PreviewRequest,
+  type SelectionPeek,
 } from '../content/protocol';
 import type { PaintRequest, PaintResult } from '../content/repaint/request';
 import type { ContentClient, ExtractOptions } from './capture';
@@ -31,6 +34,9 @@ export const ITEMS_SCOPE_TIMEOUT_MS = 1_000;
 export const ITEMS_ALL_TIMEOUT_MS = 30_000;
 /** Largest count a tab's answer may give: past it the answer is not believed. */
 export const MAX_ITEMS_COUNT = 100_000;
+
+/** How long a selection read waits for the tab; the sidebar shows no preview without it. */
+export const SELECTION_TIMEOUT_MS = 1_000;
 
 /** How long an unmark waits for the tab; the captures are gone either way. */
 export const UNMARK_TIMEOUT_MS = 2_000;
@@ -70,6 +76,13 @@ export interface ContentTabs extends ContentClient {
    * `MAX_ITEMS_COUNT`, else null; null too when no content script answered.
    */
   items(tabId: number, op: ItemsRequest['op'], opts?: { confirmed?: boolean }): Promise<ItemsScope | null>;
+  /**
+   * Ask the tab's top frame what text is selected right now: its start (at
+   * most `MAX_SELECTION_PREVIEW` characters) and its length, checked; ''
+   * and 0 for none. Null when no content script answered or the answer is
+   * not believed. The text stays in the extension.
+   */
+  selection(tabId: number): Promise<SelectionPeek | null>;
 }
 
 const isCount = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v <= MAX_ITEMS_COUNT;
@@ -147,6 +160,17 @@ export function contentClient(
         );
         const { selected, onPage } = (r ?? {}) as { selected?: unknown; onPage?: unknown };
         return isCount(selected) && isCount(onPage) && selected <= onPage ? { selected, onPage } : null;
+      } catch {
+        return null;
+      }
+    },
+    async selection(tabId: number) {
+      try {
+        const r: unknown = await bus.send(CONTENT_SELECTION, {}, { target: { tabId, frameId: 0 }, maxReplays: 0, timeoutMs: SELECTION_TIMEOUT_MS });
+        const { text, length } = (r ?? {}) as { text?: unknown; length?: unknown };
+        if (typeof text !== 'string' || typeof length !== 'number' || !Number.isInteger(length)) return null;
+        const chars = Array.from(text).length;
+        return chars <= MAX_SELECTION_PREVIEW && length >= chars ? { text, length } : null;
       } catch {
         return null;
       }

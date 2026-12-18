@@ -43,7 +43,7 @@ const section = (name: string) => screen.findByRole('region', { name });
 describe('sidebar page sections', () => {
   it('a known page renders its object (title, tags, status, profile) and related by its mentions', async () => {
     const { source } = mount({
-      page: { title: 'Tab title', total: 1, object: KNOWN },
+      page: { url: 'https://example.com/post', title: 'Tab title', total: 1, object: KNOWN },
       pageRelated: { o1: { items: [object('r1', { summaries: ['Related one'] })] } },
     });
     const page = await section('This page');
@@ -59,7 +59,7 @@ describe('sidebar page sections', () => {
   });
 
   it('an unknown page shows its title and no related rows, saying why; sends nothing about it, no title search', async () => {
-    const { source } = mount({ page: { title: 'Rust book', total: 0 } });
+    const { source } = mount({ page: { url: 'https://example.com/post', title: 'Rust book', total: 0 } });
     const page = await section('This page');
     expect(await within(page).findByText('Not captured yet.')).toBeTruthy();
     expect(within(page).getByText('Rust book').closest('.font-serif')).not.toBeNull();
@@ -91,14 +91,14 @@ describe('sidebar page sections', () => {
   });
 
   it('related refused by the worker: its reason in the Related section, no rows', async () => {
-    mount({ page: { title: 'T', total: 1, object: KNOWN }, pageRelated: { o1: { blocked: 'history-recorded' } } });
+    mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN }, pageRelated: { o1: { blocked: 'history-recorded' } } });
     const related = await section('Related');
     expect(await within(related).findByText(BLOCK_REASON['history-recorded'])).toBeTruthy();
     expect(within(related).queryAllByRole('button')).toHaveLength(0);
   });
 
   it('empty states for each section', async () => {
-    mount({ page: { title: 'T', total: 1, object: KNOWN }, pageRelated: { o1: { items: [] } } });
+    mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN }, pageRelated: { o1: { items: [] } } });
     expect(await within(await section('Related')).findByText('Nothing related yet.')).toBeTruthy();
   });
 
@@ -110,7 +110,7 @@ describe('sidebar page sections', () => {
 
   it('a failed related read shows an alert in its section', async () => {
     mount({
-      page: { title: 'T', total: 1, object: KNOWN },
+      page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN },
       failing: { 'thisPage.related': { kind: 'server', status: 500 } },
     });
     const related = await section('Related');
@@ -119,7 +119,7 @@ describe('sidebar page sections', () => {
 
   it('a result opens its object in the panel', async () => {
     const { history } = mount({
-      page: { title: 'T', total: 1, object: KNOWN },
+      page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN },
       pageRelated: { o1: { items: [object('r1', { summaries: ['Related one'] })] } },
     });
     fireEvent.click(await within(await section('Related')).findByRole('button', { name: 'Related one' }));
@@ -127,7 +127,7 @@ describe('sidebar page sections', () => {
   });
 
   it('a mention opens its entity, and the backlinks load on that click', async () => {
-    const { source, history } = mount({ page: { title: 'T', total: 1, object: KNOWN } });
+    const { source, history } = mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN } });
     const page = await section('This page');
     expect(source.calls.some((c) => c.startsWith('entities.backlinks'))).toBe(false);
     fireEvent.click(await within(page).findByRole('button', { name: '@people.ada' }));
@@ -137,14 +137,14 @@ describe('sidebar page sections', () => {
   });
 
   it('the search box opens results in the panel', async () => {
-    const { history } = mount({ page: { title: 'T', total: 0 } });
+    const { history } = mount({ page: { url: 'https://example.com/post', title: 'T', total: 0 } });
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search' }), { target: { value: 'rust' } });
     fireEvent.submit(screen.getByRole('search'));
     await waitFor(() => expect(history.location()).toBe('/browse?q=rust'));
   });
 
   it('the page is read again when the tab changes', async () => {
-    const { source } = mount({ page: { title: 'T', total: 0 } });
+    const { source } = mount({ page: { url: 'https://example.com/post', title: 'T', total: 0 } });
     await section('This page');
     await waitFor(() => expect(source.calls.filter((c) => c.startsWith('thisPage.view'))).toHaveLength(1));
     act(() => source.emit({ kind: 'page' }));
@@ -153,7 +153,7 @@ describe('sidebar page sections', () => {
 
   describe('open in dpkms UI', () => {
     it('shows the link when the server serves its UI, probed once per panel session', async () => {
-      const { source, history } = mount({ page: { title: 'T', total: 1, object: KNOWN }, uiLink: 'http://localhost:8080/ui/' });
+      const { source, history } = mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN }, uiLink: 'http://localhost:8080/ui/' });
       const link = await screen.findByRole('link', { name: 'Open in dpkms UI' });
       expect(link.getAttribute('href')).toBe('http://localhost:8080/ui/');
       expect(link.getAttribute('rel')?.split(' ').sort()).toEqual(['noopener', 'noreferrer']);
@@ -167,7 +167,7 @@ describe('sidebar page sections', () => {
     });
 
     it('no link when the probe answers null', async () => {
-      const { source } = mount({ page: { title: 'T', total: 1, object: KNOWN }, uiLink: null });
+      const { source } = mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN }, uiLink: null });
       await within(await section('This page')).findByText('Known article');
       await waitFor(() => expect(source.calls).toContain('uiLink'));
       expect(screen.queryByRole('link', { name: 'Open in dpkms UI' })).toBeNull();
@@ -197,7 +197,7 @@ describe('this page: captures with stance and note, stance filter, not on page a
   const filter = () => screen.findByRole('radiogroup', { name: 'Filter by stance' });
 
   it('lists every capture from the page with its stance bar and its note beside the stance', async () => {
-    mount({ page: { title: 'T', total: 1, object: KNOWN }, pageCaptures: CAPTURES });
+    mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN }, pageCaptures: CAPTURES });
     const list = await captures();
     const rows = within(list).getAllByRole('listitem');
     expect(rows.map((r) => within(r).getByText(/^quote /).textContent)).toEqual(['quote c1', 'quote c2', 'quote c3', 'quote c4']);
@@ -211,7 +211,7 @@ describe('this page: captures with stance and note, stance filter, not on page a
   });
 
   it("counts match the caller's own captures, those not on the page anymore included; zero values dimmed", async () => {
-    mount({ page: { title: 'T', total: 1, object: KNOWN }, pageCaptures: CAPTURES });
+    mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN }, pageCaptures: CAPTURES });
     const row = await filter();
     expect(within(row).getByRole('radio', { name: 'All 5' })).toBeTruthy();
     expect(within(row).getByRole('radio', { name: 'Agree 2' })).toBeTruthy();
@@ -222,7 +222,7 @@ describe('this page: captures with stance and note, stance filter, not on page a
   });
 
   it('the filter narrows the list to one stance; All brings every capture back', async () => {
-    mount({ page: { title: 'T', total: 1, object: KNOWN }, pageCaptures: CAPTURES });
+    mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN }, pageCaptures: CAPTURES });
     fireEvent.click(within(await filter()).getByRole('radio', { name: 'Agree 2' }));
     const quotes = () => within(screen.getByRole('list', { name: 'Captures from this page' })).queryAllByText(/^quote /).map((e) => e.textContent);
     await waitFor(() => expect(quotes()).toEqual(['quote c1', 'quote c3']));
@@ -232,7 +232,7 @@ describe('this page: captures with stance and note, stance filter, not on page a
   });
 
   it('a stance held only by captures not on the page anymore: the list says none on the page', async () => {
-    mount({ page: { title: 'T', total: 1, object: KNOWN }, pageCaptures: CAPTURES });
+    mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN }, pageCaptures: CAPTURES });
     fireEvent.click(within(await filter()).getByRole('radio', { name: 'Lean disagree 1' }));
     expect(await screen.findByText(NONE_WITH_STANCE)).toBeTruthy();
     expect(within(screen.getByRole('list', { name: NOT_ON_PAGE })).getByText('quote c5')).toBeTruthy();
@@ -240,14 +240,14 @@ describe('this page: captures with stance and note, stance filter, not on page a
   });
 
   it('every capture gone from the page: no empty list and no filter message under All', async () => {
-    mount({ page: { title: 'T', total: 1, object: KNOWN }, pageCaptures: { ...CAPTURES, missing: CAPTURES.items.map((c) => c.id) } });
+    mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN }, pageCaptures: { ...CAPTURES, missing: CAPTURES.items.map((c) => c.id) } });
     await screen.findByRole('list', { name: NOT_ON_PAGE });
     expect(screen.queryByRole('list', { name: 'Captures from this page' })).toBeNull();
     expect(screen.queryByText(NONE_WITH_STANCE)).toBeNull();
   });
 
   it('anchors that did not resolve are listed as not on page anymore, apart from the rest', async () => {
-    mount({ page: { title: 'T', total: 1, object: KNOWN }, pageCaptures: CAPTURES });
+    mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN }, pageCaptures: CAPTURES });
     const gone = await screen.findByRole('list', { name: NOT_ON_PAGE });
     const rows = within(gone).getAllByRole('listitem');
     expect(rows).toHaveLength(1);
@@ -259,7 +259,7 @@ describe('this page: captures with stance and note, stance filter, not on page a
 
   it('highlights past the limit are reported, not listed; the server holding more is said too', async () => {
     mount({
-      page: { title: 'T', total: 1, object: KNOWN },
+      page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN },
       pageCaptures: { ...CAPTURES, missing: [], overLimit: 3, moreOnServer: true },
     });
     const page = await section('This page');
@@ -268,14 +268,14 @@ describe('this page: captures with stance and note, stance filter, not on page a
   });
 
   it('the server holding no more (last page): not said', async () => {
-    mount({ page: { title: 'T', total: 1, object: KNOWN }, pageCaptures: { ...CAPTURES, moreOnServer: false } });
+    mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN }, pageCaptures: { ...CAPTURES, moreOnServer: false } });
     const page = await section('This page');
     await within(page).findByRole('list', { name: 'Captures from this page' });
     expect(within(page).queryByText('The server holds more captures from this page than it sent.')).toBeNull();
   });
 
   it('no captures: says so; a page not captured yet still asks', async () => {
-    const { source } = mount({ page: { title: 'T', total: 0 } });
+    const { source } = mount({ page: { url: 'https://example.com/post', title: 'T', total: 0 } });
     const page = await section('This page');
     expect(await within(page).findByText(NO_CAPTURES)).toBeTruthy();
     expect(screen.queryByRole('radiogroup', { name: 'Filter by stance' })).toBeNull();
@@ -289,14 +289,14 @@ describe('this page: captures with stance and note, stance filter, not on page a
   });
 
   it('the captures read refused by the gate: its reason, no rows', async () => {
-    mount({ page: { title: 'T', total: 1, object: KNOWN }, pageCaptures: { blocked: 'changed' } });
+    mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN }, pageCaptures: { blocked: 'changed' } });
     const page = await section('This page');
     expect(await within(page).findByText(BLOCK_REASON.changed)).toBeTruthy();
     expect(screen.queryByRole('list', { name: 'Captures from this page' })).toBeNull();
   });
 
   it('a failed captures read shows an alert', async () => {
-    mount({ page: { title: 'T', total: 1, object: KNOWN }, failing: { 'thisPage.captures': { kind: 'server', status: 500 } } });
+    mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN }, failing: { 'thisPage.captures': { kind: 'server', status: 500 } } });
     const page = await section('This page');
     expect(await within(page).findByRole('alert', {}, { timeout: 4000 })).toBeTruthy();
   });
@@ -306,7 +306,7 @@ describe('this page: stance spread per mention', () => {
   const SPREAD = { total: 15, byStance: { agree: 5, 'lean-agree': 3, neutral: 2, 'lean-disagree': 1, disagree: 2, none: 2 } };
 
   it("shows the spread for the page object's mentions and runs the matching search in the panel", async () => {
-    const { source, history } = mount({ page: { title: 'T', total: 1, object: KNOWN }, spreads: { 'people.ada': SPREAD } });
+    const { source, history } = mount({ page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN }, spreads: { 'people.ada': SPREAD } });
     const spread = await screen.findByRole('list', { name: 'Stance spread' });
     expect(source.calls).toContain('thisPage.stanceSpread o1 people.ada profile=');
     expect(source.calls).toContain('thisPage.stanceSpread o1 org.acme profile=');
@@ -318,7 +318,7 @@ describe('this page: stance spread per mention', () => {
 
   it(`asks for at most ${SPREAD_MENTIONS} mentions`, async () => {
     const many = object('o1', { mentions: ['@a', '@b', '@c', '@d', '@e'] });
-    const { source } = mount({ objects: [many], page: { title: 'T', total: 1, object: many } });
+    const { source } = mount({ objects: [many], page: { url: 'https://example.com/post', title: 'T', total: 1, object: many } });
     await screen.findByRole('list', { name: 'Stance spread' });
     await waitFor(() => expect(source.calls.filter((c) => c.startsWith('thisPage.stanceSpread'))).toHaveLength(SPREAD_MENTIONS));
     expect(SPREAD_MENTIONS).toBe(3);
@@ -326,7 +326,7 @@ describe('this page: stance spread per mention', () => {
 
   it('hidden for a caller that is not the owner (403 OWNER_ONLY_FIELD)', async () => {
     const { source } = mount({
-      page: { title: 'T', total: 1, object: KNOWN },
+      page: { url: 'https://example.com/post', title: 'T', total: 1, object: KNOWN },
       spreads: { 'people.ada': { ownerOnly: true }, 'org.acme': { ownerOnly: true } },
     });
     await within(await section('This page')).findByText('Known article');
@@ -336,7 +336,7 @@ describe('this page: stance spread per mention', () => {
   });
 
   it('a page not captured yet has no mentions, so no spread is asked for', async () => {
-    const { source } = mount({ page: { title: 'T', total: 0 } });
+    const { source } = mount({ page: { url: 'https://example.com/post', title: 'T', total: 0 } });
     await within(await section('This page')).findByText('Not captured yet.');
     expect(source.calls.some((c) => c.startsWith('thisPage.stanceSpread'))).toBe(false);
   });

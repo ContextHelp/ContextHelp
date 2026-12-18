@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { useRetestConnection } from '../../data/capture-hooks';
 import type { EventFeed } from '../../data/events';
 import { useProfiles, useSession } from '../../data/hooks';
@@ -12,6 +12,7 @@ import { ProfileSwitcher } from '../../ui/composites/ProfileSwitcher';
 import { Skeleton } from '../../ui/primitives/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../ui/primitives/tabs';
 import { FooterSlotProvider } from './footer-action';
+import { OpenOptionsContext } from './open-options';
 import { RenderErrorBoundary } from './RenderError';
 import { SidebarHeader } from './SidebarHeader';
 
@@ -161,8 +162,9 @@ export function Sidebar({ source, routes, switcher, windowId, shortcut, options,
       }),
     [switcher, windowId, history],
   );
-  // The one way into settings: the gear, and the way out of a bad connection.
-  const openSettings = () => setShowOptions(true);
+  // The one way into settings: the gear, the way out of a bad connection,
+  // and the views under it (the capture form's "Open in settings").
+  const openSettings = useCallback(() => setShowOptions(true), []);
   const tab = NAV.find((n) => n.path === location)?.value ?? '';
   const onCapture = location === CAPTURE && !showOptions;
   // The list goes with the footer (a handoff, the nav, settings): Radix reports no close on unmount.
@@ -172,54 +174,56 @@ export function Sidebar({ source, routes, switcher, windowId, shortcut, options,
   return (
     <RenderErrorBoundary>
       <DataProvider source={source} events={events}>
-        <FooterSlotProvider value={onCapture ? slot : null}>
-          {/*
-            Automatic (arrow keys open what they reach) only while a tab is
-            selected; on a view under neither, a tab opens on Enter or Space,
-            so tabbing past the nav never leaves the view.
-          */}
-          <Tabs
-            value={tab}
-            activationMode={tab ? 'automatic' : 'manual'}
-            onValueChange={(v) => history.push(NAV.find((n) => n.value === v)?.path ?? CAPTURE)}
-            className="contents"
-          >
-            <RouteRoot
-              history={history}
-              home={home}
-              view={showOptions ? <SettingsView>{options(() => setShowOptions(false))}</SettingsView> : undefined}
-              header={
-                <>
-                  <SidebarHeader openSettings={openSettings} />
-                  {!showOptions && (
-                    <TabsList variant="line" aria-label="Views" className="px-4" {...ROUTE_NAV}>
-                      {NAV.map((n) => (
-                        <TabsTrigger key={n.value} value={n.value}>
-                          {n.label}
-                        </TabsTrigger>
-                      ))}
-                    </TabsList>
-                  )}
-                </>
-              }
-              frame={(view) =>
-                tab && !showOptions ? (
-                  // No tab stop of its own: Tab from the nav goes into the view, not to a ring round it.
-                  <TabsContent value={tab} tabIndex={-1} className="flex min-w-0 flex-1 flex-col">
-                    {view}
-                  </TabsContent>
-                ) : (
-                  view
-                )
-              }
-              footer={
-                onCapture ? (
-                  <SidebarFooter shortcut={shortcut} open={switching} onOpenChange={setSwitching} slot={setSlot} />
-                ) : undefined
-              }
-            />
-          </Tabs>
-        </FooterSlotProvider>
+        <OpenOptionsContext.Provider value={openSettings}>
+          <FooterSlotProvider value={onCapture ? slot : null}>
+            {/*
+              Automatic (arrow keys open what they reach) only while a tab is
+              selected; on a view under neither, a tab opens on Enter or Space,
+              so tabbing past the nav never leaves the view.
+            */}
+            <Tabs
+              value={tab}
+              activationMode={tab ? 'automatic' : 'manual'}
+              onValueChange={(v) => history.push(NAV.find((n) => n.value === v)?.path ?? CAPTURE)}
+              className="contents"
+            >
+              <RouteRoot
+                history={history}
+                home={home}
+                view={showOptions ? <SettingsView>{options(() => setShowOptions(false))}</SettingsView> : undefined}
+                header={
+                  <>
+                    <SidebarHeader openSettings={openSettings} />
+                    {!showOptions && (
+                      <TabsList variant="line" aria-label="Views" className="px-4" {...ROUTE_NAV}>
+                        {NAV.map((n) => (
+                          <TabsTrigger key={n.value} value={n.value}>
+                            {n.label}
+                          </TabsTrigger>
+                        ))}
+                      </TabsList>
+                    )}
+                  </>
+                }
+                frame={(view) =>
+                  tab && !showOptions ? (
+                    // No tab stop of its own: Tab from the nav goes into the view, not to a ring round it.
+                    <TabsContent value={tab} tabIndex={-1} className="flex min-w-0 flex-1 flex-col">
+                      {view}
+                    </TabsContent>
+                  ) : (
+                    view
+                  )
+                }
+                footer={
+                  onCapture ? (
+                    <SidebarFooter shortcut={shortcut} open={switching} onOpenChange={setSwitching} slot={setSlot} />
+                  ) : undefined
+                }
+              />
+            </Tabs>
+          </FooterSlotProvider>
+        </OpenOptionsContext.Provider>
       </DataProvider>
     </RenderErrorBoundary>
   );

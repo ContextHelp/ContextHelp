@@ -3,14 +3,14 @@ import { describeError } from '../../../api/errors';
 import { useFormDraft, type FormDraftStore, type StagedElement } from '../../../assist/related-draft';
 import { useRelated } from '../../../assist/related-hooks';
 import { RelatedSection } from '../../../assist/RelatedList';
-import { SeenBefore } from '../../../assist/SeenBefore';
 import { parseHint } from '../../../hint';
 import { useNavigate } from '../../../routes/router';
 import { useIsOwner } from '../../../data/capture-hooks';
-import { useActiveProfile } from '../../../data/hooks';
-import type { CaptureKind, Stance } from '../../../models/captures';
+import { useActiveProfile, useCaptures, useThisPage } from '../../../data/hooks';
+import type { CaptureSummary } from '../../../data/source';
+import type { Stance } from '../../../models/captures';
 import type { Page } from '../../../page';
-import type { CaptureService } from '../../../services/contracts';
+import type { CaptureService, ExtractKind } from '../../../services/contracts';
 import { normalizeUrl } from '../../../url/normalize';
 import type { FormPreview } from '../../../services/preview';
 import { UNAVAILABLE_TEXT } from '../../../models/settings';
@@ -22,22 +22,26 @@ import { Card, CardContent, CardHeader, CardTitle } from '../../../ui/primitives
 import { FooterAction } from '../footer-action';
 import { Skeleton } from '../../../ui/primitives/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../../ui/primitives/tabs';
-import { INBOX_TEXT_NOTICE } from '../../../ui/note-notice';
-import { Textarea } from '../../../ui/primitives/textarea';
+import { relativeTime } from '../../../ui/relative-time';
 import { usePrefixCompletions, useCreatedValues } from '../../../assist/Autocomplete';
 import { MATCH_ONLY_HOSTED, SuggestedChips, useSuggestedChips } from '../../../assist/SuggestedChips';
 import type { Backends, SuggestService } from '../../../assist/suggest';
 import { Autocomplete } from '../../../ui/composites/Autocomplete';
 import { TagChips } from '../../../ui/composites/TagChips';
+import { useOpenOptions } from '../open-options';
 import { useActivePage } from './active-page';
+import { CapturedBefore } from './CapturedBefore';
+import { LookupsOff } from './LookupsOff';
+import { primaryLabel, viewOfPage } from './primary';
+import { SelectionPreview, selectionSendable, useSelectionPeek } from './SelectionPreview';
 import { Field, Help, LABEL } from './field';
 import { HintField } from './HintField';
 import { NothingToSend, Refused, send, type Senders } from './send';
 
 /** What the form calls: the worker's services and the browser's active tab. */
 export interface FormServices extends Senders {
-  /** As `Senders`, plus the Element tab's pick (nothing staged or sent). */
-  capture: Senders['capture'] & Pick<CaptureService, 'pick'>;
+  /** As `Senders`, plus the Element tab's pick and the Selection tab's read (nothing staged or sent). */
+  capture: Senders['capture'] & Pick<CaptureService, 'pick' | 'selection'>;
   /**
    * Asks for `scripting` and host access for the site of `url` in one
    * prompt (resolves true at once when both are held). Called first thing
@@ -45,6 +49,11 @@ export interface FormServices extends Senders {
    * after one, and the worker never prompts.
    */
   clipAccess: { request(url: string): Promise<boolean> };
+  /**
+   * Turn page lookups on from the Page tab: asks for the tabs grant first
+   * thing in the click, then saves the setting. False when refused.
+   */
+  lookups: { turnOn(): Promise<boolean> };
   /** Suggested chips and `#`/`@` completion, asked through the worker. */
   suggest: Pick<SuggestService, 'draft' | 'prefix'>;
   activePage(): Promise<Page>;
@@ -98,30 +107,40 @@ export const OWNER_NOTE_HINT = 'notes are private to you';
 export const RESTRICTED_NOTE_HINT =
   "the server owner can read your notes; people they share with cannot. you won't see it again";
 
-/** Under the URL in the Note tab's Source section: that URL goes with the text. */
-export const NOTE_SOURCE = "This page's URL is sent with the text.";
-/** Under the Note tab's text: it becomes the inbox item, shared as the item is. */
-export const NOTE_TEXT_HINT = INBOX_TEXT_NOTICE;
-/** The Note tab's refusal for a page that is not http(s); fixed, no URL. */
-export const NOTE_REFUSED = 'Notes can only be sent from an http or https page.';
-/** The other tabs' refusal for the same page. */
+/** The refusal for a page that is not http(s). */
 const PAGE_REFUSED = 'Only http and https pages can be captured.';
 
-/** Kind tabs, in order, with their submit labels. */
-const KINDS: ReadonlyArray<{ kind: CaptureKind; tab: string; submit: string }> = [
-  { kind: 'page', tab: 'Page', submit: 'Clip page' },
-  { kind: 'selection', tab: 'Highlight', submit: 'Clip selection' },
-  { kind: 'element', tab: 'Element', submit: 'Clip element' },
-  { kind: 'note', tab: 'Note', submit: 'Send to inbox' },
+/** Kind tabs, in order. */
+const KINDS: ReadonlyArray<{ kind: ExtractKind; tab: string }> = [
+  { kind: 'page', tab: 'Page' },
+  { kind: 'selection', tab: 'Selection' },
+  { kind: 'element', tab: 'Element' },
 ];
 
-const DONE: Record<CaptureKind, string> = {
-  page: 'Captured.',
-  selection: 'Captured.',
-  element: 'Captured.',
-  item: 'Captured.',
-  note: 'Note captured.',
-};
+const DONE = 'Captured.';
+
+/**
+ * How long ago Recent on this device last sent a capture of the page at
+ * `captureUrl` (a normalized URL), or null when it holds none. `captures`
+ * are newest first.
+ */
+export function capturedHere(captures: readonly CaptureSummary[] | undefined, captureUrl: string | undefined, now = Date.now()): string | null {
+  if (!captures || !captureUrl) return null;
+  const hit = captures.find((c) => (c.state === 'sent' || c.state === 'done') && normalizeUrl(c.url) === captureUrl);
+  return hit ? relativeTime(hit.createdAt, now) || null : null;
+}
+
+/** The page's address as the form shows it: host and path, no scheme. */
+export function shortUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'http:' && u.protocol !== 'https:') return url;
+    const path = u.pathname === '/' ? '' : u.pathname;
+    return `${u.host}${path}${u.search}`;
+  } catch {
+    return url;
+  }
+}
 
 type Status = { kind: 'idle' } | { kind: 'sending' } | { kind: 'done'; text: string } | { kind: 'error'; text: string };
 
@@ -162,46 +181,83 @@ function useIngestPreview(preview: FormPreview, tabId: number | undefined, url: 
   }, [preview, tabId, url]);
 }
 
-/** The tab the form acts on: title, URL (or "(no URL)") and why it cannot be captured. */
+/** The tab the form acts on: title, address (or "(no URL)") and why it cannot be captured. */
 function PageSummary({ page }: { page: Page | null }) {
   if (page === null) return <Skeleton role="status" aria-label="Loading" className="h-10 w-full" />;
   return (
-    <section aria-label="Current page" className="grid gap-1 text-sm">
-      <PageLines page={page} />
-      {!page.captureUrl && <Refusal text={PAGE_REFUSED} />}
+    <section aria-label="Current page" className="flex flex-col gap-0.5">
+      <p className="text-title font-semibold break-words text-foreground">{page.title || '(untitled)'}</p>
+      <p className="font-mono text-label break-all text-muted-foreground">{page.url ? shortUrl(page.url) : '(no URL)'}</p>
+      {!page.captureUrl && (
+        <div className="mt-2">
+          <Refusal text={PAGE_REFUSED} />
+        </div>
+      )}
     </section>
   );
 }
+
+/** Said once lookups were turned on from the banner. */
+export const LOOKUPS_ON = 'Lookups are on.';
 
 /**
- * The Note tab's view of the same tab: named Source, its caption under the
- * URL. A tab with no URL or one that cannot be captured sends nothing, so
- * it shows the refusal and no caption.
+ * The Page tab's banner: what the server holds for the page, or why
+ * nothing was looked up when lookups are off. Nothing for any other
+ * reason, nor before the page's read answers. Once lookups are turned on
+ * here, the lookups-off banner (and the button that had focus) goes: focus
+ * moves to what replaces it and a status says lookups are on.
  */
-function NoteSource({ page, id }: { page: Page | null; id: string }) {
-  if (page === null) return <Skeleton role="status" aria-label="Loading" className="h-10 w-full" />;
-  const sendable = !!page.captureUrl;
+function PageBanner({
+  services,
+  page,
+  fallback,
+}: {
+  services: FormServices;
+  page: Page | null;
+  /** Focused when lookups were turned on and no banner replaces the lookups-off one. */
+  fallback: React.RefObject<HTMLElement | null>;
+}) {
+  // An answer for another tab (read before a switch, or kept after a failed read) is not shown.
+  const view = viewOfPage(useThisPage().data, page?.captureUrl);
+  const captures = useCaptures().data;
+  const openSettings = useOpenOptions() ?? undefined;
+  const [said, setSaid] = useState('');
+  const refocus = useRef(false);
+  const box = useRef<HTMLDivElement>(null);
+  const turnOn = useCallback(async () => {
+    setSaid('');
+    const on = await services.lookups.turnOn();
+    if (on) {
+      refocus.current = true;
+      setSaid(LOOKUPS_ON);
+    }
+    return on;
+  }, [services]);
+  const off = view?.blocked === 'lookups-off';
+  useEffect(() => {
+    if (off || !refocus.current) return;
+    refocus.current = false;
+    (box.current ?? fallback.current)?.focus();
+  }, [off, fallback]);
+  let banner: ReactNode = null;
+  if (view && page?.captureUrl) {
+    if (off) banner = <LookupsOff capturedHere={capturedHere(captures, page.captureUrl)} turnOn={turnOn} openSettings={openSettings} />;
+    else if (!view.blocked && view.object) banner = <CapturedBefore object={view.object} total={view.total} keyed={view.keyed === true} />;
+  }
+  // The status is out of flow (sr-only): it takes no gap in the tab's column.
   return (
-    <section
-      aria-labelledby={`${id}-label`}
-      aria-describedby={sendable ? `${id}-caption` : undefined}
-      className="grid gap-1 text-sm"
-    >
-      <span id={`${id}-label`} className={LABEL}>
-        Source
-      </span>
-      <PageLines page={page} />
-      {sendable ? <Help id={`${id}-caption`}>{NOTE_SOURCE}</Help> : <Refusal text={NOTE_REFUSED} />}
-    </section>
+    <>
+      {banner && (
+        <div ref={box} tabIndex={-1} className="flex flex-col outline-none">
+          {banner}
+        </div>
+      )}
+      <p role="status" className="sr-only">
+        {said}
+      </p>
+    </>
   );
 }
-
-const PageLines = ({ page }: { page: Page }) => (
-  <>
-    <p className="font-serif font-medium break-words">{page.title || '(untitled)'}</p>
-    <p className="text-xs break-all text-muted-foreground">{page.url || '(no URL)'}</p>
-  </>
-);
 
 /**
  * The Element tab's pick: Pick element while none is staged; once picked,
@@ -280,11 +336,13 @@ const Refusal = ({ text }: { text: string }) => (
 
 /**
  * The capture form, the sidebar's start view, under the sidebar's
- * header: kind tabs Page / Highlight / Element / Note and the body; its
- * submit is drawn at the end of the panel footer, beside where captures
- * go. On the Page tab the page shows the ingest preview
- * until submit. One submit is one
- * capture, sent at once. The stance starts at the default from options for
+ * header: kind tabs Page / Selection / Element and the body; its submit
+ * is drawn at the end of the panel footer, beside where captures go. The
+ * Page tab shows what the server holds for the page (or why lookups are
+ * off) and the page shows the ingest preview until submit; the Selection
+ * tab previews the selected text. The submit reads `primaryLabel`: Update
+ * where a page capture updates the page object, Capture otherwise. One
+ * submit is one capture, sent at once. The stance starts at the default from options for
  * the kind (highlights: their own default) and the user can change or clear
  * it before sending; after a send the next capture starts from the defaults
  * again.
@@ -297,22 +355,22 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
 
   // Kept outside the form: opening a related object and coming back keeps it.
   const [draft, updateDraft] = useFormDraft(draftStore);
-  const { kind, pickedStance, hint, note, text, element } = draft;
-  const setKind = (v: CaptureKind) => updateDraft({ kind: v });
-  const setPickedStance = (v: Partial<Record<CaptureKind, Stance | null>>) => updateDraft({ pickedStance: v });
+  const { kind, pickedStance, hint, note, element } = draft;
+  const setKind = (v: ExtractKind) => updateDraft({ kind: v });
+  const setPickedStance = (v: Partial<Record<ExtractKind, Stance | null>>) => updateDraft({ pickedStance: v });
   const setHint = (v: string) => updateDraft({ hint: v });
   const setNote = (v: string) => updateDraft({ note: v });
-  const setText = (v: string) => updateDraft({ text: v });
+  const view = useThisPage().data;
+  const pageTab = useRef<HTMLDivElement>(null);
+  const readSelection = useCallback((tabId: number) => services.capture.selection(tabId), [services]);
+  const peek = useSelectionPeek(readSelection, kind === 'selection' && page?.captureUrl ? page.tabId : undefined, page?.url);
   const navigate = useNavigate();
   const related = useRelated({
     tabId: page?.captureUrl ? page.tabId : undefined,
     url: page?.url ?? '',
     mentions: parseHint(hint).mentions,
-    content: [kind === 'note' ? text : '', note].map((t) => t.trim()).filter(Boolean).join('\n\n'),
+    content: note.trim(),
   });
-  const seen = related.answer?.status === 'ok' ? related.answer.seenBefore : null;
-  // An inbox note has no attach_to; "Add to it" holds only while the page still has that seen-before.
-  const attachTo = kind !== 'note' && seen && draft.attachTo === seen.objectId ? seen.objectId : undefined;
   const [submitted, setSubmitted] = useState(false);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [picking, setPicking] = useState(false);
@@ -334,14 +392,13 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
   const fallbackStance = kind === 'selection' ? savedStances.highlight : savedStances.page;
   const stance = kind in pickedStance ? (pickedStance[kind] ?? null) : fallbackStance;
   const sending = status.kind === 'sending';
-  // A note's source is the shown tab, so it needs a tab that can be captured
-  // too; an element, one picked on the shown page.
+  // A selection needs the first read answered and text selected (when the
+  // page could be read); an element, one picked on the shown page.
   const ready =
     !!page?.captureUrl &&
     page.tabId !== undefined &&
-    (kind !== 'note' || text.trim() !== '') &&
+    (kind !== 'selection' || selectionSendable(peek)) &&
     (kind !== 'element' || (element !== null && pickedOn(element, page)));
-  const current = KINDS.find((k) => k.kind === kind)!;
   // The page is previewed while Page would capture it: not while sending,
   // nor after a send until the next edit.
   const previewing = kind === 'page' && !!page?.captureUrl && status.kind !== 'sending' && status.kind !== 'done';
@@ -381,19 +438,19 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
   async function submit() {
     setSubmitted(true);
     if (!ready || sending) return;
-    // A clip needs the content script on the site; a note reads nothing there.
-    const asked = kind === 'note' ? null : services.clipAccess.request(page.url);
+    // A capture needs the content script on the site.
+    const asked = services.clipAccess.request(page.url);
     setStatus({ kind: 'sending' });
-    // Refused or not shown, the clip still goes: the worker refuses it
+    // Refused or not shown, the capture still goes: the worker refuses it
     // (GrantDenied) with its fixed reason.
-    if (asked) await asked.catch(() => false);
+    await asked.catch(() => false);
     // Feedback is the owner's: the server refuses a capture carrying another caller's.
     const feedback = owner ? suggestions.feedback() : [];
     try {
       const selector = kind === 'element' ? element?.selector : undefined;
-      await send({ kind, tabId: page?.tabId, text, hint, note, stance, feedback, attachTo, selector }, services);
-      setStatus({ kind: 'done', text: DONE[kind] });
-      updateDraft({ hint: '', note: '', text: '', pickedStance: {}, attachTo: null, ...(kind === 'element' ? { element: null } : {}) });
+      await send({ kind, tabId: page?.tabId, hint, note, stance, feedback, selector }, services);
+      setStatus({ kind: 'done', text: DONE });
+      updateDraft({ hint: '', note: '', pickedStance: {}, ...(kind === 'element' ? { element: null } : {}) });
       suggestions.reset();
       created.reset();
       setSubmitted(false);
@@ -420,7 +477,7 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
           </CardTitle>
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
-          <Tabs value={kind} onValueChange={edit((v: string) => setKind(v as CaptureKind))}>
+          <Tabs value={kind} onValueChange={edit((v: string) => setKind(v as ExtractKind))}>
             <TabsList className="w-full">
               {KINDS.map((k) => (
                 <TabsTrigger key={k.kind} value={k.kind}>
@@ -430,22 +487,15 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
             </TabsList>
             {KINDS.map((k) => (
               <TabsContent key={k.kind} value={k.kind}>
-                {k.kind === 'note' ? (
-                  <div className="flex flex-col gap-4">
-                    <NoteSource page={page} id={`${ids}-source`} />
-                    <Field>
-                      <label className={LABEL} htmlFor={`${ids}-text`}>
-                        Text
-                      </label>
-                      <Textarea
-                        id={`${ids}-text`}
-                        rows={4}
-                        value={text}
-                        aria-describedby={`${ids}-text-hint`}
-                        onChange={(e) => edit(setText)(e.target.value)}
-                      />
-                      <Help id={`${ids}-text-hint`}>{NOTE_TEXT_HINT}</Help>
-                    </Field>
+                {k.kind === 'page' ? (
+                  <div ref={pageTab} tabIndex={-1} className="flex flex-col gap-3.5 outline-none">
+                    <PageSummary page={page} />
+                    <PageBanner services={services} page={page} fallback={pageTab} />
+                  </div>
+                ) : k.kind === 'selection' ? (
+                  <div className="flex flex-col gap-3.5">
+                    <PageSummary page={page} />
+                    {page?.captureUrl && <SelectionPreview peek={peek} />}
                   </div>
                 ) : k.kind === 'element' ? (
                   <div className="flex flex-col gap-4">
@@ -464,19 +514,10 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
                       onFocused={focusUsed}
                     />
                   </div>
-                ) : (
-                  <PageSummary page={page} />
-                )}
+                ) : null}
               </TabsContent>
             ))}
           </Tabs>
-          {seen && kind !== 'note' && (
-            <SeenBefore
-              seen={seen}
-              attached={attachTo !== undefined}
-              onChange={(attach) => edit((v: string | null) => updateDraft({ attachTo: v }))(attach ? seen.objectId : null)}
-            />
-          )}
           <Field>
             <HintField
               value={hint}
@@ -531,7 +572,7 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
         {/* Where it goes and the submit sit in the panel footer: the target there, this button at its end. */}
         <FooterAction>
           <Button type="submit" form={`${ids}-form`} size="lg" disabled={!ready || sending} aria-busy={sending || undefined}>
-            {current.submit}
+            {primaryLabel(kind, view, page?.captureUrl)}
           </Button>
         </FooterAction>
       </Card>

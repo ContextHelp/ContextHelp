@@ -83,7 +83,7 @@ const CAPTURE_PAGE = '/api/v1/capture/page';
 async function capture(panel: Page, title: string) {
   await panel.getByRole('tab', { name: 'Page' }).click();
   await expect(panel.getByRole('region', { name: 'Current page' })).toContainText(title);
-  const clip = panel.getByRole('button', { name: 'Clip page' });
+  const clip = panel.getByRole('button', { name: 'Capture page' });
   await clip.click();
   await expect(clip).toBeEnabled();
   await expect(clip).not.toHaveAttribute('aria-busy', 'true');

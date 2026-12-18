@@ -9,7 +9,6 @@ import { memoryRouteStore, memorySwitcherStore } from '../worker/testing/navigat
 import type { Capture } from '../models/captures';
 import type { Page } from '../page';
 import type { CaptureRequest } from '../services/contracts';
-import type { InboxNote } from '../services/inbox';
 import { PREFIX_DEBOUNCE_MS, type DraftRequest, type PrefixRequest, type SuggestAnswer } from './suggest';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -47,7 +46,6 @@ function setup({ data = {}, draft }: { data?: FakeData; draft?: () => Promise<Su
   const drafts: DraftRequest[] = [];
   const prefixes: Array<PrefixRequest & { reply: Deferred<SuggestAnswer | null> }> = [];
   const requests: CaptureRequest[] = [];
-  const notes: InboxNote[] = [];
   const services: FormServices = {
     clipAccess: { request: async () => true },
     capture: {
@@ -58,13 +56,9 @@ function setup({ data = {}, draft }: { data?: FakeData; draft?: () => Promise<Su
       submit: async () => undefined,
       pick: async () => ({ selector: 'main', url: 'https://example.com/post', title: '', preview: '' }),
       list: async () => [] as Capture[],
+      selection: async () => null,
     },
-    inbox: {
-      send: async (n) => {
-        notes.push(n);
-        return { captureId: 'n1' };
-      },
-    },
+    lookups: { turnOn: async () => true },
     suggest: {
       draft: (r) => {
         drafts.push(r);
@@ -95,7 +89,7 @@ function setup({ data = {}, draft }: { data?: FakeData; draft?: () => Promise<Su
       home={<CaptureForm services={services} />}
     />,
   );
-  return { drafts, prefixes, requests, notes };
+  return { drafts, prefixes, requests };
 }
 
 async function ready() {
@@ -105,7 +99,7 @@ async function ready() {
 
 const hints = () => screen.getByRole('combobox', { name: 'Hints' }) as HTMLInputElement;
 const noteField = () => screen.getByRole('combobox', { name: 'Note (optional)' }) as HTMLTextAreaElement;
-const clip = () => fireEvent.click(screen.getByRole('button', { name: 'Clip page' }));
+const clip = () => fireEvent.click(screen.getByRole('button', { name: 'Capture page' }));
 
 /** Type `value` with the caret at its end, as a person does. */
 function type(el: HTMLInputElement | HTMLTextAreaElement, value: string) {

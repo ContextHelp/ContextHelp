@@ -175,7 +175,7 @@ async function panelFor(extension: Parameters<typeof openPanel>[0], page: Page, 
   return panel;
 }
 
-test('side panel: capture form per kind, seen before and related, profile switcher', async ({
+test('side panel: capture form per kind, captured before and related, profile switcher', async ({
   extension,
   server,
   site,
@@ -200,27 +200,25 @@ test('side panel: capture form per kind, seen before and related, profile switch
   await configure(extension, server, { lookups: true, profile: PROFILE });
   await page.goto(site.article);
   const panel = await panelFor(extension, page);
-  await expect(panel.getByRole('region', { name: 'Seen before' })).toBeVisible();
+  await expect(panel.getByRole('region', { name: 'Captured before' })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Add #reading' })).toBeVisible();
 
   const hints = panel.getByRole('combobox', { name: 'Hints' });
   for (const { scheme, suffix } of THEMES) {
     await panel.emulateMedia({ colorScheme: scheme });
     await panel.evaluate(() => window.scrollTo(0, 0));
-    for (const tab of ['Page', 'Highlight', 'Element', 'Note']) {
+    for (const tab of ['Page', 'Selection', 'Element']) {
       await panel.getByRole('tab', { name: tab }).click();
-      if (tab === 'Note') await panel.getByLabel('Text', { exact: true }).fill('Come back to the part about margins.');
       await settle(panel);
       await shot(panel, `capture-${tab.toLowerCase()}${suffix}`);
     }
-    await panel.getByLabel('Text', { exact: true }).fill('');
 
     await panel.getByRole('tab', { name: 'Page' }).click();
     await hints.fill(`${MENTION} `);
     await hints.press('Escape');
     await expect(panel.getByText('shared mention')).toBeVisible();
     await expect(panel.getByText('same page')).toBeVisible();
-    await panel.getByRole('region', { name: 'Seen before' }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    await panel.getByRole('region', { name: 'Captured before' }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
     await settle(panel);
     await shot(panel, `seen-before-related${suffix}`);
     await hints.fill('');
@@ -319,8 +317,8 @@ test('in-page card and element picker on a page', async ({ extension, server, si
     return tab;
   }
 
-  // Highlight: the panel holds no page preview, so only the card is drawn.
-  await panel.getByRole('tab', { name: 'Highlight' }).click();
+  // Selection: the panel holds no page preview, so only the card is drawn.
+  await panel.getByRole('tab', { name: 'Selection' }).click();
   for (const { scheme, suffix } of THEMES) {
     const tab = await articleTab(scheme);
     const para = (await tab.locator('p').first().boundingBox())!;
@@ -357,10 +355,10 @@ test('offline: queued capture and the connection state', async ({ extension, ser
 
   await server.dpkms.stop();
   await panel.getByRole('tab', { name: 'Page' }).click();
-  await panel.getByRole('button', { name: 'Clip page' }).click();
+  await panel.getByRole('button', { name: 'Capture page' }).click();
   // Queued for retry while unreachable: the form takes the next capture.
-  await expect(panel.getByRole('button', { name: 'Clip page' })).toBeEnabled();
-  await expect(panel.getByRole('button', { name: 'Clip page' })).not.toHaveAttribute('aria-busy', 'true');
+  await expect(panel.getByRole('button', { name: 'Capture page' })).toBeEnabled();
+  await expect(panel.getByRole('button', { name: 'Capture page' })).not.toHaveAttribute('aria-busy', 'true');
   // Reopened, the panel tests the connection at once.
   await panel.reload();
   await expect(panel.getByText('Cannot reach the server.')).toBeVisible({ timeout: 45_000 });

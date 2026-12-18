@@ -46,7 +46,7 @@ describe('useList', () => {
 
 describe('useThisPage', () => {
   it('reads the object of the active tab page', async () => {
-    const source = fakeSource({ page: { title: 'P', total: 2, object: object('p1') } });
+    const source = fakeSource({ page: { url: 'https://example.com/post', title: 'P', total: 2, object: object('p1') } });
     render(<DataProvider source={source}><ThisPage /></DataProvider>);
     await waitFor(() => expect(screen.getByTestId('items').textContent).toBe('p1'));
   });
@@ -58,7 +58,7 @@ describe('useThisPage', () => {
   });
 
   it('reads the page again when the source says the tab changed', async () => {
-    const source = fakeSource({ page: { title: 'P', total: 0 } });
+    const source = fakeSource({ page: { url: 'https://example.com/post', title: 'P', total: 0 } });
     render(<DataProvider source={source}><ThisPage /></DataProvider>);
     await waitFor(() => expect(source.calls.filter((c) => c.startsWith('thisPage.view'))).toHaveLength(1));
     act(() => source.emit({ kind: 'page' }));

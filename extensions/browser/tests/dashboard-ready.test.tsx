@@ -86,7 +86,7 @@ function fakePage(calls: string[]): PageService {
   return {
     view: async (params): Promise<PageView> => {
       calls.push(`page.view ${JSON.stringify(params)}`);
-      return { title: 'Tab title', total: 1, object: ARTICLE };
+      return { url: 'https://example.com/post', title: 'Tab title', total: 1, object: ARTICLE };
     },
     related: async (params): Promise<RelatedView> => {
       calls.push(`page.related ${JSON.stringify(params)}`);

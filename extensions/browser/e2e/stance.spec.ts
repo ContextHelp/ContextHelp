@@ -45,7 +45,7 @@ test('side panel form: a stance picked by click and by key goes with the capture
   await panel.keyboard.press('ArrowRight');
   await expect(checked).toHaveAccessibleName('2 of 5, Lean agree');
 
-  await panel.getByRole('button', { name: 'Clip page' }).click();
+  await panel.getByRole('button', { name: 'Capture page' }).click();
   await expect.poll(() => server.proxy.count('POST', '/api/v1/capture/page')).toBe(1);
   const [post] = server.proxy.requests('POST', '/api/v1/capture/page');
   expect(JSON.parse(post.body)).toMatchObject({ url: site.article, stance: 'lean-agree' });

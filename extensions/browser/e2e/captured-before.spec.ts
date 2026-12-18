@@ -1,0 +1,174 @@
+import type { Page, TestInfo } from '@playwright/test';
+import { GRANTED_TIMEOUT_MS, captureGrants, clipPage, configure, expect, openPanel, searchBySource, test } from './fixtures';
+import { apiGet, type Server } from './dpkms';
+import { settingsPage } from './settings';
+
+test.use({ exoGrants: captureGrants('tabs', 'scripting') });
+test.describe.configure({ timeout: GRANTED_TIMEOUT_MS });
+
+/** The side panel, at about the width Chrome opens it with. */
+const PANEL = { width: 360, height: 800 };
+
+/** A picture of the panel in `scheme`, kept with the test's output; focus and pointer moved off the UI first. */
+async function picture(panel: Page, info: TestInfo, name: string, scheme: 'light' | 'dark' = 'light') {
+  await panel.emulateMedia({ colorScheme: scheme });
+  await panel.mouse.move(PANEL.width - 1, PANEL.height - 1);
+  await panel.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await panel.waitForTimeout(250);
+  await panel.screenshot({ path: info.outputPath(`${name}.png`), animations: 'disabled' });
+  await panel.emulateMedia({ colorScheme: 'light' });
+}
+
+/** Wait until the server has stored one object for `url`, readable by id. */
+async function stored(server: Server, url: string) {
+  let id = '';
+  await expect
+    .poll(async () => {
+      const res = await searchBySource(server, url);
+      id = res.data?.[0]?.id ?? '';
+      return res.total;
+    })
+    .toBe(1);
+  await expect.poll(async () => (await apiGet<{ id: string }>(server, `/api/v1/objects/${id}`)).id).toBe(id);
+}
+
+/** Select the text of the elements `selector` matches in `page`, as a drag would. */
+async function select(page: Page, selector: string) {
+  await page.evaluate((s) => {
+    const nodes = document.querySelectorAll(s);
+    const range = document.createRange();
+    range.setStartBefore(nodes[0]);
+    range.setEndAfter(nodes[nodes.length - 1]);
+    const sel = window.getSelection()!;
+    sel.removeAllRanges();
+    sel.addRange(range);
+  }, selector);
+}
+
+test('a page captured from the panel shows as captured before when the panel opens again; the button reads Update', async ({
+  extension,
+  server,
+  site,
+  page,
+}, info) => {
+  await configure(extension, server);
+  await page.goto(site.article);
+  const first = await openPanel(extension, page);
+  const hints = first.getByRole('combobox', { name: 'Hints' });
+  await hints.fill('@person.ada ');
+  await hints.press('Escape');
+  await clipPage(first);
+  await stored(server, site.article);
+  await first.close();
+
+  const panel = await openPanel(extension, page);
+  await panel.setViewportSize(PANEL);
+  const banner = panel.getByRole('region', { name: 'Captured before' });
+  await expect(banner).toContainText('Captured just now. 1 capture, 1 mention linked.');
+  // The server updates the page object kept under this URL: Update, not a second capture.
+  await expect(panel.getByRole('button', { name: 'Update' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Capture page' })).toHaveCount(0);
+  await picture(panel, info, 'Page-tab-seen-before-button-reads-Update');
+  await picture(panel, info, 'Dark-Page-tab-seen-before-Update', 'dark');
+
+  // Details: the capture and its mention; the toggle keeps focus.
+  await banner.getByRole('button', { name: 'Details' }).click();
+  await expect(banner.getByRole('button', { name: 'Hide details' })).toBeFocused();
+  await expect(banner).toContainText('just now · 1 capture · 1 mention');
+  const captures = banner.getByRole('list', { name: 'Captures from this page' });
+  await expect(captures).toContainText('page');
+  await expect(captures).toContainText(site.article);
+  await expect(banner.getByRole('button', { name: '@person/ada' })).toBeVisible();
+  await picture(panel, info, 'Page-tab-seen-before-detail-expanded-captures-mentions-related');
+
+  // Update sends the page again under the same key: still one object.
+  await panel.getByRole('button', { name: 'Update' }).click();
+  await expect(panel.getByRole('status').filter({ hasText: 'Captured.' })).toBeVisible();
+  await expect.poll(() => server.proxy.count('POST', '/api/v1/capture/page')).toBe(2);
+  await expect.poll(async () => (await searchBySource(server, site.article)).total).toBe(1);
+
+  // A selection is a capture of its own: Capture, not Update.
+  await panel.getByRole('tab', { name: 'Selection' }).click();
+  await expect(panel.getByRole('button', { name: 'Capture selection' })).toBeVisible();
+});
+
+test('lookups off: the banner says why, with the capture Recent here remembers; Turn on lookups on offer', async ({
+  extension,
+  server,
+  site,
+  page,
+}, info) => {
+  await configure(extension, server, { lookups: false });
+  await page.goto(site.article);
+  const panel = await openPanel(extension, page);
+  await panel.setViewportSize(PANEL);
+  const banner = panel.getByRole('region', { name: 'Page lookups are off' });
+  await expect(banner).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Capture page' })).toBeVisible();
+
+  // Captured here with lookups off: Why? names it from Recent on this device.
+  await clipPage(panel);
+  await stored(server, site.article);
+  await expect(banner).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Capture page' })).toBeVisible();
+  await picture(panel, info, 'Page-tab-lookups-off-Why-closed');
+  await banner.getByRole('button', { name: 'Why?' }).click();
+  await expect(banner.getByRole('button', { name: 'Why?' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(banner).toContainText('You captured this page just now (found in Recent on this device).');
+  await picture(panel, info, 'Page-tab-lookups-off-Why-open');
+
+  // Turn on lookups asks the browser for the tabs grant first; saving lookups
+  // off in options gave it back, and the harness answers no new prompt.
+  await expect(banner.getByRole('button', { name: 'Turn on lookups' })).toBeEnabled();
+});
+
+test('lookups off: Open in settings shows settings in the panel, the option on Privacy', async ({ extension, server, site, page }) => {
+  await configure(extension, server, { lookups: false });
+  await page.goto(site.article);
+  const panel = await openPanel(extension, page);
+  const banner = panel.getByRole('region', { name: 'Page lookups are off' });
+  await banner.getByRole('button', { name: /Open in settings/ }).click();
+  await settingsPage(panel, 'Privacy');
+  await expect(panel.getByRole('switch', { name: 'Look up the page you are on' })).not.toBeChecked();
+});
+
+test('Selection tab: nothing selected, a one-off quote, a long one trimmed with its length', async ({ extension, server, site, page }, info) => {
+  await configure(extension, server);
+  await page.goto(site.article);
+  const panel = await openPanel(extension, page);
+  await panel.setViewportSize(PANEL);
+  await panel.getByRole('tab', { name: 'Selection' }).click();
+  await page.bringToFront();
+
+  // Nothing selected: the empty state, and nothing to capture.
+  await expect(panel.getByRole('region', { name: 'Select text on the page' })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Capture selection' })).toBeDisabled();
+  await picture(panel, info, 'Selection-tab-nothing-selected');
+
+  // A one-off quote.
+  await select(page, 'article p:first-of-type');
+  const quote = panel.getByRole('region', { name: 'Selected text' });
+  await expect(quote).toContainText('Apples grow on trees.');
+  await expect(panel.getByText('One-off quote. Nothing stays marked on the page.', { exact: false })).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'Capture selection' })).toBeEnabled();
+  await picture(panel, info, 'Selection-tab-text-selected-one-off-quote');
+  await picture(panel, info, 'Dark-Selection-tab-text-selected', 'dark');
+
+  // A long selection: six lines shown, its length said, the whole text captured.
+  await page.evaluate(() => {
+    const p = document.createElement('p');
+    p.id = 'long';
+    p.textContent = Array.from({ length: 30 }, (_, i) => `Sentence ${i + 1} about how apples ripen in the late summer sun.`).join(' ');
+    document.querySelector('article')!.append(p);
+  });
+  await select(page, '#long');
+  await expect(panel.getByText('The preview is trimmed; the whole text is captured.', { exact: false })).toBeVisible();
+  await expect(panel.getByText(/^\d,\d{3} characters\./)).toBeVisible();
+  await picture(panel, info, 'Selection-tab-long-selection-preview-trimmed-to-6-lines-full-text-captured');
+
+  await panel.getByRole('button', { name: 'Capture selection' }).click();
+  await expect(panel.getByRole('status').filter({ hasText: 'Captured.' })).toBeVisible();
+  await expect.poll(() => server.proxy.count('POST', '/api/v1/capture/selection')).toBe(1);
+  const [post] = server.proxy.requests('POST', '/api/v1/capture/selection');
+  expect((JSON.parse(post.body) as { selection: string }).selection).toContain('Sentence 30 about');
+});

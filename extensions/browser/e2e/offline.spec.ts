@@ -12,9 +12,9 @@ test('offline clip is delivered once when the server returns', async ({ extensio
 
     await server.dpkms.stop();
     await panel.getByRole('tab', { name: 'Page' }).click();
-    await panel.getByRole('button', { name: 'Clip page' }).click();
+    await panel.getByRole('button', { name: 'Capture page' }).click();
     // Queued for retry while unreachable, never answered.
-    await expect(panel.getByRole('button', { name: 'Clip page' })).toBeEnabled();
+    await expect(panel.getByRole('button', { name: 'Capture page' })).toBeEnabled();
     expect(server.proxy.count('POST', '/api/v1/capture/page')).toBe(0);
 
     await server.dpkms.start();

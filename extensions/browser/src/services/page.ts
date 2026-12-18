@@ -64,12 +64,17 @@ export const PAGE_BLOCKS: readonly PageBlock[] = [
 
 /**
  * The active tab's page as the worker read it: why it was not looked up,
- * or the object first captured from it (absent when none was) and how many
- * objects carry the page.
+ * or an object captured from it (absent when none was) and how many
+ * objects carry the page. `keyed`: `object` is the page object stored
+ * under the page's URL as its source key in the active profile, the one a
+ * page capture to that profile updates instead of adding another; it is
+ * then the object shown. `url`: the page's canonical URL the lookup was
+ * for, so a page that shows another tab can tell the answer is not about
+ * its page.
  */
 export type PageView =
   | { blocked: PageBlock }
-  | { blocked?: undefined; title: string; total: number; object?: KnowledgeObject };
+  | { blocked?: undefined; url: string; title: string; total: number; object?: KnowledgeObject; keyed?: true };
 
 /**
  * Objects related to the page's object by its mentions, one bounded list;

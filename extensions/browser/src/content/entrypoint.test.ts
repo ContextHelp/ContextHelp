@@ -7,6 +7,7 @@ const mockServeContent = jest.fn(() => () => {});
 const mockServeCardOpener = jest.fn(() => () => {});
 const mockServeUnmark = jest.fn(() => () => {});
 const mockServeItems = jest.fn(() => () => {});
+const mockServeSelection = jest.fn(() => () => {});
 const mockItems = { scope: jest.fn(), selectAll: jest.fn() };
 const mockServePainter = jest.fn(() => () => {});
 const mockStartRepaint = jest.fn((_d: unknown) => ({ paint: jest.fn(), unpaint: jest.fn(), stop: jest.fn() }));
@@ -50,6 +51,7 @@ jest.mock('./protocol', () => ({
   serveCardOpener: (bus: unknown, card: unknown) => (mockServeCardOpener as jest.Mock)(bus, card),
   serveUnmark: (bus: unknown, marks: unknown) => (mockServeUnmark as jest.Mock)(bus, marks),
   serveItems: (bus: unknown, items: unknown) => (mockServeItems as jest.Mock)(bus, items),
+  serveSelection: (bus: unknown, read: unknown) => (mockServeSelection as jest.Mock)(bus, read),
 }));
 
 const { readFileSync } = require('node:fs') as { readFileSync(p: string, enc: 'utf8'): string };
@@ -177,6 +179,24 @@ describe('content entrypoint', () => {
     const [bus, items] = mockServeItems.mock.calls[0] as unknown as [unknown, unknown];
     expect(bus).toEqual({ opts: { context: 'content-script', namespace: 'ctxt.content' } });
     expect(items).toBe(mockItems);
+  });
+
+  it("answers the worker's selection read (the sidebar's Selection tab) with the page's selected text, '' for none", () => {
+    const def = (require('../entrypoints/content') as { default: { main(): void } }).default;
+    mockServeSelection.mockClear();
+    def.main();
+    expect(mockServeSelection).toHaveBeenCalledTimes(1);
+    const [bus, read] = mockServeSelection.mock.calls[0] as unknown as [unknown, () => string];
+    expect(bus).toEqual({ opts: { context: 'content-script', namespace: 'ctxt.content' } });
+    document.body.innerHTML = '<p id="p">  Apples grow on trees.  </p>';
+    expect(read()).toBe('');
+    const range = document.createRange();
+    range.selectNodeContents(document.getElementById('p')!);
+    document.getSelection()!.removeAllRanges();
+    document.getSelection()!.addRange(range);
+    expect(read()).toBe('Apples grow on trees.');
+    document.getSelection()!.removeAllRanges();
+    document.body.innerHTML = '';
   });
 
   it('the item picker stages and drops items through the same lazily opened service', async () => {

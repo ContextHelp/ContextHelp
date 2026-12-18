@@ -6,7 +6,19 @@
  */
 import { defineMessages } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike, TabsLike } from '@exo/messaging';
-import { CONTENT_EXTRACT, CONTENT_ITEMS, CONTENT_NAMESPACE, CONTENT_UNMARK, serveContent, serveItems, serveUnmark } from './protocol';
+import {
+  CONTENT_EXTRACT,
+  CONTENT_ITEMS,
+  CONTENT_NAMESPACE,
+  CONTENT_SELECTION,
+  CONTENT_UNMARK,
+  MAX_SELECTION_PREVIEW,
+  serveContent,
+  serveItems,
+  serveSelection,
+  serveUnmark,
+  UntrustedSender,
+} from './protocol';
 import type { ContentProtocol } from './protocol';
 
 declare const require: (id: string) => unknown;
@@ -329,3 +341,58 @@ describe('content.items over the extension transport: the sidebar\'s yes reaches
   });
 });
 
+
+describe('content.selection over the extension transport: a bounded preview of the selection, to the worker only', () => {
+  const g = globalThis as { structuredClone?: (v: unknown) => unknown };
+  const had = g.structuredClone;
+  let chrome: ReturnType<typeof fakeChrome>;
+  let selected: string;
+  let off: () => void;
+
+  beforeAll(() => {
+    g.structuredClone ??= (v) => JSON.parse(JSON.stringify(v));
+  });
+  afterAll(() => {
+    g.structuredClone = had;
+  });
+  beforeEach(() => {
+    chrome = fakeChrome();
+    selected = '';
+    off = serveSelection(bus({ context: 'content-script', runtime: chrome.contentScript(PAGE_TAB) }), () => selected);
+  });
+  afterEach(() => off());
+
+  it('answers the selected text and its length', async () => {
+    selected = 'Reading slowly is a habit.';
+    const worker = bus({ context: 'background', ...chrome.worker() });
+    await expect(worker.send(CONTENT_SELECTION, {}, { target: { tabId: PAGE_TAB } })).resolves.toEqual({
+      text: 'Reading slowly is a habit.',
+      length: 26,
+    });
+  });
+
+  it('answers nothing selected as empty text', async () => {
+    const worker = bus({ context: 'background', ...chrome.worker() });
+    await expect(worker.send(CONTENT_SELECTION, {}, { target: { tabId: PAGE_TAB } })).resolves.toEqual({ text: '', length: 0 });
+  });
+
+  it('a long selection: the preview stops at the limit, the length counts every character', async () => {
+    selected = '😀'.repeat(MAX_SELECTION_PREVIEW + 10);
+    const worker = bus({ context: 'background', ...chrome.worker() });
+    const answer = (await worker.send(CONTENT_SELECTION, {}, { target: { tabId: PAGE_TAB } })) as { text: string; length: number };
+    expect(Array.from(answer.text)).toHaveLength(MAX_SELECTION_PREVIEW);
+    expect(answer.text).toBe('😀'.repeat(MAX_SELECTION_PREVIEW));
+    expect(answer.length).toBe(MAX_SELECTION_PREVIEW + 10);
+  });
+
+  it('only the worker is answered: a content-script or untrusted sender is refused', async () => {
+    selected = 'private';
+    const handlers: Array<(m: unknown) => Promise<unknown>> = [];
+    const fake = { onMessage: (_t: string, h: (m: unknown) => Promise<unknown>) => (handlers.push(h), () => {}) };
+    serveSelection(fake as never, () => selected);
+    const call = (sender: object) => handlers[0]({ data: {}, sender });
+    await expect(call({ context: 'content-script', trusted: true, tabId: 7 })).rejects.toBeInstanceOf(UntrustedSender);
+    await expect(call({ context: 'background', trusted: false })).rejects.toBeInstanceOf(UntrustedSender);
+    await expect(call({ context: 'background', trusted: true })).resolves.toEqual({ text: 'private', length: 7 });
+  });
+});

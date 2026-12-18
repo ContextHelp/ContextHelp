@@ -1,33 +1,27 @@
 import type { SuggestionFeedback } from '../../../api/types';
-import type { CaptureKind, Stance } from '../../../models/captures';
+import type { Stance } from '../../../models/captures';
 import { parseHint } from '../../../hint';
 import type { CaptureService, ExtractKind } from '../../../services/contracts';
-import type { InboxService } from '../../../services/inbox';
 
 /** What the form holds when the user submits. */
 export interface Draft {
-  kind: CaptureKind;
+  kind: ExtractKind;
   /** The tab the form shows; the worker reads its URL from the browser. */
   tabId?: number;
-  /** The Note tab's text (inbox content). */
-  text: string;
   hint: string;
   note: string;
   stance: Stance | null;
-  /** Decisions on suggested chips; clips only (the inbox takes none). */
+  /** Decisions on suggested chips. */
   feedback?: SuggestionFeedback[];
-  /** "Add to it": the object a clip becomes part of; never on a note. */
-  attachTo?: string;
   /** Element only: the picked element, read again by the worker on send. */
   selector?: string;
 }
 
 export interface Senders {
   capture: Pick<CaptureService, 'request' | 'submit' | 'list'>;
-  inbox: InboxService;
 }
 
-/** The submit had nothing to act on: no tab, or no text for a note. */
+/** The submit had nothing to act on: no tab. */
 export class NothingToSend extends Error {
   override readonly name = 'NothingToSend';
 }
@@ -53,29 +47,20 @@ function metaOf(d: Draft) {
 }
 
 /**
- * One user action, sent: a note goes to the inbox service with the tab it
- * shows as its source; an element is the one picked in the form; a clip is staged
- * for the tab (`request`) and that one capture submitted at once (the
- * form's submit is "Capture 1"). A re-clip of the same content within a
- * minute answers the earlier capture: already submitted, it counts as
- * sent; refused before it had content, its reason is thrown. The worker's
- * refusals (CaptureRefused, CaptureOff, LimitReached) pass through.
+ * One user action, sent: an element is the one picked in the form; a
+ * capture is staged for the tab (`request`) and that one capture
+ * submitted at once. A repeat of the same content within a minute answers
+ * the earlier capture: already submitted, it counts as sent; refused
+ * before it had content, its reason is thrown. The worker's refusals
+ * (CaptureRefused, CaptureOff, LimitReached) pass through.
  */
 export async function send(d: Draft, s: Senders): Promise<void> {
-  if (d.kind === 'note') {
-    const content = d.text.trim();
-    if (!content) throw new NothingToSend('nothing to send');
-    if (d.tabId === undefined) throw new NothingToSend('no tab');
-    await s.inbox.send({ tabId: d.tabId, content, ...metaOf(d) });
-    return;
-  }
   if (d.tabId === undefined) throw new NothingToSend('no tab');
   const feedback = d.feedback?.length ? { suggestionsFeedback: d.feedback } : {};
-  const attach = d.attachTo ? { attachTo: d.attachTo } : {};
   const { captureId } = await s.capture.request({
-    kind: d.kind as ExtractKind,
+    kind: d.kind,
     tabId: d.tabId,
-    meta: { ...metaOf(d), ...feedback, ...attach },
+    meta: { ...metaOf(d), ...feedback },
     ...(d.kind === 'element' && d.selector !== undefined ? { selector: d.selector } : {}),
   });
   try {

@@ -83,7 +83,7 @@ function world() {
     jobs,
     tabs: { ensure: async () => undefined },
     tabInfo: { get: async () => ({ url: 'https://example.com/a', incognito: false }) },
-    content: { extract: async () => ({ kind: 'page', url: 'https://example.com/a', title: 'A', content: 'x' }) },
+    content: { extract: async () => ({ kind: 'page', url: 'https://example.com/a', title: 'A', content: 'x' }), selection: async () => null },
     settings: async () => ({ serverUrl: server.url, profile: '', pipeline: '', rules: connect().rules }),
     server: async () => connect(),
     highlightStance: async () => null,

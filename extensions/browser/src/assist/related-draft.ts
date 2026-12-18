@@ -1,6 +1,6 @@
 import { useCallback, useState, useSyncExternalStore } from 'react';
-import type { CaptureKind, Stance } from '../models/captures';
-import type { PickedElement } from '../services/contracts';
+import type { Stance } from '../models/captures';
+import type { ExtractKind, PickedElement } from '../services/contracts';
 
 /** The Element tab's pick, held until it is sent or cleared, with the tab it was picked in. */
 export type StagedElement = PickedElement & { tabId: number };
@@ -11,15 +11,12 @@ export type StagedElement = PickedElement & { tabId: number };
  * remounts its start view per route.
  */
 export interface FormDraft {
-  kind: CaptureKind;
+  /** The kind tab shown: Page, Selection or Element. */
+  kind: ExtractKind;
   /** Stance picked per kind; a kind not in it starts at its default. */
-  pickedStance: Partial<Record<CaptureKind, Stance | null>>;
+  pickedStance: Partial<Record<ExtractKind, Stance | null>>;
   hint: string;
   note: string;
-  /** The Note tab's text. */
-  text: string;
-  /** "Add to it": the seen-before object the next capture becomes part of; null: a new capture. */
-  attachTo: string | null;
   /** The Element tab's picked element; null: none picked. A pick again replaces it. */
   element: StagedElement | null;
 }
@@ -29,8 +26,6 @@ export const EMPTY_DRAFT: Readonly<FormDraft> = Object.freeze({
   pickedStance: {},
   hint: '',
   note: '',
-  text: '',
-  attachTo: null,
   element: null,
 });
 

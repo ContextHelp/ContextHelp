@@ -589,7 +589,11 @@ describe('SearchBox without its button', () => {
 
 describe('EmptyState', () => {
   it('a heading, a body and an action, in a dashed frame', () => {
-    render(<EmptyState title="No captures yet" description="Captures you make show up here." action={<button type="button">Go</button>} />);
+    render(
+      <EmptyState title="No captures yet" action={<button type="button">Go</button>}>
+        Captures you make show up here.
+      </EmptyState>,
+    );
     const title = screen.getByRole('heading', { name: 'No captures yet' });
     const box = title.closest('[data-slot="empty-state"]') as HTMLElement;
     expect(box.className).toContain('border-dashed');
@@ -598,7 +602,7 @@ describe('EmptyState', () => {
   });
 
   it('unframed for an answer in place (no results), at the heading level asked', () => {
-    render(<EmptyState title='No results for "x"' framed={false} level={3} />);
+    render(<EmptyState title='No results for "x"' framed={false} headingLevel={3} />);
     const title = screen.getByRole('heading', { level: 3, name: 'No results for "x"' });
     expect((title.closest('[data-slot="empty-state"]') as HTMLElement).className).not.toContain('border');
   });
