@@ -99,19 +99,23 @@ export function* emailCandidates(text: string): Generator<readonly [number, numb
 }
 
 const HEX = '[0-9a-fA-F]{1,4}';
+const OCTET = '(?:25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)';
+/** A dotted IPv4 address, as the ipv4 rule matches it. */
+const IPV4 = `(?:${OCTET}\\.){3}${OCTET}`;
 
 /**
- * An IPv6 address, full or compressed, matched whole. One alternative per
- * number of groups before `::`, each taking every group after it, then
- * `::` at the end, then `::` at the start; a full address first. The
- * library's pattern matches the same addresses whole; it also takes a
- * zone id (`%eth0`) and the full IPv4-mapped form into the match, where
- * this one leaves the zone id and lets the IPv4 rule take the IPv4 part
- * (testdata/pii.json pins both results).
+ * An IPv6 address, full or compressed, matched whole. A full address with
+ * an IPv4 tail first (six groups, then the dotted quad: the prefix is
+ * replaced with it), then a full address, then one alternative per number
+ * of groups before `::`, each taking every group after it, then `::` at
+ * the end, then `::` at the start. The library's pattern matches the same
+ * addresses whole; it also takes a zone id (`%eth0`) into the match,
+ * where this one leaves it (testdata/pii.json pins both results).
  */
 function ipv6Pattern(): RegExp {
   const middle = [1, 2, 3, 4, 5, 6].map((n) => `\\b(?:${HEX}:){${n}}(?::${HEX}){1,${7 - n}}\\b`);
   const alts = [
+    `\\b(?:${HEX}:){6}${IPV4}\\b`,
     `\\b${HEX}(?::${HEX}){7}\\b`,
     ...middle,
     `\\b(?:${HEX}:){1,7}:(?![0-9a-fA-F:])`,
