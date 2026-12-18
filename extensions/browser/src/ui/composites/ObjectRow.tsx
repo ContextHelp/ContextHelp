@@ -38,7 +38,7 @@ export function ObjectRow({ object, onOpen, className }: ObjectRowProps) {
     <div className={cn('@container', className)} data-object-id={id}>
       <div className="flex flex-col gap-1 py-2 @lg:flex-row @lg:items-center @lg:gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <Badge variant="secondary" className="shrink-0 font-mono">
+          <Badge variant="secondary" className="shrink-0 border-border bg-card font-mono text-caption">
             {type}
           </Badge>
           {heading}
