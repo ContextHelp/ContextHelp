@@ -42,7 +42,7 @@ export function Select({ id, value, options, onValueChange, disabled, className,
         aria-describedby={aria['aria-describedby']}
         aria-busy={aria['aria-busy'] || undefined}
         className={cn(
-          'group flex w-full min-w-0 items-center gap-2 rounded-md border border-border bg-muted px-3 py-2.5 text-left text-body text-foreground outline-none',
+          'group flex w-full min-w-0 items-center gap-2 rounded-md border border-border bg-muted px-3 py-2.5 text-left text-body/[18px] text-foreground outline-none',
           'hover:border-border-strong focus-visible:focus-ring data-[state=open]:border-[1.5px] data-[state=open]:border-ring data-[state=open]:bg-secondary',
           'disabled:cursor-not-allowed disabled:bg-disabled disabled:text-disabled-foreground aria-invalid:border-destructive',
           className,
