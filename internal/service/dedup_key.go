@@ -102,7 +102,7 @@ var dedupFieldLists = map[string]dedupFields{
 		LeftOut: dedupCaptureLeftOut,
 	},
 	"CaptureElementWire": {
-		Keyed:   merged(dedupCommonKeyed, []string{"attach_to", "url", "elements"}),
+		Keyed:   merged(dedupCommonKeyed, []string{"attach_to", "url", "elements[].selector", "elements[].content", "elements[].heading"}),
 		LeftOut: dedupCaptureLeftOut,
 	},
 	"CaptureItemWire": {
