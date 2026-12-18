@@ -67,7 +67,8 @@ ctxt content --template <file> [scope] [--strict]
 ```bash
 ctxt profile list
 ctxt profile view <name>
-ctxt profile create <name> --config <file>
+ctxt profile create <name> [--description <text>] [--tag <tag>]... [--default]
+ctxt profile edit <name> [--description <text>] [--tag <tag>]... [--untag <tag>]... [--tags <a,b>] [--default[=false]]
 ctxt profile set <name>
 ctxt profile unset <name>
 ctxt profile rm <name> --confirm-token=<sha>

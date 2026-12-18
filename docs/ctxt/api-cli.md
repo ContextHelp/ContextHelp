@@ -492,12 +492,15 @@ Manage focus profiles.
 ```bash
 ctxt profile list
 ctxt profile view <name>
-ctxt profile create <name> --config <path>
+ctxt profile create <name> [--description <text>] [--tag <tag>]... [--default]
+ctxt profile edit <name> [--description <text>] [--tag <tag>]... [--untag <tag>]... [--tags <a,b>] [--default[=false]]
 ctxt profile rm <name> --confirm-token=<sha>
 ctxt profile set <name>
 ctxt profile unset <name>
 ctxt profile schema evolve <name>
 ```
+
+`ctxt profile create`, `edit` and `rm` write the instance's own config file over the API (`POST /profiles`, `PATCH` and `DELETE /profiles/{slug}`); they need a key holding `admin:profiles` and the owner. Only a profile's name (at create), description, tags and default are written; its boosts, search strategy and schema are edited on the instance with `dpkms profile`. `edit` sends the version it read (`--if-match` names another) and exits 4 when the profile changed in between. `rm` takes kit's confirm token, then goes through the instance's own confirm step: a delete without a version is answered with a confirm token, which the command sends back. A change the instance refuses to reload is undone in the file (exit 4); an instance that cannot write its config file exits 70.
 
 `ctxt profile schema evolve` reads the 100 most recently created objects from the dpkms instance (`GET /api/v1/objects`, `read:objects`) and suggests entity types and topics the profile's schema lacks. The analysis runs in the ctxt process; the schema is not changed.
 

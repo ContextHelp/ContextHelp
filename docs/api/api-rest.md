@@ -177,7 +177,9 @@ Core endpoints:
 - `POST /inbox/{id}/discard`
 - `POST /inbox/clear`
 - `GET /profiles`
-- `GET /profiles/{name}`
+- `POST /profiles`
+- `PATCH /profiles/{slug}`
+- `DELETE /profiles/{slug}`
 - `POST /compose`
 - `GET /registries`
 - `GET /registries/{id}`
@@ -1986,37 +1988,110 @@ Discards every item with `status: inbox`, however many there are. Objects in any
 
 ## Focus Profiles
 
+The instance holds its focus profile definitions in its own config file (ADR-077 §6,
+ADR-093). Every profile route is owner-only: any other principal gets `403 NOT_SHARED`,
+whatever its scopes.
+
 ### `GET /profiles`
 
-List available focus profiles.
-
-#### Response
+The instance's profiles, sorted by slug, as a JSON array (`[]` when none). Scope:
+`read:objects`. Command: `ctxt profile list`, `ctxt profile view`.
 
 ```json
-{
-  "profiles": [
-    {
-      "name": "founder",
-      "description": "Founder worldview for strategic decisions",
-      "enabled": true
-    },
-    {
-      "name": "engineer",
-      "description": "Engineering worldview for technical depth",
-      "enabled": true
-    },
-    {
-      "name": "research",
-      "description": "Research worldview for comprehensive analysis",
-      "enabled": true
-    }
-  ]
-}
+[
+  {
+    "slug": "research",
+    "description": "Research notes",
+    "tags": ["papers"],
+    "default": true,
+    "mention_namespaces": [],
+    "rerank_boosts": {},
+    "search_strategy": {"mode": "", "rrf": {"k": 0, "fts_weight": 0, "vector_weight": 0}, "candidate_pool": {"fts": 0, "vector": 0}, "min_score": 0},
+    "schema": {"version": 0, "entity_types": [], "topic_vocabulary": [], "classification_rules": []},
+    "etag": "57ec6beda6ca47c1636c3c08cc520221"
+  }
+]
 ```
 
-### `GET /profiles/{name}`
+`etag` is the row's version: a hash of the row, changed by any change to it. A write sends
+it back as `If-Match`.
 
-Get profile details including configuration.
+### Profile writes
+
+`POST /profiles`, `PATCH /profiles/{slug}` and `DELETE /profiles/{slug}` write the
+instance's own config file and reload it at once. Scope: `admin:profiles`, which only the
+`admin` role holds (so the owner does); no capture key, `writer` key or browser session
+holds it. Commands: `ctxt profile create`, `ctxt profile edit`, `ctxt profile rm`.
+
+Only `name` (create only), `description`, `tags` and `default` are writable. The body is
+decoded strictly: any other key (boosts, search strategy, schema, mention namespaces,
+endpoints, providers, credentials, or `name` on a patch) is `400 INVALID_REQUEST` and
+nothing is written. A tag is one typed tag (a leading `#` dropped, a hyphen or underscore
+joining words stored as a space, repeats dropped; a blank tag, one holding a space, a
+comma, a control, bidirectional or invisible character, or more than 100 tags are `400`);
+a description holding a control character, a line break included, is `400`. A `{slug}`
+holding `:` (`acme:writer`) may be sent as is or percent-encoded.
+
+#### `POST /profiles`
+
+```json
+{"name": "research", "description": "Research notes", "tags": ["papers"], "default": true}
+```
+
+`201` with the new row (as `GET /profiles` serves it), its version in `ETag` (quoted) and
+`Location: /api/v1/profiles/<slug>`. Without `description` the instance writes the
+placeholder `Profile for <name>`. `default: true` makes it the instance default and drops
+the mark from every other profile in the file. A name breaking the profile name rule is
+`400`; a name the instance defines in any config file is `409 PROFILE_EXISTS`.
+
+#### `PATCH /profiles/{slug}`
+
+```json
+{"description": "Research", "tags": ["papers", "reading"], "default": false}
+```
+
+Each key given replaces that field; every other key of the definition stays as written.
+`tags` replaces the whole set; `""` and `[]` remove the description and the tags. An empty
+body is `400`. `200` with the row and its new version in `ETag`.
+
+With `If-Match: "<etag>"` the patch applies only to that version: a profile that changed
+since is `412 PRECONDITION_FAILED` with the current version in `details.etag` and in `ETag`,
+and nothing is written. Without `If-Match` (or with `*`) it applies to the current version.
+`ctxt profile edit` always sends the version it read.
+
+#### `DELETE /profiles/{slug}`
+
+A delete is two calls; the instance holds the confirm step. Sent without `If-Match` (or
+with `*`) it deletes nothing and answers `428 CONFIRM_REQUIRED`:
+
+```json
+{"error": {"code": "CONFIRM_REQUIRED", "message": "deleting a profile needs a confirm step: send the delete again with the confirm token as If-Match", "details": {"confirm_token": "<etag>"}}}
+```
+
+`details.confirm_token` (also in `ETag`) is the profile's current version. Sent again with
+`If-Match: "<confirm_token>"` the profile is removed: `204`, no body. A token for an older
+version (the profile changed in between) is `412 PRECONDITION_FAILED`. Removing the
+default leaves the instance with no default unless one profile remains.
+
+#### Refusals
+
+| Status | Code | When |
+|---|---|---|
+| `400` | `INVALID_REQUEST` | a key outside the writable fields, a name, tag or description the rules refuse, an empty patch |
+| `403` | `INSUFFICIENT_SCOPE` | the key lacks `admin:profiles` (`details.required_scope`) |
+| `403` | `NOT_SHARED` | the caller is not the owner |
+| `404` | `NOT_FOUND` | the instance defines no such profile |
+| `409` | `PROFILE_EXISTS` | create of a name the instance defines |
+| `409` | `PROFILE_NOT_IN_LAYER` | the profile is defined by another config file of the instance (only the instance's own file, `--config`, else `CTXT_CONFIG`, else the user config file, is written) |
+| `409` | `DEFAULT_OVERRULED` | another config source sets the default, so the write would not take effect |
+| `409` | `RELOAD_REFUSED` | the instance refused to reload the change; its config file was put back byte for byte |
+| `412` | `PRECONDITION_FAILED` | `If-Match` names another version (`details.etag`) |
+| `428` | `CONFIRM_REQUIRED` | a delete without a version (`details.confirm_token`) |
+| `503` | `CONFIG_NOT_WRITABLE` | the instance cannot write its config file (owner, permissions, a read-only mount) or holds its config fixed; nothing written |
+
+Messages are fixed text and never quote a path or a value from the config file. The aps
+profile event subscriber writes through the same writer and lock, so its writes and these
+never interleave.
 
 ---
 

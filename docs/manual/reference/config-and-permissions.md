@@ -141,6 +141,7 @@ A principal needs at least one known role; an unknown role on a declared key fai
 | `admin:pipelines` | admin | `POST /pipelines`, `pipelines/{name}/archive`, `pipelines/{name}/unarchive`; `DELETE /pipelines/{name}` |
 | `admin:steps` | admin | `POST /steps/install`; `DELETE /steps/{name}` |
 | `admin:watches` | admin | `POST /watches`, `watches/{id}/pause`, `watches/{id}/resume`; `PATCH` and `DELETE /watches/{id}` |
+| `admin:profiles` | admin (so the owner); never a browser session or a capture key | the instance's profile definitions (`ctxt profile create`, `edit`, `rm`): `POST /profiles`, `PATCH`, `DELETE /profiles/{slug}`; the owner only. Ask for it on a key only to manage profiles from a client such as the browser extension |
 | `admin:audit` | admin | `GET /audit-log`, `GET /share/audit` |
 | `admin:principals` | admin | the principal registry (`ctxt principal`, `ctxt auth key --principal`): `GET`, `POST /principals`, `GET /principals/{id}`, `POST /principals/{id}/suspend`, `/revoke`, `/links` (a sign-in link); `GET`, `POST /principals/{id}/identities`, `DELETE /principals/{id}/identities/{identity}`; `GET`, `POST /principals/{id}/keys`, `DELETE /principals/{id}/keys/{key}` |
 | `admin:shares` | admin; an admin's browser session | the sharing registry (`ctxt share`): `POST /share/invites` (with `audience`; the owner only); `GET`, `POST /share/audiences`, `GET /share/audiences/{audience}`, `PUT`, `DELETE /share/audiences/{audience}/members/{principal}`; `GET`, `POST /share/policies`, `GET`, `PUT /share/policies/{policy}`; `GET /share/templates`, `POST /share/templates/{name}`; `GET`, `POST /share/grants`, `DELETE /share/grants/{grant}`; `GET`, `PUT /principals/{id}/ceiling`; `PUT /share/keys/{key}/policy`. A change by an admin other than the owner that could widen someone's view is answered `202` and waits for approval (`ctxt approval`); the owner's changes apply at once. Only the `admin` role holds it, and an admin's browser session does too: the Sharing page |
@@ -359,7 +360,18 @@ ctxt profile list
 ctxt profile view <name>
 ctxt profile set <name>
 ctxt profile unset <name>
+ctxt profile create <name> [--description <text>] [--tag <tag>]... [--default]
+ctxt profile edit <name> [--description <text>] [--tag <tag>]... [--untag <tag>]... [--tags <a,b>] [--default[=false]]
+ctxt profile rm <name> --confirm-token=<sha>
 ```
+
+`create`, `edit` and `rm` write the instance's own config file over the API and need a key
+holding `admin:profiles` and the owner. They write only a profile's name (at create),
+description, tags and default; its other settings are edited on the instance with `dpkms
+profile` or in the file. `edit` writes against the version it read and exits 4 when the
+profile changed in between. `rm` goes through the instance's own confirm step: the
+instance answers a delete without a version with a confirm token, and the command sends
+it back. A change the instance refuses to reload is undone in the file (exit 4).
 
 ## Pipeline and extension permissions
 
