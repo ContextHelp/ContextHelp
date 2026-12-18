@@ -222,11 +222,16 @@ cookie.**
 9. **Transport security.** A non-loopback `serverUrl` must be `https:`; options refuse to save a
    plain `http:` URL unless the host is loopback (`localhost`, `127.0.0.0/8`, `::1`). The
    recommended credential is a least-privilege key limited to the scopes the extension uses
-   (ADR-023 scoped tokens): `read:objects` (search, related, events), `write:objects`
-   (capture) and `read:jobs` (recent captures, job status), created with
-   `ctxt auth key create --scope ... --expires ...`, not an owner or admin credential. Keys
-   never expire by default, so options suggest an expiry and the README describes rotation:
-   create a new key, save it, revoke the old one.
+   (ADR-023 scoped tokens), not an owner or admin credential. The base set, asked at first
+   run: `read:objects` (search, related, events), `write:objects` (capture) and `read:jobs`
+   (recent captures, job status). Test connection's "who am I" step (`GET /whoami`) needs no
+   scope: any valid key may ask who it is. Three extras are opt-in, never asked at first run,
+   and asked when a feature first needs them: `delete:objects` ("Remove from ctxt", removing a
+   highlight), `read:pipelines` (the pipeline picker) and the admin profiles permission
+   (creating, editing and deleting profiles, once profile writes are served). Keys are
+   created with `ctxt auth key create --scope ... --expires ...`. Keys never expire by
+   default, so options suggest an expiry and the README describes rotation: create a new
+   key, save it, revoke the old one.
 10. **Token storage: the worker's own database, read only by the worker.** The token lives in
     the extension's own IndexedDB database `ctxt-secrets`, opened only by the worker, never in
     `storage.local`, `storage.sync` or `storage.session`, and is never logged. Only the worker

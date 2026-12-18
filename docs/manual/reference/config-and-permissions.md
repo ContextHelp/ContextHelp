@@ -109,7 +109,7 @@ The three approval roles (`steward-requester`, `steward-approver`, `share-approv
 
 `read:ui` (mint a web UI sign-in link) is a read scope, so every role holds it; a browser session never does, so a session cannot mint another. `signout:ui` (end your own browser session) belongs to browser sessions only: no role holds it.
 
-A principal needs at least one known role; an unknown role on a declared key fails `ctxt config validate` and stops `dpkms serve`. A key without a route's scope gets 403 `INSUFFICIENT_SCOPE` naming the scope. A missing, revoked, expired or invalid key gets 401. `GET /api/v1/whoami` shows the caller's principal, roles and scopes, and how it signed in (`via`: `token`, `session` or `none` on a private instance).
+A principal needs at least one known role; an unknown role on a declared key fails `ctxt config validate` and stops `dpkms serve`. A key without a route's scope gets 403 `INSUFFICIENT_SCOPE` naming the scope. A missing, revoked, expired or invalid key gets 401. `GET /api/v1/whoami` shows the caller's principal, roles and scopes, and how it signed in (`via`: `token`, `session` or `none` on a private instance). It needs no scope: any valid key may ask who it is.
 
 | Scope | Bundles | Routes (under `/api/v1`) and gRPC methods |
 |---|---|---|
@@ -121,7 +121,7 @@ A principal needs at least one known role; an unknown role on a declared key fai
 | `read:feeds` | reader, writer, admin | `GET /feeds` |
 | `read:jobs` | reader, writer, admin | `GET` jobs, `import/{id}`, `importers/runs/{id}`, `capture/recent`; gRPC `JobService/*` |
 | `read:registries` | reader, writer, admin | `GET /steps/registries` |
-| `read:system` | reader, writer, admin | `GET /whoami`, `GET /system/reminders`; gRPC reflection |
+| `read:system` | reader, writer, admin | `GET /system/reminders`; gRPC reflection |
 | `write:self` | reader, writer, admin; browser sessions | a principal's own credentials (`ctxt auth`): `GET`, `POST /self/keys`, `DELETE /self/keys/{key}`, `GET /self/identities`, `DELETE /self/identities/{identity}`, `GET /self/sessions`, `DELETE /self/sessions/{session}`, `PUT /self/keys/{key}/policy` (bind one's own key to a share policy); a target that is another principal's is 403 `NOT_SELF`; the approval queue (`ctxt approval`): `GET /approvals`, `GET`, `DELETE /approvals/{id}`, `POST /approvals/{id}/approve`, `/reject`; who sees and decides a request is the request's own rule (see the Approvals section of `docs/api/api-rest.md`); steward grants (`ctxt steward list`, `show`, `revoke`): `GET /steward/grants`, `GET /steward/grants/{id}`, `POST /steward/grants/{id}/revoke`; a grant's steward, its requester, `approve:steward` holders and the owner see and revoke it |
 | `read:pipelines` | reader, writer, admin | `GET` pipelines and steps |
 | `read:watches` | reader, writer, admin | `GET` watches and watch files |

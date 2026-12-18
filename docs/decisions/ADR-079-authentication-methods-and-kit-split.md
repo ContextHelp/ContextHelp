@@ -281,7 +281,7 @@ CREATE TABLE auth_tickets (                 -- invites + magic links (K4)
 
 | Command | Scope |
 |---|---|
-| `ctxt auth whoami` | `read:system` (exists as `GET /api/v1/whoami`) |
+| `ctxt auth whoami` | none: any valid key (`GET /api/v1/whoami`) |
 | `ctxt auth key create --name --expires --scopes --share-policy` / `list` / `revoke` | Own keys: `write:self`; others' keys: `admin:principals` |
 | `ctxt auth identity list` / `remove` (own passkeys and proxy logins), `ctxt auth session list` / `end` | `write:self` |
 | `ctxt principal list|show|suspend|revoke` | `admin:principals` |

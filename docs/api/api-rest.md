@@ -33,10 +33,10 @@ Supported modes:
 
 Private instances (loopback, no `server.auth`) accept requests without a token. On protected and public instances:
 
-- Every `/api/v1` route requires one scope (`read:objects`, `write:objects`, `delete:objects`, `process:inbox`, `admin:audit`, ...). A token's roles (`admin`, `writer`, `reader`) expand to its scopes. Route-to-scope table: [config-and-permissions](../manual/reference/config-and-permissions.md#inbound-auth-roles-and-scopes).
+- Every `/api/v1` route but `GET /whoami` requires one scope (`read:objects`, `write:objects`, `delete:objects`, `process:inbox`, `admin:audit`, ...). A token's roles (`admin`, `writer`, `reader`) expand to its scopes. Route-to-scope table: [config-and-permissions](../manual/reference/config-and-permissions.md#inbound-auth-roles-and-scopes).
 - A missing or invalid token gets 401 `UNAUTHORIZED`.
 - A valid token without the route's scope gets 403 `INSUFFICIENT_SCOPE`, with `details.required_scope` and a `WWW-Authenticate: Bearer error="insufficient_scope", scope="..."` header (RFC 6750).
-- `GET /api/v1/whoami` returns the caller, with `via` (`token`, `session`, or `none` on a private instance):
+- `GET /api/v1/whoami` returns the caller, with `via` (`token`, `session`, or `none` on a private instance). Any valid key may call it, whatever its scopes: a key narrowed to `read:objects` still learns who it is. The answer names only the caller (and, for a shared viewer, its banner):
 
 ```json
 {"principal": "phone", "provider": "static", "roles": ["writer"], "scopes": ["read:objects", "write:objects", "..."], "via": "token"}
