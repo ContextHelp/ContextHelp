@@ -276,7 +276,7 @@ func jobStatsToProto(s service.JobStats) *pb.JobStats {
 			Submitted: w.Submitted, DedupHits: w.DedupHits, LookupLimited: w.LookupLimited,
 			RateLimited: w.RateLimited, PrincipalPendingRefused: w.PrincipalPendingRefused,
 			Overloaded: w.Overloaded, Replays: w.Replays, ReplaysDeferred: w.ReplaysDeferred,
-			DegradedRuns: w.DegradedRuns,
+			DegradedRuns: w.DegradedRuns, DedupUpdated: w.DedupUpdated, AmendmentsDropped: w.AmendmentsDropped,
 		}
 	}
 	for _, p := range s.TopPrin1h {

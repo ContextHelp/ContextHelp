@@ -266,3 +266,34 @@ func TestAnalyze_Dedup(t *testing.T) {
 		t.Fatalf("job = %+v, %v; want failed, not re-run", job, err)
 	}
 }
+
+// A new wording of a pending capture is merged into it: the answer
+// names the capture's job, resubmit "updated" and the field it changed.
+// An exact repeat of that wording is a duplicate again.
+func TestAnalyze_Resubmit(t *testing.T) {
+	_, conn, driver := newTestServerOver(t)
+	c := pb.NewAnalyzeServiceClient(conn)
+	first, err := c.Analyze(context.Background(), &pb.AnalyzeRequest{Content: "the same words", Type: "text"})
+	if err != nil {
+		t.Fatalf("analyze: %v", err)
+	}
+	reworded := &pb.AnalyzeRequest{Content: "The  SAME words", Type: "text"}
+	got, err := c.Analyze(context.Background(), reworded)
+	if err != nil {
+		t.Fatalf("resubmit: %v", err)
+	}
+	if got.JobId != first.JobId || got.Resubmit != service.ResubmitUpdated || len(got.Updated) != 1 || got.Updated[0] != "raw_content" || got.Deduplicated != "" {
+		t.Fatalf("resubmit answer = %+v, want job %s updated [raw_content]", got, first.JobId)
+	}
+	job, err := driver.Jobs().Get(context.Background(), first.JobId)
+	if err != nil || job.Payload != reworded.Content {
+		t.Fatalf("job payload = %q, %v; want the new wording", job.Payload, err)
+	}
+	again, err := c.Analyze(context.Background(), reworded)
+	if err != nil {
+		t.Fatalf("repeat: %v", err)
+	}
+	if again.Resubmit != "" || len(again.Updated) != 0 || again.Deduplicated != service.DeduplicatedContent {
+		t.Fatalf("repeat answer = %+v, want a duplicate", again)
+	}
+}

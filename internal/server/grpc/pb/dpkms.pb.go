@@ -1004,7 +1004,15 @@ type AnalyzeResponse struct {
 	DuplicateAgeS int32 `protobuf:"varint,3,opt,name=duplicate_age_s,json=duplicateAgeS,proto3" json:"duplicate_age_s,omitempty"`
 	// "failed" or "cancelled" when the answering job ended so: it is not
 	// re-run. Empty otherwise.
-	Status        string `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
+	Status string `protobuf:"bytes,4,opt,name=status,proto3" json:"status,omitempty"`
+	// "updated" when the request was merged into an earlier capture of the
+	// same caller within the dedup window (its new wording replaced a
+	// pending job's): job_id is that capture's job and nothing was
+	// enqueued. Empty otherwise.
+	Resubmit string `protobuf:"bytes,5,opt,name=resubmit,proto3" json:"resubmit,omitempty"`
+	// With resubmit, the capture's fields the merge changed (raw_content,
+	// inbox_note, tags); empty when it brought nothing new.
+	Updated       []string `protobuf:"bytes,6,rep,name=updated,proto3" json:"updated,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -1065,6 +1073,20 @@ func (x *AnalyzeResponse) GetStatus() string {
 		return x.Status
 	}
 	return ""
+}
+
+func (x *AnalyzeResponse) GetResubmit() string {
+	if x != nil {
+		return x.Resubmit
+	}
+	return ""
+}
+
+func (x *AnalyzeResponse) GetUpdated() []string {
+	if x != nil {
+		return x.Updated
+	}
+	return nil
 }
 
 type GetJobRequest struct {
@@ -1616,8 +1638,12 @@ type JobStatsWindow struct {
 	Replays                 int64                  `protobuf:"varint,7,opt,name=replays,proto3" json:"replays,omitempty"`
 	ReplaysDeferred         int64                  `protobuf:"varint,8,opt,name=replays_deferred,json=replaysDeferred,proto3" json:"replays_deferred,omitempty"`
 	DegradedRuns            int64                  `protobuf:"varint,9,opt,name=degraded_runs,json=degradedRuns,proto3" json:"degraded_runs,omitempty"`
-	unknownFields           protoimpl.UnknownFields
-	sizeCache               protoimpl.SizeCache
+	// Of dedup_hits, the resubmits merged into the earlier capture.
+	DedupUpdated int64 `protobuf:"varint,10,opt,name=dedup_updated,json=dedupUpdated,proto3" json:"dedup_updated,omitempty"`
+	// Resubmit amendments the worker dropped: the result ended up sealed.
+	AmendmentsDropped int64 `protobuf:"varint,11,opt,name=amendments_dropped,json=amendmentsDropped,proto3" json:"amendments_dropped,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *JobStatsWindow) Reset() {
@@ -1709,6 +1735,20 @@ func (x *JobStatsWindow) GetReplaysDeferred() int64 {
 func (x *JobStatsWindow) GetDegradedRuns() int64 {
 	if x != nil {
 		return x.DegradedRuns
+	}
+	return 0
+}
+
+func (x *JobStatsWindow) GetDedupUpdated() int64 {
+	if x != nil {
+		return x.DedupUpdated
+	}
+	return 0
+}
+
+func (x *JobStatsWindow) GetAmendmentsDropped() int64 {
+	if x != nil {
+		return x.AmendmentsDropped
 	}
 	return 0
 }
@@ -2820,12 +2860,14 @@ const file_dpkms_proto_rawDesc = "" +
 	"\bpipeline\x18\x03 \x01(\tR\bpipeline\x12\x16\n" +
 	"\x06source\x18\x04 \x01(\tR\x06source\x12!\n" +
 	"\fsource_title\x18\x05 \x01(\tR\vsourceTitle\x12\x10\n" +
-	"\x03raw\x18\x06 \x01(\bR\x03raw\"\x8c\x01\n" +
+	"\x03raw\x18\x06 \x01(\bR\x03raw\"\xc2\x01\n" +
 	"\x0fAnalyzeResponse\x12\x15\n" +
 	"\x06job_id\x18\x01 \x01(\tR\x05jobId\x12\"\n" +
 	"\fdeduplicated\x18\x02 \x01(\tR\fdeduplicated\x12&\n" +
 	"\x0fduplicate_age_s\x18\x03 \x01(\x05R\rduplicateAgeS\x12\x16\n" +
-	"\x06status\x18\x04 \x01(\tR\x06status\"\x1f\n" +
+	"\x06status\x18\x04 \x01(\tR\x06status\x12\x1a\n" +
+	"\bresubmit\x18\x05 \x01(\tR\bresubmit\x12\x18\n" +
+	"\aupdated\x18\x06 \x03(\tR\aupdated\"\x1f\n" +
 	"\rGetJobRequest\x12\x0e\n" +
 	"\x02id\x18\x01 \x01(\tR\x02id\"W\n" +
 	"\x0fListJobsRequest\x12\x16\n" +
@@ -2874,7 +2916,7 @@ const file_dpkms_proto_rawDesc = "" +
 	"open_until\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\topenUntil\x12\x14\n" +
 	"\x05trips\x18\x04 \x01(\x04R\x05trips\x12<\n" +
 	"\flast_trip_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\n" +
-	"lastTripAt\"\xdd\x02\n" +
+	"lastTripAt\"\xb1\x03\n" +
 	"\x0eJobStatsWindow\x12\x1c\n" +
 	"\tsubmitted\x18\x01 \x01(\x03R\tsubmitted\x12\x1d\n" +
 	"\n" +
@@ -2887,7 +2929,10 @@ const file_dpkms_proto_rawDesc = "" +
 	"overloaded\x12\x18\n" +
 	"\areplays\x18\a \x01(\x03R\areplays\x12)\n" +
 	"\x10replays_deferred\x18\b \x01(\x03R\x0freplaysDeferred\x12#\n" +
-	"\rdegraded_runs\x18\t \x01(\x03R\fdegradedRuns\"O\n" +
+	"\rdegraded_runs\x18\t \x01(\x03R\fdegradedRuns\x12#\n" +
+	"\rdedup_updated\x18\n" +
+	" \x01(\x03R\fdedupUpdated\x12-\n" +
+	"\x12amendments_dropped\x18\v \x01(\x03R\x11amendmentsDropped\"O\n" +
 	"\x11JobStatsPrincipal\x12\x1c\n" +
 	"\tprincipal\x18\x01 \x01(\tR\tprincipal\x12\x1c\n" +
 	"\tsubmitted\x18\x02 \x01(\x03R\tsubmitted\">\n" +

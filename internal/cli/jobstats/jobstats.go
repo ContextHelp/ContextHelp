@@ -37,8 +37,11 @@ func Write(out io.Writer, s service.JobStats) {
 			fmt.Fprintln(out, line)
 		}
 		if w := s.Window1h; w != nil {
-			fmt.Fprintf(out, "Last hour:  %d admitted, %d repeats answered, %d replays (%d deferred), %d degraded runs\n",
-				w.Submitted, w.DedupHits, w.Replays, w.ReplaysDeferred, w.DegradedRuns)
+			fmt.Fprintf(out, "Last hour:  %d admitted, %d repeats answered (%d exact, %d updated the earlier capture), %d replays (%d deferred), %d degraded runs\n",
+				w.Submitted, w.DedupHits, w.DedupHits-w.DedupUpdated, w.DedupUpdated, w.Replays, w.ReplaysDeferred, w.DegradedRuns)
+			if w.AmendmentsDropped > 0 {
+				fmt.Fprintf(out, "Dropped:    %d resubmit updates, the capture sealed before they were applied\n", w.AmendmentsDropped)
+			}
 			fmt.Fprintf(out, "Refused:    %d lookup rate, %d submission rate, %d principal queue share, %d overloaded\n",
 				w.LookupLimited, w.RateLimited, w.PrincipalPendingRefused, w.Overloaded)
 		}

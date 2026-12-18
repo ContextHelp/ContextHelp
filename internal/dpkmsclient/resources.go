@@ -77,6 +77,13 @@ type AnalyzeResult struct {
 	// job, and "failed" or "cancelled" when a dedup answer's job ended
 	// so: JobID is that job, not re-run (200).
 	Status string `json:"status,omitempty"`
+	// Resubmit is "updated" when the server merged the request into the
+	// owner's capture of the same content sent earlier in the dedup
+	// window (200): JobID is that capture's job, ObjectID its object once
+	// completed. Updated names the fields the merge changed (raw_content,
+	// inbox_note, tags); empty when the request brought nothing new.
+	Resubmit string   `json:"resubmit,omitempty"`
+	Updated  []string `json:"updated,omitempty"`
 }
 
 // ID is the job ID, or the object ID when no job was enqueued.

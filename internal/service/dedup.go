@@ -73,38 +73,81 @@ func (a *admitter) lockDedupKey(principal, stored string) func() {
 	return m.Unlock
 }
 
+// dedupLookup is what contentDedup found for a request: the values to
+// store on a new job (stored, resubmit), the lock to hold until the
+// merge or the enqueue lands, key v1's answer (hit), and prev, the
+// earlier job a merge would go into: key v1's job, or on a key v1 miss
+// the newest job of the caller in the window with the request's
+// resubmit key.
+type dedupLookup struct {
+	stored, resubmit string
+	principal        string
+	release          func()
+	hit              *AnalyzeResult
+	prev             *storage.Job
+}
+
 // contentDedup checks plain (the request's dedup key, "" for none) for
 // the caller: hit is the earlier job's answer when one was created in
 // the window, in any status; a failed or cancelled one is answered with
-// its status, not re-run (dedupAnswer).
-// On a miss it returns the value to store on the new job and the lock
-// to hold until the job is enqueued. An unresolved caller gets no D1:
-// such callers share one recorded principal.
-func (s *Service) contentDedup(ctx context.Context, plain string, now time.Time) (stored string, release func(), hit *AnalyzeResult, err error) {
+// its status, not re-run (dedupAnswer). With resubmitPlain (the
+// request's resubmit key, "" for none), prev is that job, or on a miss
+// the newest job of the caller in the window with the same content, for
+// mergeResubmit.
+// Lookup, merge and enqueue serialise on the resubmit key when there is
+// one, else on the dedup key: never on both, since the lock stripes are
+// not reentrant, and every request with one dedup key has one resubmit
+// key. An unresolved caller gets no D1: such callers share one recorded
+// principal.
+func (s *Service) contentDedup(ctx context.Context, plain, resubmitPlain string, now time.Time) (dedupLookup, error) {
+	none := dedupLookup{release: func() {}}
 	if plain == "" {
-		return "", func() {}, nil, nil
+		return none, nil
 	}
 	principal, _ := submittingPrincipal(ctx)
 	if principal == storage.JobPrincipalUnresolved {
-		return "", func() {}, nil, nil
+		return none, nil
 	}
 	a := s.admit()
 	s.maybeSweepDedupKeys(ctx, now)
-	stored = a.storedDedupKey(plain)
-	release = a.lockDedupKey(principal, stored)
-	prev, err := s.store.Jobs().FindByDedupKey(ctx, principal, stored, now.Add(-DedupWindow))
+	d := dedupLookup{stored: a.storedDedupKey(plain), principal: principal}
+	lockOn := d.stored
+	if resubmitPlain != "" {
+		d.resubmit = a.storedResubmitKey(resubmitPlain)
+		lockOn = d.resubmit
+	}
+	d.release = a.lockDedupKey(principal, lockOn)
+	fail := func(err error) (dedupLookup, error) {
+		d.release()
+		return none, fmt.Errorf("content dedup: %w", err)
+	}
+	prev, err := s.store.Jobs().FindByDedupKey(ctx, principal, d.stored, now.Add(-DedupWindow))
 	if err != nil {
-		release()
-		return "", func() {}, nil, fmt.Errorf("content dedup: %w", err)
+		return fail(err)
 	}
 	if prev != nil {
 		if age := now.Sub(prev.CreatedAt); age < DedupWindow {
-			release()
-			s.noteDedupHit(ctx, principal, stored, prev.ID)
-			return "", func() {}, dedupAnswer(prev, age), nil
+			s.noteDedupHit(ctx, principal, d.stored, prev.ID)
+			if d.resubmit == "" {
+				d.release()
+				return dedupLookup{release: func() {}, hit: dedupAnswer(prev, age)}, nil
+			}
+			// Key v1 is over the normalised content: a new wording of
+			// the same request hits it too, and may be merged.
+			d.hit, d.prev = dedupAnswer(prev, age), prev
+			return d, nil
 		}
 	}
-	return stored, release, nil, nil
+	if d.resubmit != "" {
+		prev, err := s.store.Jobs().FindByResubmitKey(ctx, principal, d.resubmit, now.Add(-DedupWindow))
+		if err != nil {
+			return fail(err)
+		}
+		if prev != nil && now.Sub(prev.CreatedAt) < DedupWindow {
+			d.prev = prev
+		}
+	}
+	return d, nil
 }
 
 // dedupAnswer is the answer to a request D1 matched to prev, age old.

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -115,6 +116,33 @@ func (s Submission) Apply(obj *storage.KnowledgeObject) []string {
 		fields = append(fields, "mentions")
 	}
 	return fields
+}
+
+// AppendNoteBlocks appends each block, trimmed, to note after a blank
+// line, unless it is empty or note already holds it as whole blocks
+// between blank lines (byte for byte): a repeated send does not stack
+// copies, and the note already stored is never rewritten. It returns
+// the note and the blocks it appended.
+func AppendNoteBlocks(note string, blocks ...string) (string, []string) {
+	var added []string
+	for _, b := range blocks {
+		b = strings.TrimSpace(b)
+		if b == "" || holdsNoteBlock(note, b) {
+			continue
+		}
+		if note == "" {
+			note = b
+		} else {
+			note += "\n\n" + b
+		}
+		added = append(added, b)
+	}
+	return note, added
+}
+
+func holdsNoteBlock(note, block string) bool {
+	return note == block || strings.HasPrefix(note, block+"\n\n") || strings.HasSuffix(note, "\n\n"+block) ||
+		strings.Contains(note, "\n\n"+block+"\n\n")
 }
 
 func unionTags(have, add []storage.Tag) ([]storage.Tag, bool) {

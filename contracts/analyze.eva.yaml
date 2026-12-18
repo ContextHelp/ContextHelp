@@ -1,0 +1,80 @@
+# `POST /api/v1/analyze` response contract — Tier-1 deterministic.
+#
+# The submission route of ctxt analyze and ctxt capture [source]. It
+# answers 202 with the job it enqueued (job_id), or 200 with one of:
+#
+#   - object_id         a raw submission or a duplicate the duplicate
+#                       policy drops: stored without a job.
+#   - deduplicated      "content": an identical request from the same
+#                       principal sent duplicate_age_s ago within the
+#                       dedup window; job_id is that request's job and
+#                       nothing was enqueued. status is "failed" or
+#                       "cancelled" when that job ended so.
+#   - resubmit          "updated": the owner's request for the same
+#                       content as a capture sent earlier in the window,
+#                       merged into it (new wording on a pending job, a
+#                       new note appended, hints added). job_id is that
+#                       capture's job, object_id its object once the job
+#                       completed; updated names the fields the merge
+#                       changed (raw_content, inbox_note, tags), absent
+#                       when the request brought nothing new. Nothing was
+#                       enqueued. The merged answers are recorded under
+#                       resubmit-analyze.eva.yaml.
+#
+# deduplicated and resubmit are never both set. The response is
+# INTENTIONALLY EXTENSIBLE: new top-level fields are tolerated. Error
+# answers use the shared error envelope and are not covered here; among
+# them 400 INVALID_REQUEST with details.field ("note" or "hints") for a
+# resubmit whose merge would take the capture past the note size or tag
+# limit, with nothing merged.
+#
+# Pass condition: a JSON object carrying a non-empty string job_id or
+# object_id, never both deduplicated and resubmit.
+#
+# Fixtures: analyze-{first,duplicate}.json are recorded from the handler
+# through the router dpkms serve builds by TestEvaResubmitFixtures: a
+# submission with a note and hints, and the identical request sent again.
+# Re-record with EVA_RECORD=1 go test -tags fts5 ./internal/server/http/
+# -run TestEvaResubmitFixtures; without the flag that test fails when a
+# committed fixture differs from what the handler answers now
+# (normalised: UUIDs replaced by fixed ones numbered in order of
+# appearance, admission on a fixed clock, served in-process).
+# analyze-duplicate.cli-owner.json and analyze-capture-duplicate.cli-owner.json
+# are ctxt analyze's and ctxt capture [source]'s --format json answers to
+# the identical request, recorded by TestResubmitCLIEvaFixtures
+# (EVA_RECORD=1 go test -tags fts5 ./cmd/ctxt/cmd/ -run
+# TestResubmitCLIEvaFixtures).
+name: ctxt-analyze-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: object
+      properties:
+        job_id:
+          type: string
+          minLength: 1
+        object_id:
+          type: string
+          minLength: 1
+        deduplicated:
+          const: content
+        duplicate_age_s:
+          type: integer
+          minimum: 0
+        status:
+          enum: [failed, cancelled]
+        resubmit:
+          const: updated
+        updated:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            enum: [raw_content, inbox_note, tags]
+      anyOf:
+        - required: [job_id]
+        - required: [object_id]
+      not:
+        required: [deduplicated, resubmit]

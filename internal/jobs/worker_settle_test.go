@@ -22,7 +22,10 @@ type settleFailJobs struct {
 }
 
 func (settleFailJobs) Complete(context.Context, string, string) error { return errSettle }
-func (settleFailJobs) Fail(context.Context, string, string) error     { return errSettle }
+func (settleFailJobs) CompleteAmended(context.Context, string, string, int64) (bool, error) {
+	return false, errSettle
+}
+func (settleFailJobs) Fail(context.Context, string, string) error { return errSettle }
 func (settleFailJobs) RecoverStale(context.Context, int64) (int, error) {
 	return 0, errSettle
 }

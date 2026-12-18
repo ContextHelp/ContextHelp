@@ -101,6 +101,9 @@ func TestSourceKeyResubmitSameBodyIsNotReanalysed(t *testing.T) {
 	v1, err := ts.svc.Store(ownerCtx()).Objects().Get(ownerCtx(), j1.ResultID)
 	require.NoError(t, err)
 
+	// Past the dedup window: within it the owner's same body with a new
+	// note is merged into the capture without a job.
+	ts.pastDedupWindow()
 	j2 := ingestKeyed(t, ts, map[string]any{"content": bodyV1, "source_key": "doc:same", "source": "test", "note": "only the note"})
 	require.Equal(t, storage.JobCompleted, j2.Status, "job error: %s", j2.Error)
 	require.Equal(t, j1.ResultID, j2.ResultID)

@@ -82,6 +82,16 @@ func (q *Queue) Complete(ctx context.Context, id string, resultID string) error 
 	return q.store.Complete(ctx, id, resultID)
 }
 
+// Amendment is storage.JobStore.Amendment.
+func (q *Queue) Amendment(ctx context.Context, id string) (storage.JobAmendment, int64, error) {
+	return q.store.Amendment(ctx, id)
+}
+
+// CompleteAmended is storage.JobStore.CompleteAmended.
+func (q *Queue) CompleteAmended(ctx context.Context, id, resultID string, seq int64) (bool, error) {
+	return q.store.CompleteAmended(ctx, id, resultID, seq)
+}
+
 func (q *Queue) Fail(ctx context.Context, id string, errMsg string) error {
 	return q.store.Fail(ctx, id, errMsg)
 }

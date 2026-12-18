@@ -126,7 +126,7 @@ func submitCapture(w http.ResponseWriter, r *http.Request, svc *service.Service,
 	}
 	logFeedbackDropped(r, res.FeedbackErr)
 	status := http.StatusAccepted
-	if res.Deduplicated != "" || res.Status != "" {
+	if res.Deduplicated != "" || res.Status != "" || res.Resubmit != "" {
 		status = http.StatusOK
 	}
 	WriteJSON(w, status, res)
@@ -167,7 +167,7 @@ const CodePrincipalRequired = "PRINCIPAL_REQUIRED"
 
 // writeCaptureError answers a capture submission the service refused.
 func writeCaptureError(w http.ResponseWriter, r *http.Request, err error) {
-	if writeOwnerOnlyField(w, err) || writeElementRefusal(w, err) || writeAdmissionRefusal(w, err) {
+	if writeOwnerOnlyField(w, err) || writeElementRefusal(w, err) || writeFieldRefusal(w, err) || writeAdmissionRefusal(w, err) {
 		return
 	}
 	switch {
@@ -275,6 +275,19 @@ var previewErrors = errorTable{code: "PREVIEW_FAILED", rules: []errorRule{
 	{name: "ErrFetchTooLarge", is: []error{service.ErrFetchTooLarge}, status: http.StatusUnprocessableEntity, code: "FETCH_TOO_LARGE"},
 	{name: "ErrFetchFailed", is: []error{service.ErrFetchFailed}, status: http.StatusBadGateway, code: "FETCH_FAILED", message: fetchFailedMessage},
 }}
+
+// writeFieldRefusal answers a request refused for one field as a whole
+// (service.FieldRefusal: a resubmit whose merge would take the capture's
+// note or tags past the limit) with 400 INVALID_REQUEST, details.field
+// naming the field, and reports whether it did.
+func writeFieldRefusal(w http.ResponseWriter, err error) bool {
+	var ref service.FieldRefusal
+	if !errors.As(err, &ref) {
+		return false
+	}
+	writeErrorDetails(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error(), map[string]any{"field": ref.Field})
+	return true
+}
 
 // writeElementRefusal answers a refused element capture body
 // (service.ElementRefusal) with 400 and its code (MISSING_ELEMENTS,

@@ -114,14 +114,19 @@ type WorkerPool struct {
 	// some LLM enrichment.
 	deferredAtStart atomic.Int64
 	degradedRuns    atomic.Int64
-	observer        RunObserver
+	// amendmentsDropped counts resubmit amendments not applied because
+	// the job's result ended up sealed (completeJob).
+	amendmentsDropped atomic.Int64
+	observer          RunObserver
 }
 
 // RunObserver hears of the runs the provider breakers changed: one put
-// off before it started, one that completed degraded.
+// off before it started, one that completed degraded; and of a resubmit
+// amendment dropped at completion because the result ended up sealed.
 type RunObserver interface {
 	RunDeferred(job *storage.Job)
 	RunDegraded(job *storage.Job)
+	AmendmentDropped(job *storage.Job)
 }
 
 // SetRunObserver installs o.
@@ -135,11 +140,15 @@ type RunCounters struct {
 	// DegradedRuns counts runs that completed with at least one LLM call
 	// failed or refused: stored without that enrichment.
 	DegradedRuns int64
+	// AmendmentsDropped counts resubmit amendments not applied because
+	// the job's result ended up sealed.
+	AmendmentsDropped int64
 }
 
 // RunCounters reports the pool's counts.
 func (p *WorkerPool) RunCounters() RunCounters {
-	return RunCounters{DeferredAtStart: p.deferredAtStart.Load(), DegradedRuns: p.degradedRuns.Load()}
+	return RunCounters{DeferredAtStart: p.deferredAtStart.Load(), DegradedRuns: p.degradedRuns.Load(),
+		AmendmentsDropped: p.amendmentsDropped.Load()}
 }
 
 // SetProviderBreakers puts every run under b: a run whose pipeline needs
@@ -1365,13 +1374,142 @@ func (p *WorkerPool) retryOrFailAfter(ctx context.Context, job *storage.Job, cla
 // markCompleted settles jobID as completed with resultID and publishes
 // job.completed. A store that rejects the write leaves the job running
 // until stale recovery re-runs it, so the rejection is logged.
+//
+// Every completion goes through here, so the amendment in-window
+// resubmits left on the job is applied to resultID on every path
+// (completeJob): a new draft, a keyed update, a reinforce of the object
+// holding the content, a dropped duplicate.
 func (p *WorkerPool) markCompleted(ctx context.Context, job *storage.Job, resultID string, durationMs int64) {
 	p.linkPartOf(ctx, job, resultID)
-	if err := p.queue.Complete(ctx, job.ID, resultID); err != nil {
+	if err := p.completeJob(ctx, job, resultID); err != nil {
 		slog.Warn("jobs: mark completed", "job", job.ID, "err", err)
 	}
 	p.noteDegraded(ctx, job)
 	p.logPanic("job.completed event", job.ID, func() { p.emitCompleted(ctx, job.ID, durationMs) })
+}
+
+// completeAttempts bounds how often completeJob applies an amendment
+// that moved on under it before it completes the job anyway.
+const completeAttempts = 3
+
+// completeJob settles job as completed with resultID. The job's
+// amendment (what in-window resubmits added: notes and hints) is applied
+// to resultID first, and the completion lands only while the amendment
+// is still the one applied, blanking it in the same write; an amendment
+// that moved on meanwhile is applied again, up to completeAttempts
+// times, after which the job completes with the amendment left on it
+// (the next resubmit applies it, the dedup sweep clears it). An
+// amendment is dropped, never applied, when the result ended up sealed
+// (amendmentSealed): it is counted, and a warning names the job, the
+// object and the reason, never the content.
+func (p *WorkerPool) completeJob(ctx context.Context, job *storage.Job, resultID string) error {
+	dropped := false
+	for attempt := 1; ; attempt++ {
+		a, seq, err := p.queue.Amendment(ctx, job.ID)
+		if err != nil {
+			return err
+		}
+		if !a.IsZero() && resultID != "" {
+			if reason := p.amendmentSealed(ctx, job, resultID); reason != "" {
+				if !dropped {
+					dropped = true
+					p.amendmentsDropped.Add(1)
+					slog.Warn("jobs: resubmit amendment dropped", "job", job.ID, "object", resultID, "reason", reason)
+					if p.observer != nil {
+						p.observer.AmendmentDropped(job)
+					}
+				}
+			} else {
+				p.applyAmendment(ctx, resultID, a)
+			}
+		}
+		ok, err := p.queue.CompleteAmended(ctx, job.ID, resultID, seq)
+		if err != nil {
+			return err
+		}
+		if ok {
+			return nil
+		}
+		if attempt == completeAttempts {
+			return p.queue.Complete(ctx, job.ID, resultID)
+		}
+	}
+}
+
+// Why amendmentSealed refuses an amendment: the result is sealed
+// (encrypted, or asked to be), or it cannot be read.
+const (
+	amendmentRefusedSealed     = "sealed"
+	amendmentRefusedUnreadable = "unreadable"
+)
+
+// amendmentSealed is why an amendment must not be applied to resultID
+// (amendmentRefusedSealed or amendmentRefusedUnreadable), "" when it may: the job asked for encryption, or the result, the
+// object its source key names or the one it is part of is encrypted.
+// A result that cannot be read is not written to either.
+func (p *WorkerPool) amendmentSealed(ctx context.Context, job *storage.Job, resultID string) string {
+	if job.UserEncrypt || strings.TrimSpace(job.UserEncryptScope) != "" {
+		return amendmentRefusedSealed
+	}
+	objs := p.store.Objects()
+	obj, err := objs.Get(ctx, resultID)
+	if err != nil {
+		return amendmentRefusedUnreadable
+	}
+	if obj.Encrypted {
+		return amendmentRefusedSealed
+	}
+	if job.UserSourceKey != "" {
+		if o, err := objs.GetBySourceKey(ctx, job.UserSourceKey, job.UserProfile); err == nil && o != nil && o.Encrypted {
+			return amendmentRefusedSealed
+		}
+	}
+	if job.UserPartOf != "" {
+		if o, err := objs.Get(ctx, job.UserPartOf); err == nil && o.Encrypted {
+			return amendmentRefusedSealed
+		}
+	}
+	return ""
+}
+
+// applyAmendment appends a's notes to object id's note as blocks and
+// adds its hints as user tags, on the object as loaded, read again
+// when another write landed first. A failure is logged: the result is
+// stored and the job does not fail for it.
+func (p *WorkerPool) applyAmendment(ctx context.Context, id string, a storage.JobAmendment) {
+	for attempt := 1; attempt <= completeAttempts; attempt++ {
+		obj, err := p.store.Objects().Get(ctx, id)
+		if err != nil {
+			slog.Warn("jobs: resubmit amendment: load object", "object", id, "err", err)
+			return
+		}
+		var fields []string
+		note, added := storageutil.AppendNoteBlocks(obj.InboxNote, a.Notes...)
+		if len(added) > 0 {
+			obj.InboxNote = note
+			fields = append(fields, "inbox_note")
+		}
+		if tags := storage.MergeTags(obj.Tags, parseUserHints(a.Hints)); len(tags) > len(obj.Tags) {
+			obj.Tags = tags
+			fields = append(fields, "tags")
+		}
+		if len(fields) == 0 {
+			return
+		}
+		obj.UpdatedAt = time.Now()
+		uctx, upEv := p.announceUpdated(ctx, obj, fields)
+		err = p.store.Objects().UpdateUnchanged(uctx, obj, obj.ChangeSeq)
+		if errors.Is(err, storage.ErrObjectChanged) {
+			continue
+		}
+		if err != nil {
+			slog.Warn("jobs: resubmit amendment: update object", "object", id, "err", err)
+			return
+		}
+		p.publishAfter(ctx, upEv)
+		return
+	}
+	slog.Warn("jobs: resubmit amendment: object kept changing; not applied", "object", id)
 }
 
 // linkPartOf links resultID to the object the job names, with the

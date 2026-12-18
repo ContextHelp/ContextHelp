@@ -1,0 +1,66 @@
+# `POST /api/v1/capture/item` resubmit answer contract — Tier-1 deterministic.
+#
+# The owner's request for the same content as a capture sent earlier in
+# the dedup window (ctxt capture item), merged into that capture instead
+# of enqueuing a job: new wording replacing a pending job's body, a new
+# note appended to the capture's note as a block of its own, hints added
+# to its tags. The answer is 200:
+#
+#   - job_id     the earlier capture's job.
+#   - object_id  absent: the answer names the capture's job only.
+#   - resubmit   "updated".
+#   - updated    the fields the merge changed: raw_content, inbox_note,
+#                tags; absent when the request brought nothing new.
+#   - duplicate_age_s  the earlier capture's age, absent when under 1 s.
+#
+# deduplicated is never set: an identical request gets the dedup answer
+# (capture-item.eva.yaml). Nothing was enqueued. The response is
+# INTENTIONALLY EXTENSIBLE: new top-level fields are tolerated.
+#
+# Pass condition: a JSON object carrying a non-empty string job_id and
+# resubmit "updated", without deduplicated.
+#
+# Fixtures: resubmit-capture-item-{wording,note,note-wording}.json are
+# recorded from the handler through the router dpkms serve builds by
+# TestEvaResubmitFixtures: after a first request with a note and hints,
+# the same request with new wording (pending job), a new note, and a new
+# note with new wording (the wording kept), Re-record with EVA_RECORD=1 go
+# test -tags fts5 ./internal/server/http/ -run TestEvaResubmitFixtures;
+# without the flag that test fails when a committed fixture differs from
+# what the handler answers now (normalised: UUIDs replaced by fixed ones
+# numbered in order of appearance, admission on a fixed clock, served
+# in-process).
+# resubmit-capture-item-{wording,note,note-wording}.cli-owner.json are
+# ctxt capture item's --format json answers to the same three requests,
+# recorded by TestResubmitCLIEvaFixtures (EVA_RECORD=1 go test -tags fts5
+# ./cmd/ctxt/cmd/ -run TestResubmitCLIEvaFixtures).
+name: ctxt-resubmit-capture-item-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: object
+      required: [job_id, resubmit]
+      properties:
+        job_id:
+          type: string
+          minLength: 1
+        object_id:
+          type: string
+          minLength: 1
+        resubmit:
+          const: updated
+        updated:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            enum: [raw_content, inbox_note, tags]
+        duplicate_age_s:
+          type: integer
+          minimum: 1
+      not:
+        anyOf:
+          - required: [deduplicated]
+          - required: [object_id]

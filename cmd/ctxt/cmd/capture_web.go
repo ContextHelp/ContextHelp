@@ -769,6 +769,9 @@ func postCapture(cmd *cobra.Command, path string, body any) error {
 			return err
 		}
 	} else {
+		if res.Resubmit != "" {
+			printResubmit(out, res.JobID, res.Updated)
+		}
 		switch {
 		case res.JobID != "":
 			fmt.Fprintf(out, "Job ID: %s\n", res.JobID)
@@ -882,6 +885,35 @@ func elementSelectors(refs storage.ElementRefs) string {
 // printDedupNote tells the user the server answered with the job of an
 // identical request instead of running this one; bypass names the flag
 // that runs it anyway.
+// printResubmit reports a request the server merged into the capture
+// of the same content sent earlier: the capture it updated and what
+// changed, or that nothing did.
+func printResubmit(w io.Writer, id string, updated []string) {
+	if len(updated) == 0 {
+		fmt.Fprintf(w, "updated %s: nothing new\n", id)
+		return
+	}
+	names := make([]string, 0, len(updated))
+	for _, f := range updated {
+		names = append(names, resubmitFieldName(f))
+	}
+	fmt.Fprintf(w, "updated %s: %s\n", id, strings.Join(names, ", "))
+}
+
+// resubmitFieldName is the word the CLI prints for a served updated
+// field: wording, note, tags.
+func resubmitFieldName(f string) string {
+	switch f {
+	case service.ResubmitFieldRawContent:
+		return "wording"
+	case service.ResubmitFieldInboxNote:
+		return "note"
+	case service.ResubmitFieldTags:
+		return "tags"
+	}
+	return f
+}
+
 func printDedupNote(w io.Writer, jobID string, ageS int, bypass bool) {
 	age := (time.Duration(ageS) * time.Second).String()
 	if ageS >= 60 {

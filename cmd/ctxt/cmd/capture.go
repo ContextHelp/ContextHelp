@@ -422,7 +422,9 @@ func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
 	if result.Deduplicated != "" {
 		printDedupNote(cmd.ErrOrStderr(), result.JobID, result.DuplicateAgeS, true)
 	}
-	fmt.Printf("Job ID: %s\n", result.JobID)
+	if err := printJobAnswer(result); err != nil {
+		return err
+	}
 
 	if wait {
 		return waitForCaptureJob(ctx, client, result.JobID)

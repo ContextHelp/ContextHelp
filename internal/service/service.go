@@ -435,6 +435,14 @@ type AnalyzeResult struct {
 	Status string `json:"status,omitempty"`
 	// Rerun is set, to false, with Status: the job was not re-run.
 	Rerun *bool `json:"replayed,omitempty"`
+	// Resubmit is ResubmitUpdated when the request was merged into an
+	// earlier capture of the caller in the dedup window (see
+	// mergeResubmit): JobID is that capture's job, ObjectID its object
+	// when the job had completed, DuplicateAgeS its age, and nothing was
+	// enqueued. Updated lists the capture's fields the merge changed
+	// (raw_content, inbox_note, tags); empty when it brought nothing new.
+	Resubmit string   `json:"resubmit,omitempty"`
+	Updated  []string `json:"updated,omitempty"`
 }
 
 // keyHit is the answer to a submission whose idempotency key resolved
@@ -498,6 +506,7 @@ func (s *Service) SubmitAnalyze(ctx context.Context, req AnalyzeRequest) (Analyz
 	}
 	if key, ok := dedupKeyAnalyze(dedupKindAnalyze, req); ok {
 		req.dedupKey = key
+		req.resubmitKey, _ = resubmitKeyAnalyze(req)
 	}
 	return s.analyzeAdmitted(ctx, t, req)
 }
@@ -539,13 +548,23 @@ func (s *Service) analyzeAdmitted(ctx context.Context, t admitTicket, req Analyz
 	// Content dedup, after the idempotency key: an identical request in
 	// the window answers with its job. The lock is held until the new
 	// job is enqueued.
-	storedKey, release, dup, err := s.contentDedup(ctx, req.dedupKey, now)
+	// A request with the same content as an earlier capture in the
+	// window, which key v1 missed, may be merged into it
+	// (mergeResubmit).
+	dd, err := s.contentDedup(ctx, req.dedupKey, req.resubmitKey, now)
 	if err != nil {
 		return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
 	}
-	defer release()
-	if dup != nil {
-		return *dup, nil
+	defer dd.release()
+	if dd.prev != nil {
+		if res, merged, err := s.mergeResubmit(ctx, req, dd, now); err != nil {
+			return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
+		} else if merged {
+			return res, nil
+		}
+	}
+	if dd.hit != nil {
+		return *dd.hit, nil
 	}
 
 	pipelineName, err := s.resolveAnalyzePipeline(ctx, req, jobSource)
@@ -613,7 +632,8 @@ func (s *Service) analyzeAdmitted(ctx context.Context, t admitTicket, req Analyz
 		UserSittingID:    req.SittingID, // forwarded to draft.Metadata["sitting_id"] in worker.
 		UserAnchor:       req.Anchor,    // forwarded to draft.Metadata["anchor"] in worker.
 		UserElements:     req.Elements,  // forwarded to draft.Metadata["elements"] in worker; none when encrypting.
-		DedupKey:         storedKey,
+		DedupKey:         dd.stored,
+		ResubmitKey:      dd.resubmit,
 	}
 
 	if err := s.enqueueAdmitted(ctx, t, job); err != nil {
@@ -1529,13 +1549,15 @@ func (s *Service) EnqueueSubmission(ctx context.Context, req AnalyzeRequest) (An
 		return keyHit(jobID, kept), nil
 	}
 
-	storedKey, release, dup, err := s.contentDedup(ctx, req.dedupKey, now)
+	// Import jobs carry no resubmit key: a request that differs from an
+	// earlier one only in note or hints is a new job here.
+	dd, err := s.contentDedup(ctx, req.dedupKey, "", now)
 	if err != nil {
 		return AnalyzeResult{}, fmt.Errorf("enqueue: %w", err)
 	}
-	defer release()
-	if dup != nil {
-		return *dup, nil
+	defer dd.release()
+	if dd.hit != nil {
+		return *dd.hit, nil
 	}
 
 	pipelineName := req.Pipeline
@@ -1577,7 +1599,7 @@ func (s *Service) EnqueueSubmission(ctx context.Context, req AnalyzeRequest) (An
 		UserPrincipal:  principal,
 		UserIdentity:   identity,
 		UserLLMTimeout: storage.CallTimeout(llmTimeout),
-		DedupKey:       storedKey,
+		DedupKey:       dd.stored,
 	}
 
 	if err := s.enqueueAdmitted(ctx, t, job); err != nil {

@@ -44,6 +44,9 @@ func Analyze(svc *service.Service) http.HandlerFunc {
 
 		res, err := svc.SubmitAnalyze(r.Context(), req)
 		if err != nil {
+			if writeFieldRefusal(w, err) {
+				return
+			}
 			analyzeErrors.write(w, r, err)
 			return
 		}
@@ -53,9 +56,10 @@ func Analyze(svc *service.Service) http.HandlerFunc {
 		// duplicate): a caller polls only a job. An identical request
 		// in the dedup window answers 200 with its job: nothing enqueued.
 		// So does an automatic resend (no_replay) whose key names a
-		// failed job: status "failed", replayed false, not re-run.
+		// failed job: status "failed", replayed false, not re-run; and a
+		// resubmit merged into the earlier capture: resubmit "updated".
 		status := http.StatusAccepted
-		if res.Deduplicated != "" || res.Status != "" {
+		if res.Deduplicated != "" || res.Status != "" || res.Resubmit != "" {
 			status = http.StatusOK
 		}
 		WriteJSON(w, status, res)

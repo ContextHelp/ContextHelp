@@ -49,6 +49,18 @@
 # TestEvaStanceFixtures (same normalisation, -run TestEvaStanceFixtures):
 # a content capture with stance, source_key and sitting_id, one with
 # attach_to and sitting_id, and one carrying suggestions_feedback.
+#
+# An answer with the earlier capture of the same content (200) carries
+# deduplicated "content" for an identical request, or resubmit "updated"
+# for the owner's request merged into that capture, with updated naming
+# the fields that changed (raw_content, inbox_note, tags); never both.
+# The merged answers are recorded under resubmit-capture-page.eva.yaml.
+# capture-page-duplicate.json is an identical request answered with the
+# earlier job, recorded by TestEvaResubmitFixtures (same normalisation,
+# -run TestEvaResubmitFixtures); capture-page-duplicate.cli-owner.json
+# is ctxt capture page's --format json answer to it, recorded by
+# TestResubmitCLIEvaFixtures (EVA_RECORD=1 go test -tags fts5
+# ./cmd/ctxt/cmd/ -run TestResubmitCLIEvaFixtures).
 name: ctxt-capture-page-0.1
 provider: dpkms
 evaluators:
@@ -58,6 +70,18 @@ evaluators:
       type: object
       required: [job_id]
       properties:
+        deduplicated:
+          const: content
+        resubmit:
+          const: updated
+        updated:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items:
+            enum: [raw_content, inbox_note, tags]
         job_id:
           type: string
           minLength: 1
+      not:
+        required: [deduplicated, resubmit]

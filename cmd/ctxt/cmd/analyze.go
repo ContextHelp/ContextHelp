@@ -354,7 +354,9 @@ func RunAnalyze(cmd *cobra.Command, args []string) error {
 	if res.Deduplicated != "" {
 		printDedupNote(cmd.ErrOrStderr(), jobID, res.DuplicateAgeS, true)
 	}
-	fmt.Printf("Job ID: %s\n", jobID)
+	if err := printJobAnswer(res); err != nil {
+		return err
+	}
 
 	// Resolve --wait flag (present on both analyzeCmd and rootCmd).
 	wait := false
@@ -374,6 +376,24 @@ func RunAnalyze(cmd *cobra.Command, args []string) error {
 	// can't be located within a short window — that 404 is the canonical
 	// "silently dropped" signal.
 	return waitForJob(ctx, client, jobID)
+}
+
+// printJobAnswer prints the answer of a submission that names a job:
+// under --format json the served result, else the job ID, and for a
+// request merged into the earlier capture what it updated.
+func printJobAnswer(res dpkmsclient.AnalyzeResult) error {
+	if isJSONOutput() {
+		return outputJSON(os.Stdout, res)
+	}
+	if res.Resubmit != "" {
+		id := res.JobID
+		if res.ObjectID != "" {
+			id = res.ObjectID
+		}
+		printResubmit(os.Stdout, id, res.Updated)
+	}
+	fmt.Printf("Job ID: %s\n", res.JobID)
+	return nil
 }
 
 // printSettledObject reports an object a submission settled on without a

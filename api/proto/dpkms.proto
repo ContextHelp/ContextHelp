@@ -141,6 +141,14 @@ message AnalyzeResponse {
   // "failed" or "cancelled" when the answering job ended so: it is not
   // re-run. Empty otherwise.
   string status = 4;
+  // "updated" when the request was merged into an earlier capture of the
+  // same caller within the dedup window (its new wording replaced a
+  // pending job's): job_id is that capture's job and nothing was
+  // enqueued. Empty otherwise.
+  string resubmit = 5;
+  // With resubmit, the capture's fields the merge changed (raw_content,
+  // inbox_note, tags); empty when it brought nothing new.
+  repeated string updated = 6;
 }
 
 // ─── JobService ──────────────────────────────────────────────────────────────
@@ -226,6 +234,10 @@ message JobStatsWindow {
   int64 replays                   = 7;
   int64 replays_deferred          = 8;
   int64 degraded_runs             = 9;
+  // Of dedup_hits, the resubmits merged into the earlier capture.
+  int64 dedup_updated             = 10;
+  // Resubmit amendments the worker dropped: the result ended up sealed.
+  int64 amendments_dropped        = 11;
 }
 
 message JobStatsPrincipal {

@@ -180,9 +180,13 @@ type CaptureResult struct {
 	DuplicateAgeS int    `json:"duplicate_age_s,omitempty"`
 	// Status and Rerun: as AnalyzeResult's (200, a no_replay resend of a
 	// failed job).
-	Status      string `json:"status,omitempty"`
-	Rerun       *bool  `json:"replayed,omitempty"`
-	FeedbackErr error  `json:"-"`
+	Status string `json:"status,omitempty"`
+	Rerun  *bool  `json:"replayed,omitempty"`
+	// Resubmit and Updated: as AnalyzeResult's (200, the capture merged
+	// into the earlier one: JobID is that capture's job).
+	Resubmit    string   `json:"resubmit,omitempty"`
+	Updated     []string `json:"updated,omitempty"`
+	FeedbackErr error    `json:"-"`
 }
 
 // CaptureItemResult is an item capture's answer: a new item's job and
@@ -197,15 +201,20 @@ type CaptureItemResult struct {
 	Deduplicated  string `json:"deduplicated,omitempty"`
 	DuplicateAgeS int    `json:"duplicate_age_s,omitempty"`
 	// Status and Rerun: as AnalyzeResult's (200).
-	Status      string `json:"status,omitempty"`
-	Rerun       *bool  `json:"replayed,omitempty"`
-	FeedbackErr error  `json:"-"`
+	Status string `json:"status,omitempty"`
+	Rerun  *bool  `json:"replayed,omitempty"`
+	// Resubmit and Updated: as AnalyzeResult's (200, the item merged into
+	// the earlier capture: JobID is that capture's job).
+	Resubmit    string   `json:"resubmit,omitempty"`
+	Updated     []string `json:"updated,omitempty"`
+	FeedbackErr error    `json:"-"`
 }
 
 // Accepted reports that a job was enqueued (202), not an item already
-// stored, an identical item answered or a failed job kept (200).
+// stored, an identical item answered, a resubmit merged or a failed job
+// kept (200).
 func (r CaptureItemResult) Accepted() bool {
-	return r.JobID != "" && r.Deduplicated == "" && r.Status == ""
+	return r.JobID != "" && r.Deduplicated == "" && r.Status == "" && r.Resubmit == ""
 }
 
 // RecentCapturesResult is GET /api/v1/capture/recent's answer.
@@ -471,6 +480,7 @@ func (s *Service) SubmitCapture(ctx context.Context, w CaptureWire) (CaptureResu
 	}
 	s.noteCapture(ctx, req.Profile, req.Source)
 	req.dedupKey = captureDedupKey(w)
+	req.resubmitKey = captureResubmitKey(w)
 	fb := w.submission().SuggestionsFeedback
 	if err := CheckSuggestionsFeedback(ctx, fb); err != nil {
 		return CaptureResult{}, err
@@ -480,7 +490,7 @@ func (s *Service) SubmitCapture(ctx context.Context, w CaptureWire) (CaptureResu
 		return CaptureResult{}, err
 	}
 	out := CaptureResult{JobID: res.ID(), Deduplicated: res.Deduplicated, DuplicateAgeS: res.DuplicateAgeS,
-		Status: res.Status, Rerun: res.Rerun}
+		Status: res.Status, Rerun: res.Rerun, Resubmit: res.Resubmit, Updated: res.Updated}
 	if !res.Replayed && res.Deduplicated == "" {
 		out.FeedbackErr = s.RecordSuggestionsFeedback(ctx, fb)
 	}
@@ -520,12 +530,13 @@ func (s *Service) CaptureItem(ctx context.Context, w CaptureItemWire) (CaptureIt
 	}))
 	s.noteCapture(ctx, req.Profile, req.Source)
 	req.dedupKey = captureDedupKey(w)
+	req.resubmitKey = captureResubmitKey(w)
 	res, err := s.captureItem(ctx, t, req, ItemCapture{Source: w.Source, Fields: w.Fields, List: *w.List})
 	if err != nil {
 		return CaptureItemResult{}, err
 	}
 	out := CaptureItemResult{ListID: res.ListID, Deduplicated: res.Deduplicated, DuplicateAgeS: res.DuplicateAgeS,
-		Status: res.Status, Rerun: res.Rerun}
+		Status: res.Status, Rerun: res.Rerun, Resubmit: res.Resubmit, Updated: res.Updated}
 	if res.JobID == "" {
 		out.ObjectID = res.ObjectID
 	} else {

@@ -41,5 +41,7 @@ func (h *analyzeHandler) Analyze(ctx context.Context, req *pb.AnalyzeRequest) (*
 		Deduplicated:  res.Deduplicated,
 		DuplicateAgeS: int32(res.DuplicateAgeS), // #nosec G115 -- at most the dedup window in seconds
 		Status:        res.Status,
+		Resubmit:      res.Resubmit,
+		Updated:       res.Updated,
 	}, nil
 }

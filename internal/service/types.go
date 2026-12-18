@@ -144,6 +144,10 @@ type AnalyzeRequest struct {
 	// dedupKey is the request's content dedup key (dedup key v1), set
 	// only by the transport-facing entries; "" leaves D1 off.
 	dedupKey string `json:"-"`
+	// resubmitKey is the request's resubmit key (dedup key v1 with note
+	// and hints left out), set beside dedupKey by the entries whose
+	// requests may be merged into an earlier capture.
+	resubmitKey string `json:"-"`
 }
 
 // CreatePipelineRequest represents a request to create a custom pipeline.

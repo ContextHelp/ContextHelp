@@ -49,3 +49,13 @@ func TestProviderUnavailableStatus(t *testing.T) {
 		t.Fatalf("code %v (%v), want Unavailable", status.Code(err), err)
 	}
 }
+
+// The hour's window carries the resubmit counters: of the dedup hits,
+// those merged into the earlier capture, and the amendments dropped.
+func TestJobStatsToProtoResubmitCounters(t *testing.T) {
+	got := jobStatsToProto(service.JobStats{Window1h: &service.WindowStats{DedupHits: 5, DedupUpdated: 3, AmendmentsDropped: 2}})
+	w := got.GetWindow_1H()
+	if w.GetDedupHits() != 5 || w.GetDedupUpdated() != 3 || w.GetAmendmentsDropped() != 2 {
+		t.Errorf("window = %+v, want dedup_hits 5, dedup_updated 3, amendments_dropped 2", w)
+	}
+}

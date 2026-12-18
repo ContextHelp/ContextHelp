@@ -194,10 +194,51 @@ func TestEvaContractRejects(t *testing.T) {
 		{"null job_id", map[string]any{"job_id": nil}},
 		{"array body", []any{map[string]any{"job_id": "x"}}},
 	}
+	// dedupAndResubmit is an answer claiming both the dedup answer and a
+	// merge: never served.
+	dedupAndResubmit := reject{"deduplicated and resubmit", map[string]any{
+		"job_id": "x", "deduplicated": "content", "resubmit": "updated", "updated": []any{"tags"},
+	}}
+	updatedWith := func(mutate func(doc map[string]any)) any {
+		doc := map[string]any{"job_id": "x", "resubmit": "updated", "updated": []any{"inbox_note"}}
+		mutate(doc)
+		return doc
+	}
+	resubmitAnswer := []reject{
+		dedupAndResubmit,
+		{"missing resubmit", updatedWith(func(d map[string]any) { delete(d, "resubmit") })},
+		{"missing job_id", updatedWith(func(d map[string]any) { delete(d, "job_id") })},
+		{"other resubmit", updatedWith(func(d map[string]any) { d["resubmit"] = "merged" })},
+		{"unknown updated field", updatedWith(func(d map[string]any) { d["updated"] = []any{"title"} })},
+		{"empty updated", updatedWith(func(d map[string]any) { d["updated"] = []any{} })},
+		{"repeated updated field", updatedWith(func(d map[string]any) { d["updated"] = []any{"tags", "tags"} })},
+		{"updated string", updatedWith(func(d map[string]any) { d["updated"] = "tags" })},
+		{"zero age", updatedWith(func(d map[string]any) { d["duplicate_age_s"] = json.Number("0") })},
+	}
+	captureResubmit := append(append([]reject{}, resubmitAnswer...),
+		reject{"object_id", updatedWith(func(d map[string]any) { d["object_id"] = "o" })})
+	withDedup := func(rs []reject) []reject {
+		return append(append([]reject{}, rs...), dedupAndResubmit,
+			reject{"other deduplicated", map[string]any{"job_id": "x", "deduplicated": "exact"}},
+			reject{"unknown updated field", map[string]any{"job_id": "x", "resubmit": "updated", "updated": []any{"title"}}})
+	}
 	cases := map[string][]reject{
-		"capture-page":      jobID,
-		"capture-selection": jobID,
-		"capture-element":   jobID,
+		"capture-page":      withDedup(jobID),
+		"capture-selection": withDedup(jobID),
+		"capture-element":   withDedup(jobID),
+		"capture-item":      withDedup(nil),
+		"analyze": {
+			dedupAndResubmit,
+			{"neither job_id nor object_id", map[string]any{"deduplicated": "content"}},
+			{"empty job_id", map[string]any{"job_id": ""}},
+			{"other status", map[string]any{"job_id": "x", "status": "pending"}},
+			{"array body", []any{map[string]any{"job_id": "x"}}},
+		},
+		"resubmit-analyze":           resubmitAnswer,
+		"resubmit-capture-page":      captureResubmit,
+		"resubmit-capture-selection": captureResubmit,
+		"resubmit-capture-element":   captureResubmit,
+		"resubmit-capture-item":      captureResubmit,
 		"capture-recent": {
 			{"items null", map[string]any{"items": nil, "total": json.Number("0")}},
 			{"missing items", map[string]any{"total": json.Number("0")}},

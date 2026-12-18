@@ -60,8 +60,12 @@ type ProviderRun struct {
 
 // WindowStats counts admission outcomes over the last hour.
 type WindowStats struct {
-	Submitted               int64 `json:"submitted"`
+	Submitted int64 `json:"submitted"`
+	// DedupHits counts every request answered with an earlier capture
+	// in the dedup window: exact duplicates and DedupUpdated, the
+	// resubmits merged into it.
 	DedupHits               int64 `json:"dedup_hits"`
+	DedupUpdated            int64 `json:"dedup_updated"`
 	LookupLimited           int64 `json:"lookup_limited"`
 	RateLimited             int64 `json:"rate_limited"`
 	PrincipalPendingRefused int64 `json:"principal_pending_refused"`
@@ -69,6 +73,9 @@ type WindowStats struct {
 	Replays                 int64 `json:"replays"`
 	ReplaysDeferred         int64 `json:"replays_deferred"`
 	DegradedRuns            int64 `json:"degraded_runs"`
+	// AmendmentsDropped counts the resubmit amendments the worker did
+	// not apply because the capture's result ended up sealed.
+	AmendmentsDropped int64 `json:"amendments_dropped"`
 }
 
 // PrinCount is one restricted principal's submissions.
@@ -224,6 +231,17 @@ func (s *Service) RunDegraded(*storage.Job) {
 	s.observed().window.add(&s.observed().window.degraded, s.admit().clock())
 }
 
+// AmendmentDropped counts a resubmit amendment the worker dropped
+// because the capture's result ended up sealed.
+func (s *Service) AmendmentDropped(*storage.Job) {
+	s.observed().window.add(&s.observed().window.amendmentsDropped, s.admit().clock())
+}
+
+// noteDedupUpdated counts a resubmit merged into an earlier capture.
+func (s *Service) noteDedupUpdated() {
+	s.observed().window.add(&s.observed().window.dedupUpdated, s.admit().clock())
+}
+
 // tops are the hour's busiest restricted principals and the last ten
 // minutes' busiest hosts.
 func (ev *runtimeEvents) tops(now time.Time) ([]PrinCount, []HostCount) {
@@ -282,6 +300,7 @@ type hourWindow struct {
 	mu                                                               sync.Mutex
 	submitted, dedupHits, lookupLimited, rateLimited, pendingRefused minuteRing
 	overloaded, replays, replaysDeferred, degraded                   minuteRing
+	dedupUpdated, amendmentsDropped                                  minuteRing
 }
 
 // minuteRing is 60 one-minute buckets.
@@ -329,6 +348,8 @@ func (w *hourWindow) read(now time.Time) WindowStats {
 		Replays:                 w.replays.sum(now),
 		ReplaysDeferred:         w.replaysDeferred.sum(now),
 		DegradedRuns:            w.degraded.sum(now),
+		DedupUpdated:            w.dedupUpdated.sum(now),
+		AmendmentsDropped:       w.amendmentsDropped.sum(now),
 	}
 }
 
