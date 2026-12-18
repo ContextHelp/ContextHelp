@@ -26,9 +26,13 @@ const tokenColor = (page: Page, token: string) =>
 
 const fill = (l: Locator) => l.evaluate((el) => getComputedStyle(el).backgroundColor);
 
-async function optionsIn(extension: { context: BrowserContext; getURL(p: string): string }, scheme: 'light' | 'dark') {
+async function optionsIn(
+  extension: { context: BrowserContext; getURL(p: string): string },
+  scheme: 'light' | 'dark',
+  reducedMotion: 'reduce' | 'no-preference' = 'reduce',
+) {
   const options = await extension.context.newPage();
-  await options.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+  await options.emulateMedia({ colorScheme: scheme, reducedMotion });
   await options.goto(extension.getURL('options.html'));
   await expect(options.getByRole('button', { name: 'Save' })).toBeVisible();
   return options;
@@ -114,3 +118,23 @@ for (const scheme of ['light', 'dark'] as const) {
     await options.mouse.up();
   });
 }
+
+// A reduce preference turns motion off: the same button that eases its
+// fill change without the preference changes it at once with it, and the
+// stance faces (the shared rating control) stop easing too.
+test('reduced motion: transitions off under a reduce preference, on without it', async ({ extension }) => {
+  const durations = async (reducedMotion: 'reduce' | 'no-preference') => {
+    const options = await optionsIn(extension, 'light', reducedMotion);
+    const seconds = (l: Locator) => l.evaluate((el) => Math.max(...getComputedStyle(el).transitionDuration.split(',').map(parseFloat)));
+    const face = options.getByRole('radiogroup', { name: /^Default stance for / }).first().getByRole('radio').first();
+    const got = { button: await seconds(options.getByRole('button', { name: 'Save' })), face: await seconds(face) };
+    await options.close();
+    return got;
+  };
+  const moving = await durations('no-preference');
+  expect(moving.button).toBeGreaterThan(0.05);
+  expect(moving.face).toBeGreaterThan(0.05);
+  const still = await durations('reduce');
+  expect(still.button).toBe(0);
+  expect(still.face).toBe(0);
+});

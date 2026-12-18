@@ -107,6 +107,24 @@
   :host {
     @apply bg-background font-sans text-foreground;
   }
+
+  /* A reduce preference stops motion everywhere: no transitions (0s; a
+     non-zero duration would start one on every property, as
+     transition-property defaults to all; so transitionend never fires
+     here, and code must not wait on it), animations end at once (0.01ms,
+     not 0, so end events still fire for code that waits on them) and
+     scrolling jumps. Marked !important in this layer, it beats every
+     later layer and unlayered rule. */
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    ::before,
+    ::after {
+      transition-duration: 0s !important;
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
 /* Chrome injects `body { font-family: system-ui, sans-serif }` into

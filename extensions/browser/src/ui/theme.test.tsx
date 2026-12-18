@@ -183,6 +183,40 @@ describe('focus ring', () => {
   });
 });
 
+describe('reduced motion', () => {
+  /** The body of the first `@media (prefers-reduced-motion: reduce)` block in `css`. */
+  const reduceBlock = (css: string): string => {
+    const at = css.indexOf('@media (prefers-reduced-motion: reduce)');
+    if (at < 0) return '';
+    let depth = 0;
+    let j = css.indexOf('{', at);
+    const start = j + 1;
+    for (; j < css.length; j++) {
+      if (css[j] === '{') depth++;
+      else if (css[j] === '}' && --depth === 0) break;
+    }
+    return css.slice(start, j);
+  };
+
+  // Every sheet on the theme: the extension pages, the in-page UI, the ingest preview.
+  it.each([
+    ['the extension pages', join(__dirname, 'styles.css')],
+    ['the in-page UI', join(__dirname, '../content/card/card.css')],
+    ['the ingest preview', join(__dirname, '../content/preview/preview.css')],
+  ])('in %s, a reduce preference stops transitions and animations', async (_name, entry) => {
+    const block = reduceBlock(await buildCss(['transition-colors', 'animate-spin'], '', entry));
+    const decls = Object.fromEntries(rules(block).flatMap((r) => r.decls));
+    expect(decls).toMatchObject({
+      'transition-duration': '0s !important',
+      'animation-duration': '0.01ms !important',
+      'animation-iteration-count': '1 !important',
+      'scroll-behavior': 'auto !important',
+    });
+    // On everything, pseudo-elements included.
+    expect(rules(block).map((r) => r.selector).join(',')).toMatch(/\*.*::before.*::after/);
+  });
+});
+
 describe('class scan', () => {
   it('scans all of src/ but not test files', async () => {
     const sources = await scanSources();
