@@ -1,67 +1,89 @@
 /*
- * Design tokens: the only place colors, radius and type are set. shadcn names
- * plus ctxt roles (stance, ingest); src/ui/styles.css maps them onto the
- * Tailwind theme. Values carry the ctxt brand from the dpkms web UI (canvas,
- * ink, cyan, DM type). Swapping values here restyles every primitive and
- * composite; no component names a color. `:host` makes the same tokens apply
- * inside the shadow roots that hold in-page UI.
+ * Design tokens: the only place colours, radius and type sizes are set.
+ * Values are the approved design's (light --c-*, dark --d-*), under the
+ * shadcn names every primitive reads plus the roles the design adds
+ * (hover, pressed, disabled, status fills, stance); src/ui/theme.css maps
+ * them onto the Tailwind theme. Swapping a value here restyles every
+ * primitive and composite; no component names a colour. `:host` makes the
+ * same tokens apply inside the shadow roots that hold in-page UI.
+ * src/ui/tokens.test.ts holds each value against the design.
  */
 :root,
 :host {
-  --background: #fdfcf9;
-  --foreground: #2d3748;
-  --card: #f4f2ed;
-  --card-foreground: #2d3748;
-  --popover: #fdfcf9;
-  --popover-foreground: #2d3748;
-  --primary: #00d9ff;
-  --primary-foreground: #1a2332;
-  --secondary: #eceae4;
-  --secondary-foreground: #1a2332;
-  --muted: #f4f2ed;
-  --muted-foreground: #6b7280;
-  --accent: #eceae4;
-  --accent-foreground: #1a2332;
-  --destructive: #ff5c5c;
-  /* Destructive text (an alert and the links and buttons in it, the hints
-     field's warning, a destructive menu item): the destructive hue at
-     >= 4.5:1 on --card, on what an outline button paints there, on
-     --popover and on the destructive tint a focused menu item paints.
-     --destructive stays for fills and marks. */
-  --destructive-text: #c42b2b;
-  /* Text on the destructive fill (a destructive button or badge): >= 4.5:1
-     on --destructive here, and in the dark theme on the --destructive @60
-     blend those paint over --background or --card. */
-  --destructive-foreground: #1a2332;
-  --success: #3dd68c;
-  --warning: #ffc247;
-  --border: #dedad3;
-  --input: #dedad3;
-  --ring: #00d9ff;
-  --radius: 0.375rem;
+  /* Paper, ink and the surface (also every field's fill). */
+  --background: #fbfaf6;
+  --foreground: #1b2430;
+  --card: #f2f1ec;
+  --card-foreground: #1b2430;
+  --popover: #fbfaf6;
+  --popover-foreground: #1b2430;
+  /* The selected kind tab and anything lifted off the surface. */
+  --raised: #ffffff;
+  /* The secondary button: white with a line. */
+  --secondary: #ffffff;
+  --secondary-foreground: #1b2430;
+  --muted: #f2f1ec;
+  --muted-foreground: #5b6470;
+  /* Surface hover and pressed (secondary and ghost buttons, rows, tabs). */
+  --accent: #e9e7df;
+  --accent-foreground: #1b2430;
+  --accent-pressed: #e6e4db;
 
-  --sidebar: #1a2332;
-  --sidebar-foreground: rgb(255 255 255 / 0.7);
-  --sidebar-primary: #00d9ff;
-  --sidebar-primary-foreground: #1a2332;
-  --sidebar-accent: rgb(255 255 255 / 0.05);
-  --sidebar-accent-foreground: rgb(255 255 255 / 0.9);
-  --sidebar-border: rgb(255 255 255 / 0.06);
-  --sidebar-ring: #00d9ff;
+  /* The action colour and its states. --primary-strong is the design's
+     accent-strong (#00839a) darker, so a link reads at 4.5:1 on every
+     fill it can sit on (rows hovered or pressed, status banners). */
+  --primary: #00c8e8;
+  --primary-foreground: #00323b;
+  --primary-hover: #00b8d6;
+  --primary-pressed: #00a3be;
+  --primary-strong: #006f83;
+  /* Keyboard focus: a solid 2px ring with a gap (the focus-ring utility). */
+  --ring: #00839a;
 
-  /* Stance: presentation only, never stored. Every use pairs the color with
-     a label or icon. `none` is the gray of an unset stance. */
-  --stance-agree: #2e9e5b;
-  --stance-lean-agree: #1e9aa0;
-  --stance-neutral: #3b6fd8;
-  --stance-lean-disagree: #7e52c8;
-  --stance-disagree: #d64545;
-  --stance-none: #9ca3af;
+  /* Red is for destroy and errors only: text, marks and the outline
+     button's text; its fill carries --destructive-foreground. */
+  --destructive: #b42318;
+  --destructive-foreground: #ffffff;
+  --destructive-bg: #fbe7e4;
+  --destructive-border: #f0c4be;
+  /* Status text and fills. --success is the design's ok (#1f8f55) one
+     step darker, so "Captured before" reads at 4.5:1 on its fill. */
+  --success: #1b7c4a;
+  --success-bg: #e3f3ea;
+  --warning: #9a5b00;
+  --warning-bg: #fbefd5;
+  --info-bg: #e0f6fb;
+
+  --border: #dedcd3;
+  --input: #dedcd3;
+  /* Hovered secondary edge, the switch's off track. */
+  --border-strong: #c9c6b9;
+  /* The suggested chip's dashed edge. */
+  --border-stronger: #a8a69b;
+  /* Disabled controls: their own pair, never an opacity. */
+  --disabled: #e6e4db;
+  --disabled-foreground: #8a8779;
+
+  /* Field and button radius (8); the rounded-* scale steps from it. */
+  --radius: 0.5rem;
+
+  /* Stance: presentation only, never stored. Every use pairs the colour
+     with a label or icon. Agree and lean agree are the design's hues one
+     step darker, so their faces keep 3:1 on the surface and on a picked
+     tile's tint. `none` is an unset stance. --stance-tint is how much of
+     its colour a picked face tile takes. */
+  --stance-agree: #2b9656;
+  --stance-lean-agree: #1d9298;
+  --stance-neutral: #3c6fd8;
+  --stance-lean-disagree: #7b4fc4;
+  --stance-disagree: #d6403a;
+  --stance-none: #8a8779;
   --stance-foreground: #ffffff;
+  --stance-tint: 14%;
 
   /* The shared rating control (the stance picker) on the stance tokens:
      fills and icon strokes per position, the icon on a swatch, the unset
-     gray, the picked item's ring and bar in the foreground, no fade. */
+     grey, the picked item's ring and bar in the foreground, no fade. */
   --exo-rating-1: var(--stance-agree);
   --exo-rating-2: var(--stance-lean-agree);
   --exo-rating-3: var(--stance-neutral);
@@ -70,33 +92,61 @@
   --exo-rating-none: var(--stance-none);
   --exo-rating-on-color: var(--stance-foreground);
   --exo-rating-selected: var(--foreground);
-  /* No fade on the unpicked stances beside a pick: every swatch keeps 3:1. */
+  /* No fade on the unpicked stances beside a pick: every one keeps 3:1. */
   --exo-rating-dim: 1;
 
   /* Ingest preview outline: amber, apart from every stance hue. */
   --ingest: #ffc247;
 }
 
+/*
+ * Dark: the design's --d-* tokens, and for each role the dark artboards
+ * draw without a token, the value they draw (a tint is that colour at the
+ * artboard's alpha over --d-bg, written out). Roles no dark artboard draws
+ * (hover, pressed, focus, warning and error fills) take the nearest drawn
+ * value; src/ui/tokens.test.ts names each source.
+ */
 @media (prefers-color-scheme: dark) {
   :root,
   :host {
-    --background: #111620;
-    --foreground: #c8d0e0;
-    --card: #161d2a;
-    --card-foreground: #c8d0e0;
-    --popover: #161d2a;
-    --popover-foreground: #c8d0e0;
-    --primary-foreground: #1a2332;
-    --secondary: #1e2840;
-    --secondary-foreground: #eef2ff;
-    --muted: #161d2a;
-    --muted-foreground: #8b93a3;
-    --accent: #1e2840;
-    --accent-foreground: #eef2ff;
-    --destructive-text: #ff6b6b;
-    --destructive-foreground: #ffffff;
-    --border: #2a3448;
-    --input: #2a3448;
-    --stance-none: #6b7280;
+    --background: #14181f;
+    --foreground: #e8ecf1;
+    --card: #1e242d;
+    --card-foreground: #e8ecf1;
+    --popover: #1e242d;
+    --popover-foreground: #e8ecf1;
+    --raised: #2a323e;
+    --secondary: #1e242d;
+    --secondary-foreground: #e8ecf1;
+    --muted: #1e242d;
+    --muted-foreground: #9aa4b1;
+    --accent: #2a323e;
+    --accent-foreground: #e8ecf1;
+    --accent-pressed: #3b4552;
+    --primary-strong: #00c8e8;
+    --ring: #00c8e8;
+    --destructive: #f0786b;
+    --destructive-foreground: #14181f;
+    --destructive-bg: #33262a;
+    --destructive-border: #774341;
+    --success: #4cc98a;
+    --success-bg: #1c312e;
+    --warning: #e6b34d;
+    --warning-bg: #322e25;
+    --info-bg: #122d37;
+    --border: #2e3642;
+    --input: #2e3642;
+    --border-strong: #3b4552;
+    --border-stronger: #5a6574;
+    --disabled: #2a323e;
+    --disabled-foreground: #6b7684;
+    --stance-agree: #5bd38a;
+    --stance-lean-agree: #4fd1d6;
+    --stance-neutral: #7fa2f0;
+    --stance-lean-disagree: #b393e8;
+    --stance-disagree: #f07a74;
+    --stance-none: #6b7684;
+    --stance-foreground: #14181f;
+    --stance-tint: 20%;
   }
 }

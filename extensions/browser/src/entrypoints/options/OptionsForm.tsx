@@ -338,7 +338,7 @@ export function OptionsForm() {
   const invalid = (f: FieldKey) => (errors[f] === undefined ? {} : { 'aria-invalid': true, 'aria-describedby': `${f}-error` });
   const fieldError = (f: FieldKey) =>
     errors[f] === undefined ? null : (
-      <p id={`${f}-error`} className="text-xs text-destructive-text">
+      <p id={`${f}-error`} className="text-xs text-destructive">
         {errors[f]}
       </p>
     );

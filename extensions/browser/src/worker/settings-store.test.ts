@@ -192,11 +192,11 @@ describe('createSettingsStores', () => {
 });
 
 describe('stance style', () => {
-  it('starts as swatch on a new database and writes nothing until one is picked', async () => {
+  it('starts as face on a new database and writes nothing until one is picked', async () => {
     const { adapter, ctl } = controllableAdapter();
     const { stanceStyle } = createSettingsStores({ adapter });
     await stanceStyle.ready;
-    expect(stanceStyle.get()).toBe('swatch');
+    expect(stanceStyle.get()).toBe('face');
     expect(ctl.sets).toEqual([]);
   });
 
@@ -210,18 +210,19 @@ describe('stance style', () => {
 
   it('a picked style survives a fresh worker on the same database (reload, restart)', async () => {
     const adapter = createMemoryStorageAdapter();
-    await createSettingsStores({ adapter }).stanceStyle.set('face');
+    // Swatch: a choice stored before face became the default stays as stored.
+    await createSettingsStores({ adapter }).stanceStyle.set('swatch');
     const second = createSettingsStores({ adapter }).stanceStyle;
     await second.ready;
-    expect(second.get()).toBe('face');
+    expect(second.get()).toBe('swatch');
   });
 
-  it.each(['sparkles', 42, null, { appearance: 'emoji' }])('a stored %p reads as swatch', async (raw) => {
+  it.each(['sparkles', 42, null, { appearance: 'emoji' }])('a stored %p reads as face', async (raw) => {
     const adapter = createMemoryStorageAdapter();
     await adapter.set(`state:${STANCE_STYLE_KEY}`, raw);
     const { stanceStyle } = createSettingsStores({ adapter });
     await stanceStyle.ready;
-    expect(stanceStyle.get()).toBe('swatch');
+    expect(stanceStyle.get()).toBe('face');
   });
 
   it('refuses a style it does not offer, writing nothing', async () => {

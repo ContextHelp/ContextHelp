@@ -33,12 +33,12 @@ export function TagChips({ chips, label, onAccept, onDismiss, onRemove, classNam
             <Badge
               variant="outline"
               data-state={c.state}
-              className={cn('gap-1 pr-1', suggested && 'border-dashed text-muted-foreground')}
+              className={cn('gap-1 pr-1', suggested && 'border-dashed border-border-stronger text-muted-foreground hover:bg-info-bg')}
             >
               {suggested && onAccept ? (
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1"
+                  className="inline-flex items-center gap-1 rounded-sm outline-none focus-visible:focus-ring focus-visible:-outline-offset-2"
                   aria-label={`Add ${c.value}`}
                   onClick={() => onAccept(c.value)}
                 >
@@ -56,6 +56,7 @@ export function TagChips({ chips, label, onAccept, onDismiss, onRemove, classNam
               {suggested && onDismiss && (
                 <button
                   type="button"
+                  className="rounded-sm outline-none focus-visible:focus-ring focus-visible:-outline-offset-2"
                   aria-label={`Dismiss ${c.value}`}
                   onClick={() => onDismiss(c.value)}
                 >
@@ -63,7 +64,12 @@ export function TagChips({ chips, label, onAccept, onDismiss, onRemove, classNam
                 </button>
               )}
               {!suggested && onRemove && (
-                <button type="button" aria-label={`Remove ${c.value}`} onClick={() => onRemove(c.value)}>
+                <button
+                  type="button"
+                  className="rounded-sm outline-none focus-visible:focus-ring focus-visible:-outline-offset-2"
+                  aria-label={`Remove ${c.value}`}
+                  onClick={() => onRemove(c.value)}
+                >
                   <X aria-hidden className="size-3" />
                 </button>
               )}

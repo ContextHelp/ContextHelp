@@ -1,8 +1,9 @@
 /**
  * Alert text, and the links and buttons inside an alert, meet 4.5:1 (normal
  * text) against what is painted behind them, in the light and the dark
- * theme, for both variants. PAIRS declares, per part, the token each text
- * is drawn in and the layers behind it; the as-rendered tests check the
+ * theme, for every variant (the state banners included). textOf and ground
+ * declare, per part, the token each text is drawn in and the layers behind
+ * it; the as-rendered tests check the
  * rendered alert paints exactly that (built with the real Tailwind
  * compiler, cascade at rest), and the token tests carry the measured ratio
  * in their title. Values are read from tokens.css, never restated here.
@@ -24,8 +25,7 @@ const { join } = require('node:path') as { join(...p: string[]): string };
 
 const TOKENS = readFileSync(join(__dirname, 'tokens.css'), 'utf8');
 const SCHEMES = ['light', 'dark'] as const;
-type Scheme = (typeof SCHEMES)[number];
-const VARIANTS = ['destructive', 'default'] as const;
+const VARIANTS = ['destructive', 'default', 'success', 'warning', 'info'] as const;
 type Variant = (typeof VARIANTS)[number];
 const MIN = 4.5;
 
@@ -33,19 +33,31 @@ const PARTS = ['bare text', 'title', 'description', 'outline button', 'ghost but
 type Part = (typeof PARTS)[number];
 
 /** The token each variant draws its text in. */
-const TEXT: Record<Variant, string> = {
-  destructive: '--destructive-text',
+const VARIANT_TEXT: Record<Variant, string> = {
+  destructive: '--destructive',
   default: '--card-foreground',
+  success: '--success',
+  warning: '--warning',
+  info: '--foreground',
+};
+
+/** The token a part's text is drawn in: the variant's, except a secondary button, which keeps its own. */
+const textOf = (variant: Variant, part: Part) => (part === 'outline button' ? '--secondary-foreground' : VARIANT_TEXT[variant]);
+
+/** The variant's fill. */
+const FILL: Record<Variant, string> = {
+  destructive: '--destructive-bg',
+  default: '--card',
+  success: '--success-bg',
+  warning: '--warning-bg',
+  info: '--info-bg',
 };
 
 const solid = (token: string): Paint => ({ token, alpha: 1 });
 
-/** Layers behind each part, bottom first. */
-function ground(part: Part, scheme: Scheme): Paint[] {
-  if (part === 'outline button') {
-    return scheme === 'light' ? [solid('--background')] : [solid('--card'), { token: '--input', alpha: 0.3 }];
-  }
-  return [solid('--card')];
+/** Layers behind each part, bottom first: a secondary button on its own fill, the rest on the alert's. */
+function ground(variant: Variant, part: Part): Paint[] {
+  return [solid(part === 'outline button' ? '--secondary' : FILL[variant])];
 }
 
 /** Each part of a rendered alert, found by its marker. */
@@ -108,7 +120,7 @@ describe.each(VARIANTS)('%s alert', (variant) => {
     });
 
     it.each([...PARTS])('%s paints the declared text token on the declared ground', (part) => {
-      expect(drawn[part]).toEqual({ text: solid(TEXT[variant]), ground: ground(part, scheme) });
+      expect(drawn[part]).toEqual({ text: solid(textOf(variant, part)), ground: ground(variant, part) });
     });
   });
 
@@ -116,11 +128,12 @@ describe.each(VARIANTS)('%s alert', (variant) => {
     const vars = schemeVars(TOKENS, scheme);
     it.each(
       PARTS.map((part) => {
-        const fg = vars.get(TEXT[variant]) ?? 'unset';
-        const layers = ground(part, scheme);
+        const token = textOf(variant, part);
+        const fg = vars.get(token) ?? 'unset';
+        const layers = ground(variant, part);
         // An unset token measures 0, so the test fails instead of the suite.
         const r = fg === 'unset' ? 0 : contrast(rgb(fg), composite(layers, vars));
-        return [`${part}: ${TEXT[variant]} ${fg} on ${describeLayers(layers)}: ${ratio(r)}`, r] as const;
+        return [`${part}: ${token} ${fg} on ${describeLayers(layers)}: ${ratio(r)}`, r] as const;
       }),
     )('%s', (_title, r) => {
       expect(r).toBeGreaterThanOrEqual(MIN);

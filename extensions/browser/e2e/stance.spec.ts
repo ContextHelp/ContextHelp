@@ -4,12 +4,13 @@ import { ARTICLE_TITLE, GRANTED_TIMEOUT_MS, captureGrants, configure, expect, op
 test.use({ exoGrants: captureGrants('tabs', 'scripting') });
 test.describe.configure({ timeout: GRANTED_TIMEOUT_MS });
 
-/** --stance-disagree (tokens.css), as the browser computes it. */
-const DISAGREE_FILL = 'rgb(214, 69, 69)';
+/** --stance-disagree (tokens.css, light), as the browser computes it. */
+const DISAGREE = 'rgb(214, 64, 58)';
 
 // The side panel's stance picker: picked by click, then by key and arrow;
-// the picked stance goes with the capture, and the swatch is painted from
-// the extension's stance tokens.
+// the picked stance goes with the capture. No style saved: faces, each
+// drawn in its stance colour; the picked one gets a ring in that colour
+// and a tint of it, the others keep full contrast (no fade).
 test('side panel form: a stance picked by click and by key goes with the capture', async ({ extension, server, site, page }) => {
   await configure(extension, server);
   await page.goto(site.article);
@@ -20,11 +21,24 @@ test('side panel form: a stance picked by click and by key goes with the capture
   const stance = panel.getByRole('radiogroup', { name: 'Stance' });
   const checked = stance.getByRole('radio', { checked: true });
   await expect(checked).toHaveCount(0);
+  await expect(stance).toHaveAttribute('data-appearance', 'face');
   const disagree = stance.getByRole('radio', { name: '5 of 5, Disagree' });
-  // At rest (no pointer over it), the swatch has its stance fill.
-  await expect.poll(() => disagree.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe(DISAGREE_FILL);
+  const drawn = (el: Element) => {
+    const cs = getComputedStyle(el);
+    return { background: cs.backgroundColor, ring: cs.boxShadow };
+  };
+  // At rest (no pointer over it), the face is drawn in its stance colour.
+  await expect.poll(() => disagree.evaluate((el) => getComputedStyle(el).color)).toBe(DISAGREE);
+  const rest = await disagree.evaluate(drawn);
   await disagree.click();
+  await panel.mouse.move(0, 0);
   await expect(checked).toHaveAccessibleName('5 of 5, Disagree');
+  // Picked: a ring in its own colour over a tint of it.
+  await expect.poll(async () => (await disagree.evaluate(drawn)).ring).toContain(DISAGREE);
+  expect((await disagree.evaluate(drawn)).background).not.toBe(rest.background);
+  // No fade beside a pick.
+  const others = await stance.getByRole('radio', { checked: false }).evaluateAll((els) => els.map((e) => getComputedStyle(e).opacity));
+  expect(others).toEqual(['1', '1', '1', '1']);
   await panel.keyboard.press('1');
   await expect(checked).toHaveAccessibleName('1 of 5, Agree');
   await panel.keyboard.press('ArrowRight');
@@ -49,9 +63,9 @@ test('options: two stance pickers, one copy of the control stylesheet', async ({
     );
   await expect.poll(copies).toBe(1);
   const agree = pickers.first().getByRole('radio', { name: '1 of 5, Agree' });
-  // No style saved: swatches, filled in the stance colour (--stance-agree).
-  await expect(pickers.first()).toHaveAttribute('data-appearance', 'swatch');
-  await expect.poll(() => agree.evaluate((el) => getComputedStyle(el).backgroundColor)).toBe('rgb(46, 158, 91)');
+  // No style saved: faces, drawn in the stance colour (--stance-agree).
+  await expect(pickers.first()).toHaveAttribute('data-appearance', 'face');
+  await expect.poll(() => agree.evaluate((el) => getComputedStyle(el).color)).toBe('rgb(43, 150, 86)');
 });
 
 interface AxNode {
@@ -93,8 +107,8 @@ async function clickAx(page: Page, cdp: CDPSession, role: string, name: string):
   await page.mouse.click((x1 + x3) / 2, (y1 + y3) / 2);
 }
 
-/** The computed background colour of the element behind an accessibility node. */
-async function axBackground(cdp: CDPSession, role: string, name: string): Promise<string | undefined> {
+/** A computed style property of the element behind an accessibility node. */
+async function axComputed(cdp: CDPSession, role: string, name: string, prop: string): Promise<string | undefined> {
   const node = await axNamed(cdp, role, name);
   if (!node?.backendDOMNodeId) return undefined;
   const { object } = (await cdp.send('DOM.resolveNode', { backendNodeId: node.backendDOMNodeId })) as {
@@ -102,7 +116,8 @@ async function axBackground(cdp: CDPSession, role: string, name: string): Promis
   };
   const { result } = (await cdp.send('Runtime.callFunctionOn', {
     objectId: object.objectId,
-    functionDeclaration: 'function () { return getComputedStyle(this).backgroundColor; }',
+    functionDeclaration: 'function (prop) { return getComputedStyle(this).getPropertyValue(prop); }',
+    arguments: [{ value: prop }],
     returnByValue: true,
   })) as { result: { value: string } };
   return result.value;
@@ -140,7 +155,8 @@ test('picker bar: picks a stance by click and by key', async ({ extension, serve
 
   // The bar starts from the card's stance: the default for highlights, Neutral.
   await expect.poll(() => checkedStances(cdp)).toEqual(['3 of 5, Neutral']);
-  await expect.poll(() => axBackground(cdp, 'radio', '5 of 5, Disagree')).toBe(DISAGREE_FILL);
+  // Faces (the default style): each drawn in its stance colour.
+  await expect.poll(() => axComputed(cdp, 'radio', '5 of 5, Disagree', 'color')).toBe(DISAGREE);
 
   await clickAx(page, cdp, 'radio', '2 of 5, Lean agree');
   await expect.poll(() => checkedStances(cdp)).toEqual(['2 of 5, Lean agree']);
@@ -192,7 +208,7 @@ test('options Stance style: the side panel picker changes live', async ({ extens
   const panel = await openPanel(extension, page);
   await panel.getByRole('tab', { name: 'Page' }).click();
   const stance = panel.getByRole('radiogroup', { name: 'Stance' });
-  await expect(stance).toHaveAttribute('data-appearance', 'swatch');
+  await expect(stance).toHaveAttribute('data-appearance', 'face');
 
   const options = await extension.context.newPage();
   await options.goto(extension.getURL('options.html'));
@@ -212,25 +228,25 @@ test('picker bar: opened again, it draws the stance style saved in options', asy
 
   await selectParagraph(page);
   await expect.poll(async () => Boolean(await axNamed(cdp, 'button', 'Capture'))).toBe(true);
-  await expect.poll(style).toBe('swatch');
+  await expect.poll(style).toBe('face');
   // A card opened by a selection ignores clicks for a moment (double-click guard).
   await page.waitForTimeout(600);
   await clickAx(page, cdp, 'button', 'Capture');
   await barOnly(cdp);
-  await expect.poll(style).toBe('swatch');
+  await expect.poll(style).toBe('face');
   await clickAx(page, cdp, 'button', 'Done');
   await expect.poll(async () => Boolean(await axNamed(cdp, 'button', 'Done'))).toBe(false);
 
   const options = await extension.context.newPage();
   await options.goto(extension.getURL('options.html'));
-  await saveStanceStyle(options, 'Face');
+  await saveStanceStyle(options, 'Swatch');
   await page.bringToFront();
 
   await selectParagraph(page, 1);
   await expect.poll(async () => Boolean(await axNamed(cdp, 'button', 'Capture'))).toBe(true);
-  await expect.poll(style).toBe('face');
+  await expect.poll(style).toBe('swatch');
   await page.waitForTimeout(600);
   await clickAx(page, cdp, 'button', 'Capture');
   await barOnly(cdp);
-  await expect.poll(style).toBe('face');
+  await expect.poll(style).toBe('swatch');
 });

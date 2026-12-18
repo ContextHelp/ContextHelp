@@ -26,12 +26,12 @@ export function ObjectRow({ object, onOpen, className }: ObjectRowProps) {
     <button
       type="button"
       onClick={() => onOpen(id)}
-      className="min-w-0 truncate text-left font-medium text-foreground hover:underline focus-visible:underline focus-visible:outline-none"
+      className="min-w-0 truncate rounded-sm text-left font-serif font-medium text-foreground hover:underline focus-visible:underline focus-visible:focus-ring"
     >
       {title}
     </button>
   ) : (
-    <span className="min-w-0 truncate font-medium text-foreground">{title}</span>
+    <span className="min-w-0 truncate font-serif font-medium text-foreground">{title}</span>
   );
 
   return (

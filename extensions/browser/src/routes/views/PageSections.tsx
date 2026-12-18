@@ -116,7 +116,7 @@ function PageObject({ object, clip }: { object: KnowledgeObject; clip: boolean }
           type="button"
           variant="link"
           size="sm"
-          className="min-w-0 shrink justify-start px-0 font-medium text-foreground"
+          className="min-w-0 shrink justify-start px-0 font-serif font-medium text-foreground"
           onClick={() => navigate({ kind: 'object', id: object.id })}
         >
           <span className="truncate">{row.title}</span>
@@ -192,7 +192,7 @@ function CaptureRow({ capture }: { capture: PageCapture }) {
   const { quote, stance, note, own } = capture;
   return (
     <li className="flex min-w-0 flex-col gap-1.5 py-2">
-      <p className="line-clamp-3 min-w-0 break-words">{quote}</p>
+      <p className="line-clamp-3 min-w-0 font-serif break-words">{quote}</p>
       <StanceBar counts={own && stance ? { [stance]: 1 } : own ? { none: 1 } : {}} label={own ? undefined : NOT_YOURS} />
       {own && <StanceBadge stance={stance} note={note} className="self-start" />}
     </li>
@@ -328,7 +328,7 @@ export function ThisPageSections({ clip = false }: { clip?: boolean }) {
         ) : (
           <>
             <p className="py-2 text-sm text-muted-foreground">Not captured yet.</p>
-            {view.title && <p className="min-w-0 break-words text-xs text-muted-foreground">{view.title}</p>}
+            {view.title && <p className="min-w-0 break-words font-serif text-xs text-muted-foreground">{view.title}</p>}
             {clip && (
               <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => navigate(HOME)}>
                 Capture this page

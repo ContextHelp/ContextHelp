@@ -96,7 +96,7 @@ export function Pending({ tabId, suggest }: { tabId: number | undefined; suggest
           {view.captures.map((c) => (
             <div role="listitem" key={c.id} className="flex min-w-0 items-start gap-2 py-2">
               <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="min-w-0 truncate text-sm font-medium text-foreground">{labelOf(c)}</span>
+                <span className="min-w-0 truncate font-serif text-sm font-medium text-foreground">{labelOf(c)}</span>
                 {c.stance && <StanceBadge stance={c.stance} className="self-start" />}
                 {c.note && <p className="break-words text-xs text-muted-foreground">{c.note}</p>}
               </div>

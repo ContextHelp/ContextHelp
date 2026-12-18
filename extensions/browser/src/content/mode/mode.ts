@@ -43,7 +43,7 @@ export interface CaptureMode {
   /**
    * A gesture staged `captureId` (for `range`, with `stance`): mark it and
    * turn capture mode on, the toolbar starting from that stance, its picker
-   * drawn in `stanceStyle` (the card's; swatch when absent).
+   * drawn in `stanceStyle` (the card's; the default style when absent).
    */
   start(staged: { captureId: string; range?: Range; stance: Stance | null; stanceStyle?: StanceStyle }): void;
   /** A trusted selection release while on: stage it with the toolbar's stance. True when it staged. */

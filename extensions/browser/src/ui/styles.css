@@ -9,6 +9,12 @@
    utilities still reach them. First, so it fixes the order. */
 @layer theme, base, exo-rating, components, utilities;
 @import 'tailwindcss' source(none);
+/* The design's two faces, bundled with the extension (SIL Open Font
+   Licence; listed in THIRD_PARTY_NOTICES.txt): extension pages load no
+   remote font. The in-page UI's shadow roots cannot declare a face, so
+   there these names fall back to the system ones. */
+@import '@fontsource-variable/inter';
+@import '@fontsource-variable/jetbrains-mono';
 @import './tokens.css';
 @import './theme.css';
 @source '../';

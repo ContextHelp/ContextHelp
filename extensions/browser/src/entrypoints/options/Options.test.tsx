@@ -651,34 +651,34 @@ describe('Options', () => {
       });
     };
 
-    it('offers the four styles, each with a preview of the five stances; swatch while none is saved', async () => {
+    it('offers the four styles, each with a preview of the five stances; face while none is saved', async () => {
       render(<Options />);
       await hydrated();
 
       expect(within(styles()).getAllByRole('radio').map((r) => r.getAttribute('aria-label'))).toEqual(STYLES);
-      expect(chosen()).toEqual(['1 of 4, Swatch']);
+      expect(chosen()).toEqual(['4 of 4, Face']);
       const previews = Array.from(styles().querySelectorAll('[data-slot=rating-preview]'));
       expect(previews.map((p) => p.getAttribute('data-appearance'))).toEqual(['swatch', 'emoji', 'icon-label', 'face']);
       for (const p of previews) expect(p.querySelectorAll('[data-slot=rating-item]')).toHaveLength(5);
       expect(screen.getByText('Stance style', { selector: 'span' })).toBeTruthy();
     });
 
-    it('shows the saved style, and draws the stance defaults in it', async () => {
-      mockValues.set(KEY, 'face');
-      render(<Options />);
-      await hydrated();
-
-      expect(chosen()).toEqual(['4 of 4, Face']);
-      expect(drawnAs('Default stance for highlights')).toBe('face');
-    });
-
-    it('a saved style it does not offer shows swatch', async () => {
-      mockValues.set(KEY, 'sparkles');
+    it('shows the saved style, one saved before face became the default included, and draws the stance defaults in it', async () => {
+      mockValues.set(KEY, 'swatch');
       render(<Options />);
       await hydrated();
 
       expect(chosen()).toEqual(['1 of 4, Swatch']);
-      expect(drawnAs('Default stance for other captures')).toBe('swatch');
+      expect(drawnAs('Default stance for highlights')).toBe('swatch');
+    });
+
+    it('a saved style it does not offer shows face', async () => {
+      mockValues.set(KEY, 'sparkles');
+      render(<Options />);
+      await hydrated();
+
+      expect(chosen()).toEqual(['4 of 4, Face']);
+      expect(drawnAs('Default stance for other captures')).toBe('face');
     });
 
     it('a picked style redraws the stance defaults at once and is written on Save', async () => {
@@ -709,13 +709,13 @@ describe('Options', () => {
           <StancePicker value="agree" onChange={() => {}} size="compact" label="Panel stance" />
         </LiveStanceStyle>,
       );
-      await waitFor(() => expect(drawnAs('Panel stance')).toBe('swatch'));
+      await waitFor(() => expect(drawnAs('Panel stance')).toBe('face'));
       render(<Options />);
       await hydrated();
 
       await pick('3 of 4, Icon and label');
       // Not saved yet: the panel keeps the saved style.
-      expect(drawnAs('Panel stance')).toBe('swatch');
+      expect(drawnAs('Panel stance')).toBe('face');
       await click('Save');
       await waitFor(() => expect(drawnAs('Panel stance')).toBe('icon-label'));
     });
@@ -735,11 +735,11 @@ describe('Options', () => {
       );
       await hydrated();
 
-      await pick('4 of 4, Face');
-      expect(drawnAs('Default stance for highlights')).toBe('face');
-      expect(drawnAs('Panel stance')).toBe('swatch');
+      await pick('2 of 4, Emoji');
+      expect(drawnAs('Default stance for highlights')).toBe('emoji');
+      expect(drawnAs('Panel stance')).toBe('face');
       await click('Save');
-      await waitFor(() => expect(drawnAs('Panel stance')).toBe('face'));
+      await waitFor(() => expect(drawnAs('Panel stance')).toBe('emoji'));
     });
   });
 

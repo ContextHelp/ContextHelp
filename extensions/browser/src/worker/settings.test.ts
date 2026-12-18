@@ -74,7 +74,7 @@ describe('SettingsService.get', () => {
       defaultHighlightStance: ok('neutral'),
       defaultStance: ok(null),
       openIn: ok('panel'),
-      stanceStyle: 'swatch',
+      stanceStyle: 'face',
       hasToken: true,
     });
     expect(JSON.stringify(view)).not.toContain(TOKEN);
@@ -347,8 +347,20 @@ describe('SettingsService: stance style', () => {
     return { adapter, service, onChanged, onWritten };
   }
 
-  it('is swatch while none is picked', async () => {
-    expect((await onDatabase().service.get()).stanceStyle).toBe('swatch');
+  it('is face while none is picked, and writes nothing for it', async () => {
+    const { adapter, service } = onDatabase();
+    expect((await service.get()).stanceStyle).toBe('face');
+    const raw = persisted<unknown>('exo.rating.appearance.stance', null, { adapter });
+    await raw.ready;
+    expect(raw.get()).toBeNull();
+  });
+
+  it('a style stored before the default moved to face stays as stored', async () => {
+    const adapter = createMemoryStorageAdapter();
+    const raw = persisted<unknown>('exo.rating.appearance.stance', null, { adapter });
+    await raw.ready;
+    await raw.set('swatch');
+    expect((await onDatabase(adapter).service.get()).stanceStyle).toBe('swatch');
   });
 
   it('writes a picked style, tells pages to read again, and a fresh worker reads it', async () => {
@@ -368,16 +380,16 @@ describe('SettingsService: stance style', () => {
   it.each(['sparkles', '', 7, null])('refuses %p, writing nothing', async (style) => {
     const { service, onChanged } = onDatabase();
     await expect(service.update({ stanceStyle: style as never })).rejects.toThrow('settings: stanceStyle: not a stance style');
-    expect((await service.get()).stanceStyle).toBe('swatch');
+    expect((await service.get()).stanceStyle).toBe('face');
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  it('a stored style it does not offer reads as swatch', async () => {
+  it('a stored style it does not offer reads as face', async () => {
     const adapter = createMemoryStorageAdapter();
     const raw = persisted<unknown>('exo.rating.appearance.stance', null, { adapter });
     await raw.ready;
     await raw.set('sparkles');
-    expect((await onDatabase(adapter).service.get()).stanceStyle).toBe('swatch');
+    expect((await onDatabase(adapter).service.get()).stanceStyle).toBe('face');
   });
 });
 
