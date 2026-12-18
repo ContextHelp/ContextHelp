@@ -850,6 +850,10 @@ var pgMigrations = []pgMigration{
 			created_at TIMESTAMPTZ NOT NULL,
 			updated_at TIMESTAMPTZ NOT NULL
 		)`,
+		// The blank moves each such object in the change order (the
+		// change_seq update trigger), so it is pushed to peers again. On
+		// purpose: a peer holds the same unkeyed hash and drops it only
+		// when the blanked row reaches it.
 		`UPDATE objects SET content_hash = '' WHERE encrypted AND content_hash != ''`,
 	}},
 	// Migration 71 (mirrors SQLite 090): the masked index's PII values

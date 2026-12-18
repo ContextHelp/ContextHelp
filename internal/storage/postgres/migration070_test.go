@@ -13,7 +13,9 @@ import (
 // TestPgMigration070_BlanksEncryptedContentHashes mirrors SQLite 089: a
 // schema-67 database gains instance_keys, every encrypted object's
 // content hash (an unkeyed hash of its plaintext) is blanked and a
-// plaintext object's kept, and a replay is a no-op.
+// plaintext object's kept, and a replay is a no-op. A blanked object
+// moves in the change order, to be pushed to peers again (they hold the
+// same hash); a plaintext object does not.
 func TestPgMigration070_BlanksEncryptedContentHashes(t *testing.T) {
 	ctx := context.Background()
 	dsn, _ := freshDatabaseDSN(t)
@@ -38,6 +40,15 @@ func TestPgMigration070_BlanksEncryptedContentHashes(t *testing.T) {
 			t.Fatalf("insert %s: %v", row.id, err)
 		}
 	}
+	seq := func(id string) int64 {
+		t.Helper()
+		var n int64
+		if err := db.QueryRowContext(ctx, `SELECT change_seq FROM objects WHERE id = $1`, id).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	sealedBefore, openBefore := seq("sealed"), seq("open")
 	if err := drv.Migrate(ctx); err != nil {
 		t.Fatalf("Migrate: %v", err)
 	}
@@ -57,6 +68,12 @@ func TestPgMigration070_BlanksEncryptedContentHashes(t *testing.T) {
 	}
 	if got := hash("open"); got != "plainhashofopen" {
 		t.Errorf("plaintext object content_hash = %q, want it kept", got)
+	}
+	if got := seq("sealed"); got <= sealedBefore {
+		t.Errorf("encrypted object change_seq = %d, want past %d: the blank is pushed to peers", got, sealedBefore)
+	}
+	if got := seq("open"); got != openBefore {
+		t.Errorf("plaintext object change_seq = %d, want %d kept", got, openBefore)
 	}
 	var n int
 	if err := db.QueryRowContext(ctx, `SELECT COUNT(*) FROM information_schema.tables WHERE table_name = 'instance_keys'`).Scan(&n); err != nil {

@@ -9,7 +9,8 @@ import (
 // secrets each stored wrapped under the key provider (the content hash
 // key of encrypted objects), and blank the content hash of every
 // encrypted object: it is an unkeyed hash of the plaintext. Such an
-// object gets a keyed hash again only when it is captured anew.
+// object gets a keyed hash again only when it is captured anew. Every
+// object blanked is pushed to peers again (see the statement).
 var migration089Statements = []string{
 	`CREATE TABLE IF NOT EXISTS instance_keys (
 		name       TEXT PRIMARY KEY,
@@ -18,6 +19,10 @@ var migration089Statements = []string{
 		created_at TEXT NOT NULL,
 		updated_at TEXT NOT NULL
 	)`,
+	// The blank moves each such object in the change order (the
+	// objects_change_seq_update trigger), so it is pushed to peers again.
+	// On purpose: a peer holds the same unkeyed hash and drops it only
+	// when the blanked row reaches it.
 	`UPDATE objects SET content_hash = '' WHERE encrypted = 1 AND content_hash != ''`,
 }
 
