@@ -126,10 +126,3 @@
     }
   }
 }
-
-/* Chrome injects `body { font-family: system-ui, sans-serif }` into
-   extension pages, unlayered, so it outranks the base layer above: this
-   unlayered rule, one type selector more specific, keeps the bundled face. */
-:root body {
-  font-family: var(--font-sans);
-}

@@ -17,3 +17,13 @@
 @import './theme.css';
 @source '../';
 @source not '../**/*.test.*';
+
+/* Extension pages only, so here and not in theme.css (the in-page UI's
+   sheets share the theme and have no body of their own). Chrome injects an
+   unlayered `body { font-family: system-ui, sans-serif }` into extension
+   pages, which outranks every layer, the base layer's font-sans included.
+   This rule is unlayered too and more specific (:root body), so the
+   bundled face wins. */
+:root body {
+  font-family: var(--font-sans);
+}

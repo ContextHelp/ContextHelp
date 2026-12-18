@@ -141,6 +141,43 @@ describe('type', () => {
     expect(resolveVars(decls['line-height'], vars)).toBe(leading);
   });
 
+  // Chrome's own unlayered `body { font-family: system-ui }` on extension
+  // pages outranks the base layer; one unlayered rule answers it there and
+  // nowhere else (the in-page UI has no body of its own to style).
+  it.each([
+    ['the extension pages', true, join(__dirname, 'styles.css')],
+    ['the in-page UI', false, join(__dirname, '../content/card/card.css')],
+    ['the ingest preview', false, join(__dirname, '../content/preview/preview.css')],
+  ])('in %s, an unlayered body face rule: %s', async (_name, want, entry) => {
+    const out = await buildCss([], '', entry);
+    // Top level of the built sheet: drop every @layer block, keep what is outside them.
+    let top = '';
+    for (let i = 0; i < out.length; ) {
+      const at = out.indexOf('@layer', i);
+      if (at < 0) {
+        top += out.slice(i);
+        break;
+      }
+      top += out.slice(i, at);
+      const semi = out.indexOf(';', at);
+      const open = out.indexOf('{', at);
+      if (semi >= 0 && (open < 0 || semi < open)) {
+        i = semi + 1;
+        continue;
+      }
+      let depth = 0;
+      let j = open;
+      for (; j < out.length; j++) {
+        if (out[j] === '{') depth++;
+        else if (out[j] === '}' && --depth === 0) break;
+      }
+      i = j + 1;
+    }
+    const body = rules(top).find((r) => r.selector === ':root body');
+    if (want) expect(body?.decls).toEqual([['font-family', 'var(--font-sans)']]);
+    else expect(body).toBeUndefined();
+  });
+
   it('the extension pages bundle the two faces, no remote font', () => {
     const sheet = readFileSync(join(__dirname, 'styles.css'), 'utf8');
     expect(sheet).toMatch(/@import '\.\/fonts\.css';/);
