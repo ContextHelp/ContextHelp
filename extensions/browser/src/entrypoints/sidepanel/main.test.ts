@@ -32,6 +32,14 @@ describe('side panel page', () => {
     expect(main).toMatch(/<LiveStanceStyle settings=\{settingsService\.get\(\)\} watch=\{watchSettingsChanged\}>/);
   });
 
+  it('the Capture home carries no search box: search stays on Recent and the page view', () => {
+    const main = source('main.tsx');
+    const home = main.slice(main.indexOf('home={'), main.indexOf('events={events}'));
+    expect(home).toContain('<CaptureForm');
+    expect(home).not.toMatch(/Search/);
+    expect(main).not.toMatch(/import \{[^}]*PageSearch/);
+  });
+
   it.each(pages)('%s writes no raw control, heading, listbox or legacy class', (f) => {
     const page = source(f);
     expect(page).not.toMatch(/<(button|h[1-6]|input|textarea|ul)\b/);

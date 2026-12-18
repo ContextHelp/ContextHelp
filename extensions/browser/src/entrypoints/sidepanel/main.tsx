@@ -5,7 +5,6 @@ import '../../ui/styles.css';
 import { createPortFeed } from '../../data/events';
 import { createPreviewHolds } from '../../data/preview-holds';
 import { createWorkerSource, watchActiveTab } from '../../data/rpc-source';
-import { PageSearch } from '../../routes/views/PageSections';
 import type { PageEvents } from '../../services/page';
 import { pageIn } from '../../page';
 import { followWindow, useFollowedWindow, type FollowedWindow, type WindowApis } from '../../followed-window';
@@ -108,15 +107,13 @@ void Promise.all([followed, shortcut]).then(([w, keys]) => {
         shortcut={keys}
         // Settings open here, in place of the capture form; their root's Back closes them.
         options={(close, page) => <Settings onClose={close} page={page} />}
+        // Capture only: search lives on Recent and the page view.
         home={
-          <>
-            <PageSearch />
-            {/* Pending captures of the shown page (capture mode) above the form. */}
-            <div className="flex min-w-0 flex-col gap-3">
-              <ActivePending services={services} />
-              <CaptureForm services={services} draft={draft} />
-            </div>
-          </>
+          // Pending captures of the shown page (capture mode) above the form.
+          <div className="flex min-w-0 flex-col gap-3">
+            <ActivePending services={services} />
+            <CaptureForm services={services} draft={draft} />
+          </div>
         }
         events={events}
       />
