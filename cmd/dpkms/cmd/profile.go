@@ -3,9 +3,11 @@ package cmd
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -50,25 +52,82 @@ its own preference (ctxt profile set).
 A profile name is a name or namespace:name (see dpkms profile create).
 
 Examples:
-  dpkms profile create research
+  dpkms profile list
+  dpkms profile create research --description "Research notes" --tag papers
   dpkms profile create acme:writer
+  dpkms profile edit research --tag reading --default
   dpkms profile schema add-type research decision
   dpkms profile rm research --confirm-token=<sha>`,
 }
 
+// profileNameHelp states the server's profile name rule, quoting
+// config.ProfileNameRule so the help and the refusal never drift.
+const profileNameHelp = `The profile name rule: ` + config.ProfileNameRule + `.
+A name breaking it exits 2, naming the part that broke. The name is
+fixed once the profile is created; to rename, create the new profile
+and rm the old one.`
+
+// profileDefaultHelp says what being the default means in the file.
+const profileDefaultHelp = `--default makes the profile the instance default: profile.default
+names it, and no other profile in the file stays marked default.`
+
 var dpkmsProfileCreateCmd = &cobra.Command{
 	Use:   "create <profile>",
 	Short: "Create a focus profile in the instance config",
-	Long: `Add a focus profile with a placeholder description. Fails (exit 4)
-when the instance already defines one by that name. A profile name is
-a name or namespace:name (acme:writer): each part lowercase
-letters, digits, hyphens and underscores, starting with a letter or
-digit, at most 64 characters, with exactly one ':' between namespace
-and name. Anything else exits 2, naming the part that broke.
+	Long: `Add a focus profile. --description labels it (default: a
+placeholder), --tag adds a default tag (repeatable; blank tags exit 2,
+repeats are dropped). Fails (exit 4) when the instance already defines
+one by that name.
+
+` + profileNameHelp + `
+
+` + profileDefaultHelp + `
 
 ` + profileOwnerHelp,
 	Args: cobra.ExactArgs(1),
 	RunE: runDpkmsProfileCreate,
+}
+
+var dpkmsProfileEditCmd = &cobra.Command{
+	Use:   "edit <profile>",
+	Short: "Change a focus profile's description, tags or default",
+	Long: `Change the description, default tags or default status of a focus
+profile in the instance config. Only the fields named by a flag change;
+the schema has its own commands (dpkms profile schema), other settings
+are edited in the file.
+
+  --description <text>  replace the description ("" removes it)
+  --tag <tag>           add a tag (repeatable; one already there is kept)
+  --untag <tag>         remove a tag (repeatable; one not there exits 3)
+  --tags <a,b>          replace the whole tag set ("" removes every tag);
+                        not with --tag or --untag
+  --default             make it the instance default
+  --default=false       stop it being the default: the instance then has
+                        no default (as after rm of the default)
+
+At least one flag is needed (exit 2 otherwise). A profile the instance
+does not define exits 3.
+
+` + profileNameHelp + `
+
+` + profileOwnerHelp,
+	Args: cobra.ExactArgs(1),
+	RunE: runDpkmsProfileEdit,
+}
+
+var dpkmsProfileListCmd = &cobra.Command{
+	Use:   "list",
+	Short: "List the focus profiles in the instance config",
+	Long: `List the focus profiles the instance config defines, by name, with
+their description and tags, the default marked "*". "No default" when
+the instance has none: profile.default unset, no profile marked default
+and more than one profile (a single profile is the default). A running
+instance started with --profile keeps that default until it restarts.
+
+Reads the config files only; no request reaches an instance. ctxt
+profile list reads what a running instance serves.`,
+	Args: cobra.NoArgs,
+	RunE: runDpkmsProfileList,
 }
 
 var dpkmsProfileRmCmd = &cobra.Command{
@@ -122,13 +181,42 @@ var (
 
 func init() {
 	rootCmd.AddCommand(dpkmsProfileCmd)
-	dpkmsProfileCmd.AddCommand(dpkmsProfileCreateCmd, dpkmsProfileRmCmd, dpkmsProfileSchemaCmd)
+	dpkmsProfileCmd.AddCommand(dpkmsProfileListCmd, dpkmsProfileCreateCmd, dpkmsProfileEditCmd, dpkmsProfileRmCmd, dpkmsProfileSchemaCmd)
+
+	dpkmsProfileCreateCmd.Flags().String("description", "", "Description of the profile (default: a placeholder)")
+	dpkmsProfileCreateCmd.Flags().StringArray("tag", nil, "Default tag of the profile (repeatable)")
+	dpkmsProfileCreateCmd.Flags().Bool("default", false, "Make the profile the instance default")
+
+	dpkmsProfileEditCmd.Flags().String("description", "", `New description ("" removes it)`)
+	dpkmsProfileEditCmd.Flags().StringArray("tag", nil, "Add a tag (repeatable)")
+	dpkmsProfileEditCmd.Flags().StringArray("untag", nil, "Remove a tag (repeatable)")
+	dpkmsProfileEditCmd.Flags().StringSlice("tags", nil, `Replace the whole tag set, comma-separated ("" removes every tag)`)
+	dpkmsProfileEditCmd.Flags().Bool("default", false, "Make the profile the instance default (--default=false: leave no default)")
+
+	cliconv.WithSideEffect(dpkmsProfileListCmd, cliconv.SideEffectRead)
+	cliconv.WithIdempotency(dpkmsProfileListCmd, cliconv.IdempotencyYes)
+	cliconv.WithExamples(dpkmsProfileListCmd, []cliconv.Example{
+		{Title: "List the instance's profiles", Command: "dpkms profile list"},
+		{Title: "As JSON", Command: "dpkms profile list --format json"},
+	})
+
+	cliconv.WithSideEffect(dpkmsProfileEditCmd, cliconv.SideEffectWrite)
+	cliconv.WithIdempotency(dpkmsProfileEditCmd, cliconv.IdempotencyYes)
+	cliconv.WithExamples(dpkmsProfileEditCmd, []cliconv.Example{
+		{Title: "Change the description", Command: `dpkms profile edit research --description "Research notes"`},
+		{Title: "Add and remove tags", Command: "dpkms profile edit research --tag papers --untag drafts"},
+		{Title: "Make it the default", Command: "dpkms profile edit research --default"},
+	})
+	cliconv.WithNextSteps(dpkmsProfileEditCmd, []cliconv.NextStep{
+		{Suggest: "dpkms profile list", Reason: "see the profiles and which is the default"},
+	})
 	dpkmsProfileSchemaCmd.AddCommand(dpkmsSchemaAddTypeCmd, dpkmsSchemaAddTopicCmd, dpkmsSchemaAddRuleCmd,
 		dpkmsSchemaRemoveTypeCmd, dpkmsSchemaRemoveTopicCmd)
 
 	cliconv.WithSideEffect(dpkmsProfileCreateCmd, cliconv.SideEffectWrite)
 	cliconv.WithExamples(dpkmsProfileCreateCmd, []cliconv.Example{
 		{Title: "Create a profile", Command: "dpkms profile create research"},
+		{Title: "With a description, tags, as the default", Command: `dpkms profile create research --description "Research notes" --tag papers --default`},
 	})
 	cliconv.WithNextSteps(dpkmsProfileCreateCmd, []cliconv.NextStep{
 		{Suggest: "ctxt profile view <profile>", Reason: "read the definition back from the instance"},
@@ -264,13 +352,213 @@ func runDpkmsProfileCreate(cmd *cobra.Command, args []string) error {
 		e.SuggestedFix = "choose a different name, or run `ctxt profile view " + name + "` to inspect the existing one"
 		return e
 	}
-	if err := config.CreateProfile(path, name, config.PlaceholderProfile(name)); err != nil {
+	p := config.PlaceholderProfile(name)
+	if cmd.Flags().Changed("description") {
+		p.Description, _ = cmd.Flags().GetString("description")
+		p.Description = strings.TrimSpace(p.Description)
+	}
+	raw, _ := cmd.Flags().GetStringArray("tag")
+	if p.Tags, err = cleanTags(raw); err != nil {
+		return err
+	}
+	p.Default, _ = cmd.Flags().GetBool("default")
+	if err := config.CreateProfile(path, name, p); err != nil {
 		if errors.Is(err, config.ErrProfileExists) {
 			return output.ConflictError(err.Error())
 		}
 		return fmt.Errorf("create profile: %w", err)
 	}
 	return reportProfileEdit(cmd, path, "it already served "+name, map[string]any{"name": name, "created": true}, "Created profile: "+name)
+}
+
+// cleanTags trims each tag and drops repeats, keeping the first
+// order; a blank tag is refused (exit 2).
+func cleanTags(raw []string) ([]string, error) {
+	var out []string
+	for _, t := range raw {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			return nil, output.UsageError("a tag is blank: give each --tag a value")
+		}
+		if !slices.Contains(out, t) {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+// profileEdit is the change edit's flags ask for.
+type profileEdit struct {
+	description *string
+	add, remove []string
+	replace     *[]string
+	isDefault   *bool
+}
+
+// readProfileEdit reads edit's flags, refusing (exit 2) none set, a
+// blank tag, and --tags beside --tag or --untag.
+func readProfileEdit(cmd *cobra.Command) (profileEdit, error) {
+	var e profileEdit
+	f := cmd.Flags()
+	if !f.Changed("description") && !f.Changed("tag") && !f.Changed("untag") && !f.Changed("tags") && !f.Changed("default") {
+		return e, output.UsageError("nothing to change: give --description, --tag, --untag, --tags or --default")
+	}
+	if f.Changed("tags") && (f.Changed("tag") || f.Changed("untag")) {
+		return e, output.UsageError("--tags replaces the whole tag set: use it without --tag and --untag")
+	}
+	if f.Changed("description") {
+		d, _ := f.GetString("description")
+		d = strings.TrimSpace(d)
+		e.description = &d
+	}
+	var err error
+	raw, _ := f.GetStringArray("tag")
+	if e.add, err = cleanTags(raw); err != nil {
+		return e, err
+	}
+	raw, _ = f.GetStringArray("untag")
+	if e.remove, err = cleanTags(raw); err != nil {
+		return e, err
+	}
+	if f.Changed("tags") {
+		raw, _ = f.GetStringSlice("tags")
+		var kept []string
+		for _, t := range raw {
+			if strings.TrimSpace(t) != "" {
+				kept = append(kept, t)
+			}
+		}
+		tags, err := cleanTags(kept)
+		if err != nil {
+			return e, err
+		}
+		e.replace = &tags
+	}
+	if f.Changed("default") {
+		d, _ := f.GetBool("default")
+		e.isDefault = &d
+	}
+	return e, nil
+}
+
+// apply changes p as e asks and returns the fields it named. A tag to
+// remove that p lacks is refused (exit 3).
+func (e profileEdit) apply(name string, p *config.FocusProfile) ([]string, error) {
+	var fields []string
+	if e.description != nil {
+		p.Description = *e.description
+		fields = append(fields, config.ProfileFieldDescription)
+	}
+	if e.replace != nil || len(e.add) > 0 || len(e.remove) > 0 {
+		tags := slices.Clone(p.Tags)
+		if e.replace != nil {
+			tags = slices.Clone(*e.replace)
+		}
+		for _, t := range e.remove {
+			i := slices.Index(tags, t)
+			if i < 0 {
+				return nil, output.NotFoundError(fmt.Sprintf("tag %q not found in profile %q", t, name))
+			}
+			tags = slices.Delete(tags, i, i+1)
+		}
+		for _, t := range e.add {
+			if !slices.Contains(tags, t) {
+				tags = append(tags, t)
+			}
+		}
+		p.Tags = tags
+		fields = append(fields, config.ProfileFieldTags)
+	}
+	if e.isDefault != nil {
+		p.Default = *e.isDefault
+		fields = append(fields, config.ProfileFieldDefault)
+	}
+	return fields, nil
+}
+
+func runDpkmsProfileEdit(cmd *cobra.Command, args []string) error {
+	name := args[0]
+	if err := checkProfileName(name); err != nil {
+		return err
+	}
+	e, err := readProfileEdit(cmd)
+	if err != nil {
+		return err
+	}
+	path, err := profileConfigPath()
+	if err != nil {
+		return err
+	}
+	if !instanceProfile(name) {
+		return profileNotFound(name)
+	}
+	var fields []string
+	err = config.EditProfile(path, name, func(p *config.FocusProfile) ([]string, error) {
+		changed, aerr := e.apply(name, p)
+		fields = changed
+		return changed, aerr
+	})
+	if err != nil {
+		var oe *output.Error
+		if errors.As(err, &oe) {
+			return oe
+		}
+		return fmt.Errorf("edit profile: %w", layerError(err, path))
+	}
+	return reportProfileEdit(cmd, path, "its profiles did not change", map[string]any{"name": name, "updated": fields}, "Updated profile: "+name)
+}
+
+// profileListEntry is one profile of dpkms profile list.
+type profileListEntry struct {
+	Name        string   `json:"name"`
+	Description string   `json:"description"`
+	Tags        []string `json:"tags"`
+	Default     bool     `json:"default"`
+}
+
+// runDpkmsProfileList lists the profiles of the instance's merged
+// config, by name, and its effective default ("" for none).
+func runDpkmsProfileList(cmd *cobra.Command, _ []string) error {
+	var pc config.ProfileConfig
+	if cfg != nil {
+		pc = cfg.Profile
+	}
+	def := pc.EffectiveDefault()
+	entries := make([]profileListEntry, 0, len(pc.Profiles))
+	for _, name := range slices.Sorted(maps.Keys(pc.Profiles)) {
+		p := pc.Profiles[name]
+		tags := p.Tags
+		if tags == nil {
+			tags = []string{}
+		}
+		entries = append(entries, profileListEntry{Name: name, Description: p.Description, Tags: tags, Default: name == def})
+	}
+	if isJSONOutput() {
+		return outputJSON(cmd.OutOrStdout(), map[string]any{"default": def, "profiles": entries})
+	}
+	w := cmd.OutOrStdout()
+	if def == "" {
+		fmt.Fprintln(w, "No default")
+	} else {
+		fmt.Fprintf(w, "Instance default: %s\n", def)
+	}
+	if len(entries) == 0 {
+		fmt.Fprintln(w, "No profiles defined.")
+	}
+	for _, e := range entries {
+		line := "  " + e.Name
+		if e.Default {
+			line = "* " + e.Name
+		}
+		if e.Description != "" {
+			line += " - " + e.Description
+		}
+		if len(e.Tags) > 0 {
+			line += " [" + strings.Join(e.Tags, ", ") + "]"
+		}
+		fmt.Fprintln(w, line)
+	}
+	return nil
 }
 
 // runDpkmsProfileRm takes any name the config holds, including one the

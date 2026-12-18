@@ -165,3 +165,123 @@ func TestRemoveProfileInvalidName(t *testing.T) {
 	require.NoError(t, RemoveProfile(path, "Old.Name"))
 	assert.NotContains(t, readLayer(t, path), "Old.Name")
 }
+
+// A profile created as the default becomes the file's profile.default,
+// and no other profile in the file stays marked default: the section
+// keeps one default.
+func TestCreateProfileAsDefault(t *testing.T) {
+	path := writeLayer(t, "profile:\n  profiles:\n    ops:\n      description: Ops\n      default: true\n")
+
+	require.NoError(t, CreateProfile(path, "growth", FocusProfile{Description: "Growth", Default: true}))
+	got := readLayer(t, path)
+	assert.NotContains(t, got, "default: true")
+	cfg, err := LoadWithOverrides("dpkms", path, nil, nil)
+	require.NoError(t, err)
+	assert.Equal(t, "growth", cfg.Profile.Default)
+	assert.Equal(t, "growth", cfg.Profile.EffectiveDefault())
+	assert.Equal(t, FocusProfile{Description: "Growth"}, cfg.Profile.Profiles["growth"])
+	assert.Equal(t, FocusProfile{Description: "Ops"}, cfg.Profile.Profiles["ops"])
+}
+
+// EditProfile writes only the fields mutate names: the rest of the
+// entry (namespaces, schema), the other profiles and the file's
+// comments stay as they were. An empty description or tag set removes
+// the key.
+func TestEditProfile(t *testing.T) {
+	const body = "# instance\nprofile:\n  profiles:\n    ops:\n      description: Ops\n    ada:\n      description: Old\n      tags: [old]\n      mention_namespaces: [team]\n      schema:\n        version: 2\n"
+	path := writeLayer(t, body)
+
+	require.NoError(t, EditProfile(path, "ada", func(p *FocusProfile) ([]string, error) {
+		assert.Equal(t, "Old", p.Description)
+		assert.Equal(t, []string{"old"}, p.Tags)
+		p.Description = "Ada — eng"
+		p.Tags = append(p.Tags, "new")
+		return []string{"description", "tags"}, nil
+	}))
+	got := readLayer(t, path)
+	assert.Contains(t, got, "# instance\nprofile:\n  profiles:\n    ops:\n      description: Ops\n")
+	cfg, err := LoadWithOverrides("dpkms", path, nil, nil)
+	require.NoError(t, err)
+	ada := cfg.Profile.Profiles["ada"]
+	assert.Equal(t, "Ada — eng", ada.Description)
+	assert.Equal(t, []string{"old", "new"}, ada.Tags)
+	assert.Equal(t, []string{"team"}, ada.MentionNamespaces)
+	assert.Equal(t, 2, ada.Schema.Version)
+
+	require.NoError(t, EditProfile(path, "ada", func(p *FocusProfile) ([]string, error) {
+		p.Description, p.Tags = "", nil
+		return []string{"description", "tags"}, nil
+	}))
+	got = readLayer(t, path)
+	assert.NotContains(t, got, "Ada — eng")
+	assert.NotContains(t, got, "tags:")
+	assert.Contains(t, got, "mention_namespaces")
+}
+
+// Marking a profile default points profile.default at it and unmarks
+// every other profile; unmarking the default leaves the section with
+// no default pointer. Unmarking a profile that is not the default
+// changes nothing.
+func TestEditProfileDefault(t *testing.T) {
+	path := writeLayer(t, "profile:\n  default: ops\n  profiles:\n    ops:\n      description: Ops\n    ada:\n      description: Ada\n    bob:\n      description: Bob\n")
+	setDefault := func(name string, on bool) {
+		t.Helper()
+		require.NoError(t, EditProfile(path, name, func(p *FocusProfile) ([]string, error) {
+			p.Default = on
+			return []string{"default"}, nil
+		}))
+	}
+	load := func() ProfileConfig {
+		t.Helper()
+		cfg, err := LoadWithOverrides("dpkms", path, nil, nil)
+		require.NoError(t, err)
+		return cfg.Profile
+	}
+
+	setDefault("ada", true)
+	assert.Equal(t, "ada", load().EffectiveDefault())
+
+	before := readLayer(t, path)
+	setDefault("bob", false)
+	assert.Equal(t, before, readLayer(t, path), "unmarking a profile that is not the default writes nothing")
+
+	setDefault("ada", false)
+	assert.Equal(t, "", load().EffectiveDefault())
+	assert.NotContains(t, readLayer(t, path), "default: ada")
+
+	// The mutate func sees whether the profile is the file's default.
+	require.NoError(t, EditProfile(path, "ops", func(p *FocusProfile) ([]string, error) {
+		assert.False(t, p.Default)
+		return nil, nil
+	}))
+	setDefault("ops", true)
+	require.NoError(t, EditProfile(path, "ops", func(p *FocusProfile) ([]string, error) {
+		assert.True(t, p.Default)
+		return nil, nil
+	}))
+}
+
+// An edit of a profile the file does not define, or a mutate error, is
+// refused and nothing is written.
+func TestEditProfileRefused(t *testing.T) {
+	path := writeLayer(t, "profile:\n  profiles:\n    ops:\n      description: Ops\n")
+	before := readLayer(t, path)
+	err := EditProfile(path, "ada", func(p *FocusProfile) ([]string, error) {
+		p.Description = "x"
+		return []string{"description"}, nil
+	})
+	require.ErrorIs(t, err, ErrProfileNotInLayer)
+
+	boom := assert.AnError
+	err = EditProfile(path, "ops", func(p *FocusProfile) ([]string, error) {
+		p.Description = "x"
+		return nil, boom
+	})
+	require.ErrorIs(t, err, boom)
+
+	err = EditProfile(path, "ops", func(p *FocusProfile) ([]string, error) {
+		return []string{"schema"}, nil
+	})
+	require.Error(t, err, "only description, tags and default are editable")
+	assert.Equal(t, before, readLayer(t, path))
+}
