@@ -881,6 +881,13 @@ describe('Stance style', () => {
     for (const p of previews) expect(p.querySelectorAll('[data-slot=rating-item]')).toHaveLength(5);
   });
 
+  it("each preview's icons are drawn at 16px: the tile sizes no icon of its own", async () => {
+    await onPage('Defaults');
+    for (const tile of within(styles()).getAllByRole('radio')) {
+      expect(tile.className.split(/\s+/)).toContain('[&_[data-slot=rating-preview]_svg]:size-4');
+    }
+  });
+
   it('shows the saved style and draws the stance defaults in it', async () => {
     mockValues.set(KEY, 'swatch');
     await onPage('Defaults');

@@ -9,6 +9,7 @@ import { settingsService } from '../../services/settings';
 import { Field, FieldHelp, FieldLabel } from '../../ui/composites/Field';
 import { Select, type SelectOption } from '../../ui/composites/Select';
 import { STANCE_ITEMS, StancePicker, StanceStyleProvider, ensureRatingStyles } from '../../ui/composites/StancePicker';
+import { cn } from '../../ui/lib/cn';
 import { Input } from '../../ui/primitives/input';
 import { STANCE_STYLES, STANCE_STYLE_DEFAULT, STANCE_STYLE_LABEL, isStanceStyle, type StanceStyle } from '../../ui/stance';
 import type { SettingsView } from '../../worker/settings';
@@ -56,12 +57,19 @@ function useFormStanceStyle(value: StanceStyle, onPick: (style: StanceStyle) => 
   return pref;
 }
 
-/** The style choices wrap in a narrow panel. */
-// Tiles wrap, and each tile's preview row wraps inside it in a narrow panel
-// (the tile centres the row at its natural width otherwise).
+/**
+ * The style choices wrap in a narrow panel: tiles wrap, and each tile's
+ * preview row wraps inside it (the tile centres the row at its natural
+ * width otherwise). Preview icons are 16px: the picker's tile rule sets
+ * every item under it, the preview's cells included, to height auto, so
+ * an icon sized as a share of its cell draws as a dot.
+ */
 const STYLE_PICKER_CLASSES = {
   root: 'flex-wrap',
-  item: 'max-w-full [&_[data-slot=rating-preview]]:max-w-full [&_[data-slot=rating-preview]]:flex-wrap [&_[data-slot=rating-preview]]:justify-center',
+  item: cn(
+    'max-w-full [&_[data-slot=rating-preview]]:max-w-full [&_[data-slot=rating-preview]]:flex-wrap [&_[data-slot=rating-preview]]:justify-center',
+    '[&_[data-slot=rating-preview]_svg]:size-4',
+  ),
 };
 
 /** The control's stylesheet in the page or shadow root the field renders in (as a stance picker does). */
