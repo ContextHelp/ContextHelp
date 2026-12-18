@@ -51,6 +51,8 @@
      before" reads at 4.5:1 on its fill. */
   --success: #1b7c4a;
   --success-bg: #e3f3ea;
+  /* The edge of a success banner (Captured before). */
+  --success-border: #b9e0c9;
   --warning: #9a5b00;
   --warning-bg: #fbefd5;
   --info-bg: #e0f6fb;
@@ -135,6 +137,7 @@
     --destructive-border: #774341;
     --success: #4cc98a;
     --success-bg: #1c312e;
+    --success-border: #285644;
     --warning: #e6b34d;
     --warning-bg: #322e25;
     --info-bg: #122d37;

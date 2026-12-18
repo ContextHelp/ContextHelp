@@ -30,6 +30,7 @@
   --color-destructive-border: var(--destructive-border);
   --color-success: var(--success);
   --color-success-bg: var(--success-bg);
+  --color-success-border: var(--success-border);
   --color-warning: var(--warning);
   --color-warning-bg: var(--warning-bg);
   --color-info-bg: var(--info-bg);

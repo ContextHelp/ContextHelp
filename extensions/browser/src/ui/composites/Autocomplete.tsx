@@ -23,6 +23,8 @@ export interface AutocompleteProps {
   /** A value not in `items` was committed through the "Create … as new" row. */
   onCreate?: (value: string) => void;
   label: string;
+  /** Said after the label, quieter: "(optional, private to you)". Part of the field's name. */
+  aside?: string;
   placeholder?: string;
   multiline?: boolean;
   /**
@@ -77,6 +79,7 @@ export function Autocomplete({
   onQuery,
   onCreate,
   label,
+  aside,
   placeholder,
   multiline = false,
   ghost = false,
@@ -184,8 +187,9 @@ export function Autocomplete({
 
   return (
     <div className={cn('relative grid w-full min-w-0 gap-1.5', className)}>
-      <label htmlFor={field.id} className="text-sm font-medium">
+      <label htmlFor={field.id} className="text-label font-semibold">
         {label}
+        {aside && <span className="font-normal text-muted-foreground"> {aside}</span>}
       </label>
       {multiline ? (
         <Textarea {...field} rows={3} />
@@ -194,7 +198,7 @@ export function Autocomplete({
           {/* Same box, padding and type as the Input, so the rest lines up after the typed text. */}
           <div
             aria-hidden
-            className="pointer-events-none absolute inset-0 flex items-center overflow-hidden border border-transparent px-3 py-1 text-sm whitespace-pre"
+            className="pointer-events-none absolute inset-0 flex items-center overflow-hidden border border-transparent px-3 py-2.5 text-sm whitespace-pre"
           >
             <span className="invisible">{value}</span>
             {rest !== null && (

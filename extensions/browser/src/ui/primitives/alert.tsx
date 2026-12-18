@@ -16,7 +16,7 @@ const alertVariants = cva(
         default: 'bg-card text-card-foreground',
         // State banners: the status colour on its own fill and edge.
         destructive: 'border-destructive-border bg-destructive-bg text-destructive',
-        success: 'border-success/35 bg-success-bg text-success',
+        success: 'border-success-border bg-success-bg text-success',
         warning: 'border-warning/35 bg-warning-bg text-warning',
         info: 'border-primary-strong/35 bg-info-bg text-foreground',
       },

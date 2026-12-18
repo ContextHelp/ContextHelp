@@ -33,7 +33,7 @@ export function TagChips({ chips, label, onAccept, onDismiss, onRemove, classNam
             <Badge
               variant="outline"
               data-state={c.state}
-              className={cn('gap-1 pr-1', suggested && 'border-dashed border-border-stronger text-muted-foreground hover:bg-info-bg')}
+              className={cn('gap-1 pr-1', suggested && 'border-dashed border-border-stronger px-[9px] py-1 text-foreground hover:bg-info-bg')}
             >
               {suggested && onAccept ? (
                 <button

@@ -24,7 +24,7 @@ const tabsListVariants = cva(
   {
     variants: {
       variant: {
-        default: 'bg-muted',
+        default: 'bg-muted data-[variant=default]:gap-0.5',
         // Nav tabs: a full-width bar on a 1px line, tabs 20px apart.
         line: 'w-full justify-start gap-5 border-b border-border bg-transparent p-0 group-data-[orientation=horizontal]/tabs:h-auto',
       },
@@ -61,6 +61,8 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
         // link colour (the fill alone is too close to the list's). The
         // underline is a border, so forced colours keep it.
         'group-data-[variant=default]/tabs-list:hover:bg-accent group-data-[variant=default]/tabs-list:data-[state=active]:bg-raised',
+        // 12/16, regular; the selected one semibold; 7px above and below.
+        'group-data-[variant=default]/tabs-list:py-[7px] group-data-[variant=default]/tabs-list:text-label group-data-[variant=default]/tabs-list:font-normal group-data-[variant=default]/tabs-list:data-[state=active]:font-semibold',
         'group-data-[variant=default]/tabs-list:border-b-2 group-data-[variant=default]/tabs-list:data-[state=active]:border-b-primary-strong',
         // Nav tabs (line): no fill, 40px tall, regular weight; the selected
         // one semibold and underlined in ink on the bar's line.

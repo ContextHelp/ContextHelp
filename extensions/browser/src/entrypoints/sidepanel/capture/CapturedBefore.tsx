@@ -83,7 +83,7 @@ export function CapturedBefore({ object, total, keyed, now }: CapturedBeforeProp
   return (
     <section
       aria-labelledby={`${ids}-title`}
-      className="flex flex-col gap-2.5 rounded-[10px] border border-success/35 bg-success-bg p-3"
+      className="flex flex-col gap-2.5 rounded-[10px] border border-success-border bg-success-bg p-3"
     >
       <div className="flex min-h-8 items-center gap-2">
         <CircleCheck aria-hidden className="size-4 shrink-0 text-success" strokeWidth={2.4} />
