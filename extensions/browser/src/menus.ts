@@ -17,7 +17,14 @@ import { gestureTab, openThenCapture, type Gestures, type Tab } from './gestures
 import { HOME } from './routes/targets';
 import type { ExtractKind } from './services/contracts';
 
-type Context = 'page' | 'selection' | 'all' | 'action';
+type Context = 'page' | 'selection' | 'link' | 'editable' | 'image' | 'video' | 'audio' | 'frame' | 'action';
+
+/**
+ * Everywhere on a web page, not the toolbar button: element capture is
+ * offered wherever the right-click lands ('all' would add the toolbar
+ * menu, which holds only "Open side panel").
+ */
+export const CONTENT_CONTEXTS = ['page', 'selection', 'link', 'editable', 'image', 'video', 'audio', 'frame'] as const;
 
 declare const chrome: {
   contextMenus: {
@@ -28,12 +35,14 @@ declare const chrome: {
   runtime: { onInstalled: { addListener(cb: (details: { reason: string }) => void): void } };
 };
 
+// The browser lists an extension's items in the order they are created:
+// on a selection, selection first, then page and element.
 export const MENUS = [
-  { id: 'clip-page', title: 'Clip page to ctxt', contexts: ['page'] },
-  { id: 'clip-selection', title: 'Clip selection to ctxt', contexts: ['selection'] },
-  { id: 'clip-element', title: 'Clip element to ctxt', contexts: ['all'] },
-  { id: 'note', title: 'Quick note to inbox', contexts: ['action'] },
-  { id: 'open-panel', title: 'Open sidebar', contexts: ['action', 'page'] },
+  { id: 'clip-selection', title: 'Capture selection to ctxt', contexts: ['selection'] },
+  { id: 'clip-page', title: 'Capture page to ctxt', contexts: ['page', 'selection'] },
+  { id: 'clip-element', title: 'Capture element to ctxt', contexts: CONTENT_CONTEXTS },
+  { id: 'open-panel', title: 'Open ctxt side panel', contexts: ['page'] },
+  { id: 'open-panel-toolbar', title: 'Open side panel', contexts: ['action'] },
 ] as const satisfies ReadonlyArray<{ id: string; title: string; contexts: readonly Context[] }>;
 
 const CLIPS: Record<string, ExtractKind> = {
@@ -52,15 +61,14 @@ export async function createMenus(): Promise<void> {
 
 /**
  * Run one menu item for the clicked tab. Not async: navigate() opens the
- * panel synchronously, while the gesture holds. The note form lives in the panel,
- * so `note` only opens it.
+ * panel synchronously, while the gesture holds.
  */
 export function handleMenuClick(id: string, clicked: Tab | undefined, g: Gestures): Promise<void> {
   const tab = gestureTab(clicked);
   const at = { tabId: tab?.id, windowId: tab?.windowId };
   const kind = CLIPS[id];
   if (kind) return openThenCapture(at, kind, tab, g);
-  if (id === 'open-panel' || id === 'note') return g.navigate(HOME, at);
+  if (id === 'open-panel' || id === 'open-panel-toolbar') return g.navigate(HOME, at);
   return Promise.resolve();
 }
 

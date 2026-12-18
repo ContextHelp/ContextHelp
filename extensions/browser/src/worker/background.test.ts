@@ -17,6 +17,10 @@ import { createCaptureStore } from '../models/captures';
 import { createLookupStore } from '../models/lookups';
 import { SITTING_RETENTION_MS, createSittingStore } from '../models/sittings';
 import { MENUS } from '../menus';
+import { LOOKUPS_OFF_TEXT } from '../badge/state';
+import { BADGE_DEBOUNCE_MS } from '../badge/badge';
+import { CAPTURE_POLL } from '../jobs/job-poll';
+import { scheduleAlarmName } from '@exo/jobs';
 import {
   captureService,
   knowledgeService,
@@ -534,7 +538,7 @@ describe('worker skeleton services', () => {
     }
   });
 
-  it('watches tab loads and activation for the badge; turning lookups off clears every badge', async () => {
+  it('watches tab loads and activation for the badge; turning lookups off puts the dash on every badge', async () => {
     expect(fake.chrome.tabs.onUpdated.fns.size).toBe(1);
     expect(fake.chrome.tabs.onActivated.fns.size).toBe(1);
     expect(fake.chrome.tabs.onRemoved.fns.size).toBe(1);
@@ -547,8 +551,9 @@ describe('worker skeleton services', () => {
     await flush();
     await flush();
     expect(fake.chrome.action.setBadgeText.mock.calls.map(([a]) => a)).toEqual([
-      { tabId: 4, text: '' },
-      { tabId: 9, text: '' },
+      { text: LOOKUPS_OFF_TEXT },
+      { tabId: 4, text: LOOKUPS_OFF_TEXT },
+      { tabId: 9, text: LOOKUPS_OFF_TEXT },
     ]);
   });
 
@@ -930,5 +935,119 @@ describe('content script registration: granted sites, never the server', () => {
       await load(fake, 4, 'http://localhost:8080/ui');
       expect(capturesAsked()).toEqual([]);
     });
+  });
+});
+
+describe('the toolbar badge reads the captures', () => {
+  const PAGE = 'https://example.com/a';
+  let fake: Fake;
+  let db: StorageAdapter;
+  beforeEach(() => {
+    fake = chromeWorld();
+    db = createMemoryStorageAdapter();
+    mockDatabases.set('ctxt-captures', db);
+  });
+
+  async function seed(state: 'queued' | 'failed' | 'held' | 'done' | 'sent') {
+    const captures = createCaptureStore({ adapter: db });
+    const c = await captures.stage(
+      {
+        kind: 'page',
+        url: PAGE,
+        title: 'A',
+        sourceKey: PAGE,
+        fingerprint: 'f'.repeat(64),
+        hints: [],
+        mentions: [],
+        sittingId: 's',
+        serverOrigin: 'http://localhost:8080',
+      },
+      'the page',
+    );
+    await captures.transition(c.id, 'queued');
+    if (state === 'failed') await captures.transition(c.id, 'failed', { error: 'out of attempts' });
+    if (state === 'held') await captures.transition(c.id, 'held');
+    if (state === 'done') await captures.transition(c.id, 'done');
+    if (state === 'sent') await captures.transition(c.id, 'sent', { jobId: 'j1' });
+  }
+  const settled = async () => {
+    for (let i = 0; i < 8; i++) await flush();
+  };
+  const globalBadge = () =>
+    fake.chrome.action.setBadgeText.mock.calls.map(([a]) => a).filter((a) => a.tabId === undefined).at(-1)?.text;
+
+  it.each([
+    ['a failed capture', 'failed', '!'],
+    ['a capture held for another server', 'held', '1'],
+    ['nothing waiting, lookups off', 'done', LOOKUPS_OFF_TEXT],
+  ] as const)('on start, %s shows "%s"', async (_, state, text) => {
+    await seed(state);
+    fake.chrome.tabs.query.mockResolvedValue([]);
+    await startWorker();
+    await settled();
+    expect(globalBadge()).toBe(text);
+  });
+
+  // With the grant held nothing else repaints on start: the start itself must.
+  it('on start with the tabs grant held, a failed capture shows "!"', async () => {
+    await seed('failed');
+    fake.chrome.permissions.contains.mockResolvedValue(true);
+    fake.chrome.tabs.query.mockResolvedValue([]);
+    await startWorker();
+    await settled();
+    expect(globalBadge()).toBe('!');
+  });
+
+  it("a capture's job settling drops its page's lookup and counts the tab showing it again", async () => {
+    const alarms = { create: jest.fn(async () => undefined), clear: jest.fn(async () => true), onAlarm: new Event<(a: { name: string }) => void>() };
+    (fake.chrome as unknown as { alarms: typeof alarms }).alarms = alarms;
+    const fetchSpy = jest.fn(async (u: string | URL) => {
+      const path = new URL(String(u)).pathname;
+      const body = path === '/api/v1/jobs/j1' ? { id: 'j1', status: 'completed', result_id: 'o1' } : { data: [], total: 1 };
+      return new Response(JSON.stringify(body), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json', 'X-Search-History': 'off' },
+      });
+    });
+    (globalThis as { fetch?: unknown }).fetch = fetchSpy;
+    try {
+      await seed('sent');
+      fake.chrome.permissions.contains.mockResolvedValue(true);
+      fake.chrome.tabs.query.mockResolvedValue([{ id: 7, url: PAGE, active: true }]);
+      await startInstalledWorker(fake.chrome);
+      await saveSettings(fake, { lookupsEnabled: true });
+      // The next start finds the settings and turns the job poll on.
+      stopWorker(fake.chrome);
+      await startWorker();
+      await settled();
+      const lookupsDb = mockDatabases.get('ctxt-lookups')!;
+      await createLookupStore({ adapter: lookupsDb }).put({
+        urlNormalized: PAGE,
+        total: 1,
+        objectIds: ['o0'],
+        serverOrigin: 'http://localhost:8080',
+        profile: '',
+      });
+      await expect(lookupsOnDisk(lookupsDb)).resolves.toContain(PAGE);
+      // The tab shows its count (from the kept lookup, nothing asked).
+      fetchSpy.mockClear();
+      fake.chrome.tabs.onUpdated.fire(7, { status: 'complete' }, { id: 7, url: PAGE, active: true });
+      await new Promise((r) => setTimeout(r, BADGE_DEBOUNCE_MS + 100));
+      for (let i = 0; i < 4; i++) await settled();
+      expect(fake.chrome.action.setBadgeText).toHaveBeenLastCalledWith({ tabId: 7, text: '1' });
+      fetchSpy.mockClear();
+
+      alarms.onAlarm.fire({ name: scheduleAlarmName(CAPTURE_POLL) });
+      for (let i = 0; i < 6; i++) await settled();
+      expect(fetchSpy.mock.calls.map(([u]) => new URL(String(u)).pathname)).toContain('/api/v1/jobs/j1');
+      await expect(lookupsOnDisk(lookupsDb)).resolves.not.toContain(PAGE);
+      // After the badge's debounce, the tab showing the page is looked up again.
+      await new Promise((r) => setTimeout(r, BADGE_DEBOUNCE_MS + 100));
+      for (let i = 0; i < 4; i++) await settled();
+      const asked = fetchSpy.mock.calls.map(([u]) => new URL(String(u)).searchParams.get('q') ?? '');
+      expect(asked.some((q) => q.includes(PAGE))).toBe(true);
+    } finally {
+      delete (globalThis as { fetch?: unknown }).fetch;
+    }
   });
 });

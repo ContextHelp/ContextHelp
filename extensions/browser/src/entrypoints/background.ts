@@ -7,6 +7,7 @@ import { suggestService } from '../assist/suggest';
 import { SuggestWorker } from '../assist/suggest-worker';
 import type { Opening, Target } from '../services/navigate';
 import { BadgeController, type BadgeAction, type BadgeTab } from '../badge/badge';
+import { badgeStatus } from '../badge/state';
 import { registerCommands } from '../commands';
 import { activeTabId } from '../gestures';
 import { createPendingSweep } from '../jobs/pending-sweep';
@@ -181,7 +182,15 @@ export default defineBackground(() => {
   // Each submit attempt reads server, token and rules afresh.
   // Sittings (page visits in capture mode) beside the captures they group.
   const captureDb = createIndexedDbAdapter({ database: 'ctxt-captures' });
-  const captures = createCaptureStore({ adapter: captureDb });
+  // Any capture write repaints the badge (queued, failed); a settled job
+  // drops its page's lookup so the badge counts it without a reload. Bound
+  // once the badge exists below: the drain may write before that.
+  const onCaptures = { changed: () => {}, settled: (_url: string) => {} };
+  const captures = createCaptureStore({
+    adapter: captureDb,
+    onChange: () => onCaptures.changed(),
+    onSettled: (c) => onCaptures.settled(c.url),
+  });
   const sittings = createSittingStore({ adapter: captureDb });
   // The server's event stream is held while an extension page holds the
   // event-stream port; with none, capture.poll asks for sent captures'
@@ -327,9 +336,19 @@ export default defineBackground(() => {
   const badge = new BadgeController({
     lookups,
     tabsGranted: () => tabsGrant.granted(),
+    status: async () => badgeStatus(await captures.list()),
     action: chrome.action,
     tabs: chrome.tabs,
   });
+  onCaptures.changed = () => void badge.statusChanged();
+  onCaptures.settled = (url) => {
+    void lookups
+      .invalidate(url)
+      .then(() => badge.pageChanged(url))
+      .catch((err: unknown) => console.warn('badge: settled page:', (err as Error)?.name ?? 'error'));
+  };
+  // Painted on every start: the dash while lookups are off, queued or failed captures.
+  void badge.start();
   // Revisit: a loaded page's highlight captures, fetched through
   // the same lookup gate and kept in memory 10 minutes (they carry notes
   // and stances, which stay off disk), handed to the tab to paint. Only a

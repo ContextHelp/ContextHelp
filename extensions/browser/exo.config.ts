@@ -85,14 +85,14 @@ export default defineConfig(({ mode, publicEnv }) => {
     // .exo/permissions.md.
     justifications: {
       activeTab:
-        'reads the page the user is on when they click the toolbar button or press a clip shortcut',
+        'reads the page the user is on when they click the toolbar button or press a capture shortcut',
       alarms:
         'retries captures that could not reach the server, even after the browser stops the extension, ' +
         'asks the server about sent captures while no extension page is open, ' +
         'and deletes unsent pending captures 24 h after the visit ends',
       contextMenus:
-        'adds five menu items: clip page, clip selection and clip element on the page right-click menu; ' +
-        'quick note to inbox and open sidebar on the toolbar button menu, open sidebar also on the page menu',
+        'adds five menu items: capture page, capture selection, capture element and open ctxt side panel ' +
+        'on the page right-click menu, and open side panel on the toolbar button menu',
       sidePanel: 'shows the capture form and what the knowledge base knows about the page',
       storage: 'keeps the server address, API token and capture defaults on this device',
       tabs: 'reads the active tab URL to show what the knowledge base already knows about the page',
@@ -109,7 +109,7 @@ export default defineConfig(({ mode, publicEnv }) => {
     // ctxt in" setting asks for one (src/panel.ts). Install-time permissions, all without
     // an install warning: activeTab (toolbar click and commands grant the
     // current tab), alarms (capture retry, sent-capture job poll, pending sweep),
-    // contextMenus (right-click clips), sidePanel (chrome only, see
+    // contextMenus (right-click captures), sidePanel (chrome only, see
     // targets), storage. `tabs` and `scripting` are declared optional so
     // they exist before code first requests them.
     // Commands go through the hatch because exo's typed `commands` are not
@@ -129,11 +129,11 @@ export default defineConfig(({ mode, publicEnv }) => {
       optional_permissions: ['scripting', 'tabs'],
       commands: {
         'clip-page': {
-          description: 'Clip the current page',
+          description: 'Capture the current page',
           suggested_key: { default: 'Alt+Shift+C' },
         },
         'clip-selection': {
-          description: 'Clip the selected text',
+          description: 'Capture the selected text',
           suggested_key: { default: 'Alt+Shift+S' },
         },
         'switch-profile': {
@@ -176,7 +176,7 @@ export default defineConfig(({ mode, publicEnv }) => {
             'hosts in the emitted manifest, so any addition fails the tests. alarms keeps offline ' +
             'capture retries and the sent-capture job poll alive across worker eviction; ' +
             'contextMenus backs the five menu items ' +
-            '(clip page, clip selection, clip element, quick note to inbox, open sidebar); ' +
+            '(capture page, capture selection, capture element, open ctxt side panel, open side panel); ' +
             'dropping either removes a capture path for no install-warning gain',
         },
       ],
