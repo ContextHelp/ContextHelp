@@ -64,23 +64,23 @@ export function PickerLayer({ staged, count, onClear, onDone }: PickerLayerProps
         data-picker-bar=""
         role="region"
         aria-label="Picking elements"
-        className="pointer-events-auto fixed bottom-5 left-1/2 flex w-[500px] max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-xl bg-foreground px-3 py-2.5 font-sans shadow-lg"
+        className="pointer-events-auto fixed bottom-5 left-1/2 flex w-[500px] max-w-[calc(100vw-2rem)] -translate-x-1/2 items-center gap-2.5 rounded-xl bg-foreground px-3 py-2.5 font-sans shadow-elevation-bar"
       >
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />
-        <span className="text-small font-semibold text-background">Picking</span>
-        <span aria-live="polite" className="min-w-0 flex-1 text-small text-background/75">
+        <span className="text-small leading-4 font-semibold text-background">Picking</span>
+        <span aria-live="polite" className="min-w-0 flex-1 text-small leading-4 text-background/75">
           {pickingText(count)}
         </span>
         <Button
           type="button"
           size="sm"
           variant="outline"
-          className={`border-background/50 bg-transparent text-background hover:bg-background/10 hover:text-background active:bg-background/15 ${BAR_FOCUS}`}
+          className={`h-7 text-small border-background/50 bg-transparent text-background hover:bg-background/10 hover:text-background active:bg-background/15 ${BAR_FOCUS}`}
           onClick={userOnly(onClear)}
         >
           Clear
         </Button>
-        <Button type="button" size="sm" className={BAR_FOCUS} onClick={userOnly(onDone)}>
+        <Button type="button" size="sm" className={`h-7 text-small font-semibold ${BAR_FOCUS}`} onClick={userOnly(onDone)}>
           Done (Esc)
         </Button>
       </div>

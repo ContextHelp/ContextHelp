@@ -56,6 +56,15 @@ const labels = () => Array.from(layer().querySelectorAll('[data-staged-label]'),
 const hosts = () => Array.from(document.documentElement.children).filter((e) => e.localName === 'div');
 
 describe('pickStaged', () => {
+  it('design values: the bar has its own elevation; text on 16px lines; Clear and Done 28 tall at 13px, Done semibold', () => {
+    round(['main > figure']);
+    const c = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/);
+    expect(c(bar())).toContain('shadow-elevation-bar');
+    for (const span of Array.from(bar().querySelectorAll(':scope > span')).slice(1)) expect(c(span)).toContain('leading-4');
+    expect(c(button('Clear'))).toEqual(expect.arrayContaining(['h-7', 'text-small']));
+    expect(c(button('Done (Esc)'))).toEqual(expect.arrayContaining(['h-7', 'text-small', 'font-semibold']));
+  });
+
   it('shows the bar with the count, and each staged element numbered with its label', () => {
     round(['main > figure', 'main > blockquote']);
     expect(bar().getAttribute('role')).toBe('region');

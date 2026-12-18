@@ -1358,3 +1358,41 @@ describe('placeCard: never over the selection', () => {
     expect(overlaps({ top: at.top, left: at.left, ...CARD }, sel)).toBe(false);
   });
 });
+
+describe('design values', () => {
+  const c = (el: Element | null | undefined) => (el?.getAttribute('class') ?? '').split(/\s+/);
+
+  it('the card: its own elevation; title on a 16px line; the strip on 17px; Capture 14px each side', async () => {
+    w = world();
+    w.state.capturedAt = '2026-03-18T12:00:00Z';
+    select();
+    await release();
+    const d = dialog(w.root());
+    expect(c(d.querySelector('[data-slot="card"]'))).toContain('shadow-elevation-card');
+    expect(c(d.querySelector('[data-card-title]'))).toContain('leading-4');
+    expect(c(d.querySelector('[data-captured-before]'))).toContain('leading-[17px]');
+    expect(c(within(d).getByRole('button', { name: 'Capture' }))).toContain('px-3.5');
+  });
+
+  it('added: the message box 10 by 12, 13/18, a 16px check in a circle; Done 14px each side', async () => {
+    w = world('neutral');
+    select();
+    await release();
+    await enter(w.root());
+    const d = dialog(w.root());
+    const box = d.querySelector('[data-added]')!;
+    expect(c(box)).toEqual(expect.arrayContaining(['gap-2', 'px-3', 'py-2.5', 'text-small', 'leading-[18px]']));
+    expect(c(box.querySelector('svg'))).toEqual(expect.arrayContaining(['size-4', 'lucide-circle-check']));
+    expect(c(within(d).getByRole('button', { name: 'Done' }))).toContain('px-3.5');
+  });
+
+  it('the full stance picker: 34px white tiles, 17px icons', async () => {
+    w = world();
+    select();
+    await release();
+    const group = within(dialog(w.root())).getByRole('radiogroup');
+    const host = group.closest('[data-slot=rating-host]')!;
+    expect(c(host)).toContain('[--exo-rating-size:34px]');
+    for (const r of within(group).getAllByRole('radio')) expect(c(r)).toEqual(expect.arrayContaining(['bg-secondary', '[&_svg]:size-[17px]']));
+  });
+});

@@ -58,6 +58,16 @@ const ITEM_CLASS: Partial<Record<StanceStyle, string>> = {
   ),
 };
 
+/**
+ * Extra item utilities for the face style at the full size (in-page card,
+ * options): white tiles, 17px icons, a heavier stroke on the picked one,
+ * the picked tint mixed over the tile's white.
+ */
+const FULL_FACE_ITEM = cn(
+  'bg-secondary [&_svg]:size-[17px] data-[state=on]:[&_svg]:stroke-[2.2]',
+  'data-[state=on]:bg-[color-mix(in_oklch,var(--exo-rating-stroke)_var(--stance-tint),var(--secondary))]',
+);
+
 /** The five stances in key order (1–5); icons come from the style. */
 export const STANCE_ITEMS: RatingItem[] = STANCES.map((s) => ({ value: s, label: STANCE_LABEL[s] }));
 
@@ -123,7 +133,7 @@ export function StancePicker({
   const ref = useRef<RatingRef>(null);
   const style = useContext(StanceStyleContext);
   const classes = useMemo(() => {
-    const item = ITEM_CLASS[style];
+    const item = style === 'face' && size === 'full' ? cn(ITEM_CLASS.face, FULL_FACE_ITEM) : ITEM_CLASS[style];
     return item ? { root: ROOT_CLASS[size], item } : { root: ROOT_CLASS[size] };
   }, [size, style]);
   const showHint = size === 'compact';
@@ -148,7 +158,7 @@ export function StancePicker({
       disabled={disabled}
       classes={classes}
       data-size={size}
-      className={cn('max-w-full', size === 'compact' ? '[--exo-rating-size:36px]' : className)}
+      className={cn('max-w-full', size === 'compact' ? '[--exo-rating-size:36px]' : cn(size === 'full' && '[--exo-rating-size:34px]', className))}
     />
   );
 

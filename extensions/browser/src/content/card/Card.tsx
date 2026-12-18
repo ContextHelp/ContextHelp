@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type SyntheticEvent } from 'react';
-import { Check, X } from 'lucide-react';
+import { Check, CircleCheck, X } from 'lucide-react';
 import { IconButton } from '../../ui/composites/IconButton';
 import { ProfileAvatar } from '../../ui/composites/ProfileAvatar';
 import { StancePicker } from '../../ui/composites/StancePicker';
@@ -253,10 +253,10 @@ export function CaptureCard({
         className="absolute w-[340px] max-w-[calc(100vw-1rem)]"
         style={{ top: at.top + scroll.y, left: at.left + scroll.x }}
       >
-        <Card className="gap-3 rounded-[14px] bg-background p-3.5 text-foreground shadow-lg">
+        <Card className="gap-3 rounded-[14px] bg-background p-3.5 text-foreground shadow-elevation-card">
           <div className="flex items-center gap-2">
             {profile && <ProfileAvatar profile={profile} />}
-            <p id={titleId} data-card-title="" className="min-w-0 flex-1 text-small font-semibold break-words">
+            <p id={titleId} data-card-title="" className="min-w-0 flex-1 text-small leading-4 font-semibold break-words">
               {title}
             </p>
             <IconButton icon={X} label="Close" quiet className="-my-1.5 -mr-1.5" onClick={onCancel} />
@@ -266,16 +266,16 @@ export function CaptureCard({
               <p
                 id={addedId}
                 data-added=""
-                className="flex gap-1.5 rounded-md bg-success-bg px-2 py-1.5 text-label text-foreground"
+                className="flex gap-2 rounded-md bg-success-bg px-3 py-2.5 text-small leading-[18px] text-foreground"
               >
-                <Check aria-hidden className="mt-px size-3.5 shrink-0 text-success" strokeWidth={2.6} />
+                <CircleCheck aria-hidden className="mt-px size-4 shrink-0 text-success" strokeWidth={2.4} />
                 <span>{ADDED_TEXT}</span>
               </p>
               <div className="flex justify-end">
                 <Button
                   ref={done}
                   size="sm"
-                  className="text-small font-semibold"
+                  className="px-3.5 text-small font-semibold"
                   aria-describedby={addedId}
                   onClick={onCancel}
                 >
@@ -286,7 +286,7 @@ export function CaptureCard({
           ) : (
             <>
               {before && (
-                <p id={beforeId} data-captured-before="" className="flex gap-1.5 rounded-md bg-success-bg px-2 py-1.5 text-label text-foreground">
+                <p id={beforeId} data-captured-before="" className="flex gap-1.5 rounded-md bg-success-bg px-2 py-1.5 text-label leading-[17px] text-foreground">
                   <Check aria-hidden className="mt-px size-3.5 shrink-0 text-success" strokeWidth={2.6} />
                   <span>{`Captured before, ${before}.`}</span>
                 </p>
@@ -341,7 +341,7 @@ export function CaptureCard({
                 {/* aria-disabled, not disabled, while staging: the focused button keeps focus. */}
                 <Button
                   size="sm"
-                  className="text-small font-semibold"
+                  className="px-3.5 text-small font-semibold"
                   aria-describedby={urlId}
                   aria-disabled={busy || undefined}
                   onClick={() => void capture()}
