@@ -301,7 +301,7 @@ under `/api/v1`.
 | Group | Follow-up | End date |
 |---|---|---|
 | W-ent | ctxt find --graph, ctxt entity pull, ctxt registry sync, pending, approve, reject over the entity routes | 2027-02-28 |
-| W-imp | ctxt import slack, dropbox, discord server-run mode, ctxt import status | 2027-02-28 |
+| W-imp | ctxt import dropbox, discord server-run mode, ctxt import status | 2027-02-28 |
 | W-rem | ctxt remind system list, dismiss over the system reminder routes | 2027-02-28 |
 | W-watch | ctxt watch server add, list, show, edit, rm, pause, resume, files over /watches | 2027-03-31 |
 | W-alias | ctxt alias add, list, show, rm over /aliases | 2027-02-28 |
@@ -321,40 +321,39 @@ delete-self` asks for explicit confirmation (or `--yes`) and takes no secret on 
 | 5 | POST | `/entities/registry-pending/approve` | W-ent | 2027-02-28 |
 | 6 | POST | `/entities/registry-pending/reject` | W-ent | 2027-02-28 |
 | 7 | POST | `/importers/dropbox/run` | W-imp | 2027-02-28 |
-| 8 | POST | `/importers/slack/run` | W-imp | 2027-02-28 |
-| 9 | POST | `/importers/discord/run` | W-imp | 2027-02-28 |
-| 10 | GET | `/importers/runs/{id}` | W-imp | 2027-02-28 |
-| 11 | GET | `/system/reminders` | W-rem | 2027-02-28 |
-| 12 | POST | `/system/reminders/{id}/dismiss` | W-rem | 2027-02-28 |
-| 13 | POST | `/watches` | W-watch | 2027-03-31 |
-| 14 | GET | `/watches` | W-watch | 2027-03-31 |
-| 15 | GET | `/watches/{id}` | W-watch | 2027-03-31 |
-| 16 | PATCH | `/watches/{id}` | W-watch | 2027-03-31 |
-| 17 | DELETE | `/watches/{id}` | W-watch | 2027-03-31 |
-| 18 | POST | `/watches/{id}/pause` | W-watch | 2027-03-31 |
-| 19 | POST | `/watches/{id}/resume` | W-watch | 2027-03-31 |
-| 20 | GET | `/watches/{id}/files` | W-watch | 2027-03-31 |
-| 21 | POST | `/aliases` | W-alias | 2027-02-28 |
-| 22 | GET | `/aliases` | W-alias | 2027-02-28 |
-| 23 | GET | `/aliases/{alias}` | W-alias | 2027-02-28 |
-| 24 | DELETE | `/aliases/{alias}` | W-alias | 2027-02-28 |
-| 25 | POST | `/saved-searches` | W-saved | 2027-02-28 |
-| 26 | GET | `/saved-searches` | W-saved | 2027-02-28 |
-| 27 | GET | `/saved-searches/{name}` | W-saved | 2027-02-28 |
-| 28 | DELETE | `/saved-searches/{name}` | W-saved | 2027-02-28 |
-| 29 | POST | `/share/signup-tickets` | W-share | 2027-03-31 |
-| 30 | GET | `/share/signup-tickets` | W-share | 2027-03-31 |
-| 31 | DELETE | `/share/signup-tickets/{id}` | W-share | 2027-03-31 |
-| 32 | GET | `/self/subscriptions` | W-share-ds | 2027-01-31 |
-| 33 | DELETE | `/self/subscriptions/{topic}` | W-share-ds | 2027-01-31 |
-| 34 | DELETE | `/self` | W-share-ds | 2027-01-31 |
-| 35 | GET | `/share/audiences/{audience}` | W-share | 2027-03-31 |
-| 36 | GET | `/share/grants` | W-share | 2027-03-31 |
-| 37 | GET | `/principals/{id}/ceiling` | W-share | 2027-03-31 |
-| 38 | PUT | `/share/keys/{key}/policy` | W-share | 2027-03-31 |
-| 39 | PUT | `/self/keys/{key}/policy` | W-share | 2027-03-31 |
+| 8 | POST | `/importers/discord/run` | W-imp | 2027-02-28 |
+| 9 | GET | `/importers/runs/{id}` | W-imp | 2027-02-28 |
+| 10 | GET | `/system/reminders` | W-rem | 2027-02-28 |
+| 11 | POST | `/system/reminders/{id}/dismiss` | W-rem | 2027-02-28 |
+| 12 | POST | `/watches` | W-watch | 2027-03-31 |
+| 13 | GET | `/watches` | W-watch | 2027-03-31 |
+| 14 | GET | `/watches/{id}` | W-watch | 2027-03-31 |
+| 15 | PATCH | `/watches/{id}` | W-watch | 2027-03-31 |
+| 16 | DELETE | `/watches/{id}` | W-watch | 2027-03-31 |
+| 17 | POST | `/watches/{id}/pause` | W-watch | 2027-03-31 |
+| 18 | POST | `/watches/{id}/resume` | W-watch | 2027-03-31 |
+| 19 | GET | `/watches/{id}/files` | W-watch | 2027-03-31 |
+| 20 | POST | `/aliases` | W-alias | 2027-02-28 |
+| 21 | GET | `/aliases` | W-alias | 2027-02-28 |
+| 22 | GET | `/aliases/{alias}` | W-alias | 2027-02-28 |
+| 23 | DELETE | `/aliases/{alias}` | W-alias | 2027-02-28 |
+| 24 | POST | `/saved-searches` | W-saved | 2027-02-28 |
+| 25 | GET | `/saved-searches` | W-saved | 2027-02-28 |
+| 26 | GET | `/saved-searches/{name}` | W-saved | 2027-02-28 |
+| 27 | DELETE | `/saved-searches/{name}` | W-saved | 2027-02-28 |
+| 28 | POST | `/share/signup-tickets` | W-share | 2027-03-31 |
+| 29 | GET | `/share/signup-tickets` | W-share | 2027-03-31 |
+| 30 | DELETE | `/share/signup-tickets/{id}` | W-share | 2027-03-31 |
+| 31 | GET | `/self/subscriptions` | W-share-ds | 2027-01-31 |
+| 32 | DELETE | `/self/subscriptions/{topic}` | W-share-ds | 2027-01-31 |
+| 33 | DELETE | `/self` | W-share-ds | 2027-01-31 |
+| 34 | GET | `/share/audiences/{audience}` | W-share | 2027-03-31 |
+| 35 | GET | `/share/grants` | W-share | 2027-03-31 |
+| 36 | GET | `/principals/{id}/ceiling` | W-share | 2027-03-31 |
+| 37 | PUT | `/share/keys/{key}/policy` | W-share | 2027-03-31 |
+| 38 | PUT | `/self/keys/{key}/policy` | W-share | 2027-03-31 |
 
-39 rows: 3 end 2027-01-31, 20 end 2027-02-28, 16 end 2027-03-31.
+38 rows: 3 end 2027-01-31, 19 end 2027-02-28, 16 end 2027-03-31.
 
 ## Attachment B – 500 message text (dated, shrink-only)
 
