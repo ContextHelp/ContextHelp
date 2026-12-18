@@ -419,6 +419,34 @@ func TestCaptureHistory_PartialFailureAdvancesToSafePoint(t *testing.T) {
 	assertPosition(t, e, c.At)
 }
 
+// A visit the server answers with an earlier job that failed counts as
+// a failed send: the run exits non-zero, says the job failed and how to
+// run it again, and the position stops before that visit so a later run
+// sends it again.
+func TestCaptureHistory_DedupOnFailedJobFails(t *testing.T) {
+	now := hNow()
+	a := hVisit("https://example.com/a", now.Add(-3*time.Hour))
+	b := hVisit("https://example.com/b", now.Add(-2*time.Hour))
+	c := hVisit("https://example.com/c", now.Add(-time.Hour))
+	e := newHistoryEnv(t, "", a, b, c)
+	e.endOn(b.URL, "failed")
+
+	out, errOut := e.mustRun(1, historyArgs()...)
+	assertSent(t, e, a.URL, b.URL, c.URL)
+	assertPosition(t, e, a.At)
+	for _, want := range []string{
+		"job " + endedJobID + " failed: fetch: upstream answered 503",
+		`"ctxt job retry ` + endedJobID + `"`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout missing %q:\n%s", want, out)
+		}
+	}
+	if !strings.Contains(errOut, "1 of 3 sends failed") {
+		t.Errorf("stderr missing failure count:\n%s", errOut)
+	}
+}
+
 // A visit sharing its time with the failed one must not become the
 // safe point: the next run reads strictly after the position.
 func TestCaptureHistory_PartialFailureWithTimestampTie(t *testing.T) {

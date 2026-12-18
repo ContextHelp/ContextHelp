@@ -47,12 +47,20 @@ var (
 		if err != nil {
 			return nil, err
 		}
-		return dc.Analyze, nil
+		return starSubmitterOf(dc), nil
 	}
 	// starStatePath is where the incremental state lives; tests point it
 	// at a temp dir.
 	starStatePath = defaultStarStatePath
 )
+
+// starSubmitterOf submits through dc; an answer naming an earlier job
+// that ended without a result fails the item (see enqueueItem).
+func starSubmitterOf(dc *dpkmsclient.Client) starSubmitter {
+	return func(ctx context.Context, req dpkmsclient.AnalyzeRequest) (string, error) {
+		return enqueueItem(ctx, dc, req)
+	}
+}
 
 func addGitHubStarFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool("star-lists", false, "import the account's starred repos and GitHub Lists (GraphQL)")

@@ -29,12 +29,12 @@ func TestCaptureBinaryFileRoundTripsByteForByte(t *testing.T) {
 
 	c, err := dpkmsclient.New(dpkmsclient.Endpoint{URL: ts.URL})
 	require.NoError(t, err)
-	id, err := c.Analyze(context.Background(), dpkmsclient.AnalyzeRequest{
+	res, err := c.AnalyzeSubmission(context.Background(), dpkmsclient.AnalyzeRequest{
 		Content: string(bin), Type: "text", Raw: true, Source: "/tmp/x.png",
 	})
 	require.NoError(t, err)
 
-	obj, err := ts.svc.Store(ownerCtx()).Objects().Get(ownerCtx(), id)
+	obj, err := ts.svc.Store(ownerCtx()).Objects().Get(ownerCtx(), res.ObjectID)
 	require.NoError(t, err)
 	// Binary lives in the blob store (a TEXT column cannot hold it); the
 	// row keeps the ref.
@@ -64,11 +64,11 @@ func TestAnalyzeBase64ContentStoredDecoded(t *testing.T) {
 	bin := []byte{0xff, 0xfe, 0x00, 0x80, 'a'}
 	c, err := dpkmsclient.New(dpkmsclient.Endpoint{URL: ts.URL})
 	require.NoError(t, err)
-	id, err := c.Analyze(context.Background(), dpkmsclient.AnalyzeRequest{
+	res, err := c.AnalyzeSubmission(context.Background(), dpkmsclient.AnalyzeRequest{
 		Content: base64.StdEncoding.EncodeToString(bin), ContentEncoding: "base64", Type: "text", Raw: true,
 	})
 	require.NoError(t, err)
-	obj, err := ts.svc.Store(ownerCtx()).Objects().Get(ownerCtx(), id)
+	obj, err := ts.svc.Store(ownerCtx()).Objects().Get(ownerCtx(), res.ObjectID)
 	require.NoError(t, err)
 	got, err := blob.Content(context.Background(), ts.svc.Store(ownerCtx()).Blobs(), obj.RawContent)
 	require.NoError(t, err)
@@ -102,7 +102,7 @@ func TestAnalyzeTextHasNoContentEncodingOnWire(t *testing.T) {
 	defer srv.Close()
 	c, err := dpkmsclient.New(dpkmsclient.Endpoint{URL: srv.URL})
 	require.NoError(t, err)
-	_, err = c.Analyze(context.Background(), dpkmsclient.AnalyzeRequest{Content: "héllo", Type: "text"})
+	_, err = c.AnalyzeSubmission(context.Background(), dpkmsclient.AnalyzeRequest{Content: "héllo", Type: "text"})
 	require.NoError(t, err)
 	require.Equal(t, "héllo", got["content"])
 	_, present := got["content_encoding"]

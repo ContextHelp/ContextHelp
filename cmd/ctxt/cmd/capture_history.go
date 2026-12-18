@@ -84,7 +84,8 @@ saved position; an incremental dry run previews the first-run window.
 instance and exits; the next incremental run starts from the initial
 lookback.
 
-Exit status: 0 every allowed visit was accepted, 1 any send failed, 2 bad
+Exit status: 0 every allowed visit was accepted, 1 any send failed or
+was answered with an earlier job that failed or was cancelled, 2 bad
 invocation (unknown browser or profile, bad time value, bad
 capture.history.initial_lookback), 3 the browser, profile folder or
 History database is not on disk, or the position file is corrupt or from
@@ -551,8 +552,9 @@ func evaluateVisit(v browserhistory.Visit, filter *urlfilter.Filter, seen map[st
 }
 
 // sendVisits enqueues every would_send visit on client's instance with
-// the request `ctxt capture <url>` builds, like capture tabs. A failure is
-// recorded on its visit and the loop moves on, except one that ends the
+// the request `ctxt capture <url>` builds, like capture tabs. A failure,
+// including an answer naming an earlier job that ended without a result
+// (enqueueItem), is recorded on its visit and the loop moves on, except one that ends the
 // batch (see endsBatch): that stops the loop and is returned, and the
 // visits not yet sent stay would_send. Either way safeAdvancePoint stops
 // the position before the first failed visit.
@@ -563,9 +565,10 @@ func sendVisits(ctx context.Context, client *dpkmsclient.Client, focusProfile st
 			continue
 		}
 		s.WouldSend--
-		jobID, err := client.Analyze(ctx, urlCaptureRequest(o.URL, focusProfile))
+		jobID, err := enqueueItem(ctx, client, urlCaptureRequest(o.URL, focusProfile))
 		if err != nil {
 			o.Status = tabStatusFailed
+			o.JobID = jobID
 			o.Error = sendFailure(err)
 			s.Failed++
 			slog.Debug("capture history: send failed")

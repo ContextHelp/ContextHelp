@@ -100,6 +100,10 @@ type tabsEnv struct {
 	reqs []tabsReq
 	// fail makes the server reject an analyze request for these URLs.
 	fail map[string]bool
+	// ended makes the server answer an analyze request for these URLs
+	// as a dedup hit on an earlier job that ended with this status
+	// (failed, cancelled), as dpkms does within the dedup window.
+	ended map[string]string
 	// status, when set, answers every analyze request with this status
 	// and a dpkms error envelope, e.g. 401 for a rejected token.
 	status int
@@ -114,11 +118,12 @@ type tabsEnv struct {
 func newTabsEnv(t *testing.T, extraCfg string, profiles ...chromiumtest.Profile) *tabsEnv {
 	t.Helper()
 	e := &tabsEnv{
-		t:    t,
-		bin:  tabsBinary(t),
-		home: t.TempDir(),
-		udd:  chromiumtest.WriteUserDataDir(t, profiles...),
-		fail: map[string]bool{},
+		t:     t,
+		bin:   tabsBinary(t),
+		home:  t.TempDir(),
+		udd:   chromiumtest.WriteUserDataDir(t, profiles...),
+		fail:  map[string]bool{},
+		ended: map[string]string{},
 	}
 	e.srv = httptest.NewServer(http.HandlerFunc(e.serve))
 	t.Cleanup(e.srv.Close)
@@ -142,6 +147,7 @@ func (e *tabsEnv) serve(w http.ResponseWriter, r *http.Request) {
 		e.reqs = append(e.reqs, tabsReq{Auth: r.Header.Get("Authorization"), Body: body})
 		n := len(e.reqs)
 		fail := e.fail[body.Content]
+		ended := e.ended[body.Content]
 		status := e.status
 		e.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
@@ -155,8 +161,16 @@ func (e *tabsEnv) serve(w http.ResponseWriter, r *http.Request) {
 			_, _ = w.Write([]byte(`{"error":"boom"}`))
 			return
 		}
+		if ended != "" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = fmt.Fprintf(w, `{"job_id":%q,"deduplicated":"content","duplicate_age_s":30,"status":%q}`, endedJobID, ended)
+			return
+		}
 		w.WriteHeader(http.StatusAccepted)
 		_ = json.NewEncoder(w).Encode(map[string]string{"job_id": fmt.Sprintf("job_%d", n)})
+	case r.URL.Path == "/api/v1/jobs/"+endedJobID && r.Method == http.MethodGet:
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"id":%q,"status":"failed","error":"fetch: upstream answered 503"}`, endedJobID)
 	default:
 		http.NotFound(w, r)
 	}
@@ -166,6 +180,17 @@ func (e *tabsEnv) requests() []tabsReq {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return append([]tabsReq(nil), e.reqs...)
+}
+
+// endedJobID is the earlier job a dedup answer on an ended job names.
+const endedJobID = "job_ended"
+
+// endOn makes the server answer analyze requests for url as a dedup hit
+// on endedJobID, ended with status.
+func (e *tabsEnv) endOn(url, status string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.ended[url] = status
 }
 
 // failOn makes the server reject (on) or accept (!on) analyze requests
@@ -425,6 +450,79 @@ func TestCaptureTabs_PartialFailure(t *testing.T) {
 	}
 	if !strings.Contains(errOut, "1 of 2 sends failed") {
 		t.Errorf("stderr missing failure count:\n%s", errOut)
+	}
+}
+
+// A tab the server answers with an earlier job that failed is not
+// reported sent: the tab says the job failed and how to run it again,
+// the other tabs still go, and the run exits non-zero.
+func TestCaptureTabs_DedupOnFailedJobFails(t *testing.T) {
+	e := newTabsEnv(t, "", workProfile(time.Now(), tabA, tabB))
+	e.endOn(tabA.URL, "failed")
+
+	out, errOut, code := e.run(tabsArgs()...)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1 when a tab's job failed\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
+	if got := strings.Join(e.sentURLs(), " "); got != tabA.URL+" "+tabB.URL {
+		t.Fatalf("attempted %q, want both tabs", got)
+	}
+	if !strings.Contains(out, "sent 1, denied 0, deduped 0, failed 1") {
+		t.Errorf("summary missing:\n%s", out)
+	}
+	for _, want := range []string{
+		"job " + endedJobID + " failed: fetch: upstream answered 503",
+		"same content as this request; not run again",
+		`"ctxt job retry ` + endedJobID + `"`,
+		"send it again after",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("stdout missing %q:\n%s", want, out)
+		}
+	}
+	for _, line := range strings.Split(out, "\n") {
+		if strings.Contains(line, tabA.URL) && !strings.HasPrefix(strings.TrimSpace(line), "failed") {
+			t.Errorf("failed job's tab not reported failed: %q", line)
+		}
+	}
+	if !strings.Contains(errOut, "1 of 2 sends failed") {
+		t.Errorf("stderr missing failure count:\n%s", errOut)
+	}
+}
+
+// A cancelled job is said to be cancelled, with no retry hint.
+func TestCaptureTabs_DedupOnCancelledJobJSON(t *testing.T) {
+	e := newTabsEnv(t, "", workProfile(time.Now(), tabA, tabB))
+	e.endOn(tabB.URL, "cancelled")
+
+	out, errOut, code := e.run(tabsArgs("--format", "json")...)
+	if code != 1 {
+		t.Fatalf("exit %d, want 1\nstdout:\n%s\nstderr:\n%s", code, out, errOut)
+	}
+	var r struct {
+		Tabs []struct {
+			URL    string `json:"url"`
+			Status string `json:"status"`
+			JobID  string `json:"job_id"`
+			Error  string `json:"error"`
+		} `json:"tabs"`
+	}
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatalf("decode: %v\n%s", err, out)
+	}
+	got := map[string]int{}
+	for i, o := range r.Tabs {
+		got[o.URL] = i
+	}
+	a, b := r.Tabs[got[tabA.URL]], r.Tabs[got[tabB.URL]]
+	if a.Status != "sent" || a.JobID == endedJobID {
+		t.Errorf("new tab = %+v, want sent with its own job", a)
+	}
+	if b.Status != "failed" || b.JobID != endedJobID {
+		t.Errorf("cancelled tab = %+v, want failed naming %s", b, endedJobID)
+	}
+	if !strings.Contains(b.Error, "was cancelled") || strings.Contains(b.Error, "job retry") {
+		t.Errorf("cancelled tab error = %q, want cancelled without a retry hint", b.Error)
 	}
 }
 

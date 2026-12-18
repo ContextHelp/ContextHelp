@@ -47,12 +47,17 @@ func (w watchIngester) Analyze(ctx context.Context, req watcher.Request) (string
 	if scope != "" {
 		enc = true
 	}
-	return w.c.Analyze(ctx, dpkmsclient.AnalyzeRequest{
+	id, err := enqueueItem(ctx, w.c, dpkmsclient.AnalyzeRequest{
 		Content: req.Content, Type: req.Type, Source: req.Source,
 		Pipeline: req.Pipeline, KnownHash: req.KnownHash, Profile: w.profile,
 		ExpiresAt: expiresAt, ExpiryScope: expiryScope,
 		Encrypt: enc, EncryptScope: scope,
 	})
+	if err != nil {
+		// The job an ended answer names was not run: nothing to record.
+		return "", err
+	}
+	return id, nil
 }
 
 // JobResult returns the object the job produced, "" while it has none.

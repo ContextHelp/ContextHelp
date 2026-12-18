@@ -35,14 +35,14 @@ func TestAnalyze(t *testing.T) {
 	})
 	c := newClient(t, dpkmsclient.Endpoint{URL: srv.URL, Token: "tok"})
 
-	jobID, err := c.Analyze(context.Background(), dpkmsclient.AnalyzeRequest{
+	res, err := c.AnalyzeSubmission(context.Background(), dpkmsclient.AnalyzeRequest{
 		Content: "hello", Type: "text", Hints: []string{"research"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if jobID != "job-42" || auth != "Bearer tok" || got["content"] != "hello" {
-		t.Fatalf("job=%q auth=%q body=%v", jobID, auth, got)
+	if res.JobID != "job-42" || auth != "Bearer tok" || got["content"] != "hello" {
+		t.Fatalf("job=%q auth=%q body=%v", res.JobID, auth, got)
 	}
 	minted, _ := got["idempotency_key"].(string)
 	if minted == "" {
@@ -51,13 +51,13 @@ func TestAnalyze(t *testing.T) {
 
 	// A second submission gets its own key; a caller-supplied key is sent
 	// unchanged.
-	if _, err := c.Analyze(context.Background(), dpkmsclient.AnalyzeRequest{Content: "hello"}); err != nil {
+	if _, err := c.AnalyzeSubmission(context.Background(), dpkmsclient.AnalyzeRequest{Content: "hello"}); err != nil {
 		t.Fatal(err)
 	}
 	if got["idempotency_key"] == minted {
 		t.Error("two submissions shared one idempotency key")
 	}
-	if _, err := c.Analyze(context.Background(), dpkmsclient.AnalyzeRequest{Content: "x", IdempotencyKey: "k-1"}); err != nil {
+	if _, err := c.AnalyzeSubmission(context.Background(), dpkmsclient.AnalyzeRequest{Content: "x", IdempotencyKey: "k-1"}); err != nil {
 		t.Fatal(err)
 	}
 	if got["idempotency_key"] != "k-1" {

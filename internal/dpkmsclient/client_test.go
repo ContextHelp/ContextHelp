@@ -139,7 +139,7 @@ func TestAuthRejectionIsFinal(t *testing.T) {
 				dpkmsError(w, status, "UNAUTHORIZED", "invalid token")
 			})
 			c := newClient(t, dpkmsclient.Endpoint{URL: srv.URL, Token: "wrong"})
-			_, err := c.Analyze(context.Background(), dpkmsclient.AnalyzeRequest{Content: "x"})
+			_, err := c.AnalyzeSubmission(context.Background(), dpkmsclient.AnalyzeRequest{Content: "x"})
 			e := envelope(t, err)
 			if e.ExitCode != output.ExitUnauthorized {
 				t.Fatalf("exit %d, want %d", e.ExitCode, output.ExitUnauthorized)
@@ -165,7 +165,7 @@ func TestCredentialForOtherPrincipalNamesTheOwner(t *testing.T) {
 		dpkmsError(w, http.StatusForbidden, "CREDENTIAL_FOR_OTHER_PRINCIPAL", "only the owner issues a credential for another principal")
 	})
 	c := newClient(t, dpkmsclient.Endpoint{URL: srv.URL, Token: "t"})
-	_, err := c.Analyze(context.Background(), dpkmsclient.AnalyzeRequest{Content: "x"})
+	_, err := c.AnalyzeSubmission(context.Background(), dpkmsclient.AnalyzeRequest{Content: "x"})
 	e := envelope(t, err)
 	if e.ExitCode != output.ExitUnauthorized {
 		t.Errorf("exit %d, want %d", e.ExitCode, output.ExitUnauthorized)

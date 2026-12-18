@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -191,5 +193,27 @@ func TestResolveStarOwner(t *testing.T) {
 		}
 		require.NoError(t, err, tc.in)
 		assert.Equal(t, tc.want, got, tc.in)
+	}
+}
+
+// A repository whose submission resolves to an earlier job that failed
+// is a failed item: the error says the job failed and how to retry it.
+func TestStarSubmitterReportsEndedJob(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"id":"j_old","status":"failed","error":"fetch: 404"}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"job_id":"j_old","replayed":true,"status":"failed"}`))
+	}))
+	defer srv.Close()
+	dc, err := dpkmsclient.New(dpkmsclient.Endpoint{URL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = starSubmitterOf(dc)(context.Background(), dpkmsclient.AnalyzeRequest{Content: "https://github.com/a/b", Type: objectTypeURL})
+	if err == nil || !strings.Contains(err.Error(), "job j_old failed: fetch: 404") || !strings.Contains(err.Error(), `"ctxt job retry j_old"`) {
+		t.Fatalf("err = %v, want the failed job and how to retry it", err)
 	}
 }

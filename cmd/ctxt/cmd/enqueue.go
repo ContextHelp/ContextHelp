@@ -36,6 +36,22 @@ func urlCaptureRequest(u, focusProfile string) dpkmsclient.AnalyzeRequest {
 	return dpkmsclient.AnalyzeRequest{Content: u, Source: u, Type: objectTypeURL, Profile: focusProfile}
 }
 
+// enqueueItem enqueues one item of a batch or a watch, none of which
+// has --no-dedup. An answer naming an earlier job that ended without a
+// result (a dedup hit, or a resend's key) is that item's error, from
+// keptFailed: it says the job failed or was cancelled and how to run the
+// content again. The job ID is returned with it, for the report.
+func enqueueItem(ctx context.Context, client *dpkmsclient.Client, req dpkmsclient.AnalyzeRequest) (string, error) {
+	res, err := client.AnalyzeSubmission(ctx, req)
+	if err != nil {
+		return "", err
+	}
+	if endedStatus(res.Status) {
+		return res.JobID, keptFailed(ctx, client, keptAnswer{JobID: res.JobID, Status: res.Status, Dedup: res.Deduplicated != ""})
+	}
+	return res.ID(), nil
+}
+
 // endsBatch reports an enqueue failure after which a batch stops: nothing
 // answered at the instance, the instance rejected the token, or the run
 // was canceled. The next item would fail the same way, and a rejected

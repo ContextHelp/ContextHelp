@@ -44,7 +44,7 @@ type AnalyzeRequest struct {
 	Profile    string   `json:"profile,omitempty"`
 	// IdempotencyKey identifies one logical submission. dpkms answers a
 	// replayed key with the job it already created, re-running that job
-	// first if it failed. Analyze mints one when it is empty.
+	// first if it failed. AnalyzeSubmission mints one when it is empty.
 	IdempotencyKey string `json:"idempotency_key,omitempty"`
 	// NoReplay marks an automatic resend: a failed job the key resolves
 	// to is answered as it is (Status "failed"), not re-run.
@@ -92,13 +92,6 @@ func (r AnalyzeResult) ID() string {
 		return r.JobID
 	}
 	return r.ObjectID
-}
-
-// Analyze is AnalyzeSubmission's ID: the job ID, or the object ID when
-// dpkms settled the submission without a job.
-func (c *Client) Analyze(ctx context.Context, req AnalyzeRequest) (string, error) {
-	res, err := c.AnalyzeSubmission(ctx, req)
-	return res.ID(), err
 }
 
 // AnalyzeSubmission enqueues content with POST /api/v1/analyze and

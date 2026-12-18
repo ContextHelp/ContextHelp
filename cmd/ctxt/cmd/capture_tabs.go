@@ -72,8 +72,13 @@ Tabs go only to the one instance ctxt resolves. When nothing answers
 there the command stops with exit 70, and when the instance rejects the
 token it stops with exit 5; nothing is queued locally or retried.
 
+A URL the server answers with an earlier job for the same content that
+failed or was cancelled is reported failed, naming that job and how to
+run it again.
+
 Exit status: 0 when every allowed URL was accepted, 1 when any send
-failed (the rest are still sent), 2 for a bad invocation (unknown
+failed or was answered with a failed or cancelled job (the rest are
+still sent), 2 for a bad invocation (unknown
 browser, unknown or ambiguous profile, nothing to auto-select), 3 when
 the browser, profile folder or session file is not on disk, 5 when the
 instance rejected the token, 70 when the instance could not be reached.`,
@@ -329,8 +334,9 @@ func evaluateTabs(report *tabsReport, tabs []chromium.Tab, filter *urlfilter.Fil
 }
 
 // sendTabs enqueues every would_send URL on client's instance with the
-// request `ctxt capture <url>` builds. A failure is recorded on its tab
-// and the loop moves on, except one that ends the batch (see endsBatch):
+// request `ctxt capture <url>` builds. A failure, including an answer
+// naming an earlier job that ended without a result (enqueueItem), is
+// recorded on its tab and the loop moves on, except one that ends the batch (see endsBatch):
 // that stops the loop and is returned, and the tabs not yet sent stay
 // would_send.
 func sendTabs(ctx context.Context, client *dpkmsclient.Client, focusProfile string, report *tabsReport) error {
@@ -340,9 +346,10 @@ func sendTabs(ctx context.Context, client *dpkmsclient.Client, focusProfile stri
 			continue
 		}
 		report.Summary.WouldSend--
-		jobID, err := client.Analyze(ctx, urlCaptureRequest(o.URL, focusProfile))
+		jobID, err := enqueueItem(ctx, client, urlCaptureRequest(o.URL, focusProfile))
 		if err != nil {
 			o.Status = tabStatusFailed
+			o.JobID = jobID
 			o.Error = sendFailure(err)
 			report.Summary.Failed++
 			slog.Debug("capture tabs: send failed", "window", o.Window, "index", o.Index)
