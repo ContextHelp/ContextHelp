@@ -10,8 +10,15 @@ const held = (id: string, over: Partial<Capture> = {}) =>
 
 /** Where the time review was turned off is kept: shared by the workers of one test, as storage is across restarts. */
 function memoryCutoff() {
-  const box: { at?: number } = {};
-  return { box, read: async () => box.at, write: async (at: number | undefined) => void (box.at = at) };
+  const box: { at?: number; failWrites?: boolean } = {};
+  return {
+    box,
+    read: async () => box.at,
+    write: async (at: number | undefined) => {
+      if (box.failWrites) throw new Error('storage write failed');
+      box.at = at;
+    },
+  };
 }
 
 function setup(list: Capture[], review: boolean | undefined, clock = { t: 0 }, cutoff = memoryCutoff()) {
@@ -165,6 +172,51 @@ describe('queued captures after a server change', () => {
       await restart().run();
       expect(sent).toEqual([]);
       expect(cutoff.box.at).toBe(60);
+    });
+  });
+
+  describe('a failing write of the kept time', () => {
+    it('clearing it fails while review is on: a capture held under review stays held when review is turned off again', async () => {
+      const list: Capture[] = [];
+      const { auto, sent, reviewQueued, clock, cutoff } = setup(list, false, { t: 20 });
+      await auto.run();
+      expect(cutoff.box.at).toBe(20);
+      cutoff.box.failWrites = true;
+      reviewQueued.value = true;
+      clock.t = 30;
+      await auto.run();
+      expect(cutoff.box.at).toBe(20);
+      list.push(held('while-on', { updatedAt: 40 }));
+      cutoff.box.failWrites = false;
+      reviewQueued.value = false;
+      clock.t = 60;
+      await auto.run();
+      expect(sent).toEqual([]);
+      expect(cutoff.box.at).toBe(60);
+      list.push(held('after', { updatedAt: 70 }));
+      clock.t = 70;
+      await auto.run();
+      expect(sent).toEqual(['after']);
+    });
+
+    it('writing it fails when review is seen off: nothing is resent until the cutoff is written', async () => {
+      const list = [held('a', { updatedAt: 40 })];
+      const { auto, sent, reviewQueued, clock, cutoff } = setup(list, true, { t: 20 });
+      await auto.run();
+      cutoff.box.failWrites = true;
+      reviewQueued.value = false;
+      clock.t = 30;
+      await expect(auto.run()).resolves.toBeUndefined();
+      expect(sent).toEqual([]);
+      expect(cutoff.box.at).toBeUndefined();
+      cutoff.box.failWrites = false;
+      clock.t = 50;
+      await auto.run();
+      expect(cutoff.box.at).toBe(50);
+      expect(sent).toEqual([]);
+      list.push(held('b', { updatedAt: 60 }));
+      await auto.run();
+      expect(sent).toEqual(['b']);
     });
   });
 
