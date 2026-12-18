@@ -63,6 +63,8 @@ Source resolution: positional `<source>` → `--stdin` → clipboard fallback (`
 | `--encrypt-scope <nl>` | `""` | Optional natural-language scope to seal selectively (e.g. `"PII and phone numbers"`, `"raw content, keep summary"`); implies `--encrypt` |
 
 > Fails closed when no key provider (or span locator for free-form scopes) is configured. For whole-database encryption, see [../dpkms/storage.md](../dpkms/storage.md).
+>
+> An encrypted capture's content hash is keyed under the instance's content hash key, never a plain hash of the content. Encrypted captures of the same content in a profile still merge into one object. An encrypted capture never merges with a plaintext object of the same content, and `duplicates.policy: drop` never drops it: it gets its own sealed object. A plaintext capture of an encrypted object's content gets its own object too. When the content hash key cannot be opened, the capture's job is retried; it is never stored under a plain hash.
 
 ### Ambient capture daemon (`--ambient`)
 

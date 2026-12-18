@@ -10,7 +10,7 @@ Manage storage encryption at rest: migrate an existing plaintext SQLite database
 | Subcommand | Side effect | Idempotency |
 |---|---|---|
 | `storage encrypt` | `write-local` (encrypts DB + blobs + writes `<db>.key` envelope) | `conditional` (fails closed if missing key provider or non-encrypted build) |
-| `storage rekey` | `write-local` (rotates KEK envelope or re-encrypts DB pages) | `yes` |
+| `storage rekey` | `write-local` (rotates KEK envelope or re-encrypts DB pages; rewraps the content hash key) | `yes` |
 
 ## Subcommands & Flags
 
@@ -46,5 +46,6 @@ dpkms doctor --strict
 ## Gotchas & Next Steps
 
 - Whole-database SQLite encryption requires an encrypted binary (`SQLite3MultipleCiphers`, built via `make build-encrypted`); standard builds fail closed with `ErrEncryptionUnsupported`.
+- `storage rekey` also rewraps the content hash key of encrypted captures under the same KEK (the newly named one with `--rewrap-only`, the current one with a full rekey). The hash key itself never changes, so encrypted duplicates keep merging after a rotation.
 - Encryption is fail-closed: backups, ambient spool, pre-migration snapshots, and daemon startup refuse to run if `storage.encryption.enabled: true` and no `KeyProvider` is unlocked.
 - Next: verify host posture ([access-governance.md](access-governance.md)) or back up data ([backup-restore.md](backup-restore.md)).
