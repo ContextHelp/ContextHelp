@@ -35,16 +35,16 @@ export type IconButtonProps = Omit<ComponentProps<'button'>, 'children' | 'aria-
  * the hit area's edge, so it clears the face by 2px and follows a radius
  * 2px wider.
  */
-const HIT = 'group size-8 items-center justify-center rounded-lg focus-visible:outline-offset-0 hover:bg-transparent active:bg-transparent';
+export const ICON_BUTTON_HIT = 'group size-8 items-center justify-center rounded-lg focus-visible:outline-offset-0 hover:bg-transparent active:bg-transparent';
 
-const FACE = 'pointer-events-none flex size-7 items-center justify-center rounded-md border transition-colors motion-reduce:transition-none';
+export const ICON_BUTTON_FACE = 'pointer-events-none flex size-7 items-center justify-center rounded-md border transition-colors motion-reduce:transition-none';
 
 /** The props without their event handlers (on*): what a disabled button still passes on. */
 function withoutHandlers<P extends object>(props: P): P {
   return Object.fromEntries(Object.entries(props).filter(([key]) => !/^on[A-Z]/.test(key))) as P;
 }
 
-const TONE = {
+export const ICON_BUTTON_TONE = {
   neutral: 'border-border bg-secondary text-secondary-foreground group-hover:border-border-strong group-hover:bg-accent group-active:bg-accent-pressed',
   quiet: 'border-transparent bg-transparent text-secondary-foreground group-hover:border-border-strong group-hover:bg-accent group-active:bg-accent-pressed',
   destructive: 'border-destructive-border bg-secondary text-destructive group-hover:bg-destructive-bg group-active:bg-destructive-bg',
@@ -88,14 +88,14 @@ export function IconButton({
               aria-label={label}
               aria-disabled={disabled || undefined}
               data-variant={tone}
-              className={cn(HIT, disabled && 'cursor-not-allowed')}
+              className={cn(ICON_BUTTON_HIT, disabled && 'cursor-not-allowed')}
               onClick={(e) => {
                 // Also keeps a submit button from submitting.
                 if (disabled) e.preventDefault();
                 else onClick?.(e);
               }}
             >
-              <span data-slot="icon-button-face" className={cn(FACE, TONE[disabled ? 'disabled' : tone])}>
+              <span data-slot="icon-button-face" className={cn(ICON_BUTTON_FACE, ICON_BUTTON_TONE[disabled ? 'disabled' : tone])}>
                 <Icon aria-hidden className="size-[15px]" strokeWidth={2} />
               </span>
             </Button>

@@ -291,7 +291,7 @@ describe('Recent view (#/recent)', () => {
     expect(within(r).getByRole('button', { name: 'Retry' }).dataset.variant).toBe('neutral');
     expect(within(await row('Page d')).getByRole('button', { name: 'Open in ctxt' }).dataset.variant).toBe('neutral');
     expect(r.querySelectorAll('[data-slot="icon-button"]')).toHaveLength(2);
-    expect((r.querySelector('[data-part="actions"]') as HTMLElement).className).toContain('w-18');
+    expect((r.querySelector('[data-part="actions"]') as HTMLElement).className).toContain('w-[66px]');
   });
 
   it("while a row's action runs, its actions are disabled and a second click sends nothing; other rows stay usable", async () => {
@@ -484,5 +484,26 @@ describe('Recent view (#/recent)', () => {
       fireEvent.click(within(await row('Page f')).getByRole('button', { name: 'Retry' }));
     });
     await waitFor(() => expect(source.calls.filter((c) => c === 'captures.list').length).toBeGreaterThan(before));
+  });
+});
+
+describe('Recent view, design values', () => {
+  const c = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/);
+
+  it('the section adds no padding of its own; the search field is 38 tall', async () => {
+    mount({ captures: [local('d', 1)] });
+    await row('Page d');
+    expect(c(search().closest('section')!)).not.toEqual(expect.arrayContaining(['px-1']));
+    expect(c(search())).toContain('h-[38px]');
+  });
+
+  it('the Open link is drawn as an icon button: 32px hit area around a 28px face; actions 66 wide, 2px apart', async () => {
+    mount({ captures: [local('d', 1, { objectId: 'o1' })], uiLink: `${HOME}/ui/` });
+    const r = await row('Page d');
+    const link = await within(r).findByRole('link', { name: 'Open in ctxt' });
+    expect(c(link)).toContain('size-8');
+    const face = link.querySelector('[data-slot="icon-button-face"]')!;
+    expect(c(face)).toEqual(expect.arrayContaining(['size-7', 'border-border', 'bg-secondary']));
+    expect(c(r.querySelector('[data-part="actions"]')!)).toEqual(expect.arrayContaining(['w-[66px]', 'gap-0.5']));
   });
 });

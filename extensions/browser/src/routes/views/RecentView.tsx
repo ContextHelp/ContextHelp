@@ -4,7 +4,8 @@ import { describeError } from '../../api/errors';
 import { useRecent, useSession, useUiLink, type RecentState } from '../../data/hooks';
 import { filterRecent, groupRecent, type RecentRow, type RecentStatus } from '../../data/recent';
 import { EmptyState } from '../../ui/composites/EmptyState';
-import { IconButton } from '../../ui/composites/IconButton';
+import { ICON_BUTTON_FACE, ICON_BUTTON_HIT, ICON_BUTTON_TONE, IconButton } from '../../ui/composites/IconButton';
+import { cn } from '../../ui/lib/cn';
 import { SearchBox } from '../../ui/composites/SearchBox';
 import { relativeTime } from '../../ui/lib/relative-time';
 import { Alert, AlertDescription } from '../../ui/primitives/alert';
@@ -111,8 +112,7 @@ function Row({ row, recent, now, activeOrigin, uiLink, otherHost, activeHost, ac
           {metaOf(row, now, otherHost)}
         </span>
       </div>
-      {/* Icon buttons keep their faces apart themselves: no gap. */}
-      <div data-part="actions" className="flex w-18 shrink-0 justify-end">
+      <div data-part="actions" className="-mr-0.5 flex w-[66px] shrink-0 justify-end gap-0.5">
         {openable &&
           (href ? (
             // A link, so it opens like one (new tab, copy address); the icon button draws buttons only.
@@ -120,7 +120,7 @@ function Row({ row, recent, now, activeOrigin, uiLink, otherHost, activeHost, ac
               {/* The trigger is a wrapper, as in the icon button: Radix would describe the link by its tooltip in place of its row title. */}
               <TooltipTrigger asChild>
                 <span className="inline-flex shrink-0">
-                  <Button asChild variant="outline" size="icon-sm">
+                  <Button asChild variant="ghost" size="icon-sm" className={ICON_BUTTON_HIT}>
                     <a
                       href={href}
                       target="_blank"
@@ -128,7 +128,9 @@ function Row({ row, recent, now, activeOrigin, uiLink, otherHost, activeHost, ac
                       aria-label="Open in ctxt"
                       aria-describedby={titleId}
                     >
-                      <ExternalLink aria-hidden />
+                      <span data-slot="icon-button-face" className={cn(ICON_BUTTON_FACE, ICON_BUTTON_TONE.neutral)}>
+                        <ExternalLink aria-hidden className="size-[15px]" strokeWidth={2} />
+                      </span>
                     </a>
                   </Button>
                 </span>
@@ -256,7 +258,7 @@ export function RecentView() {
           onSubmit={(q) => navigate({ kind: 'browse', q })}
           maxLength={MAX_PARAM}
           submitButton={false}
-          inputClassName="font-sans"
+          inputClassName="h-[38px] font-sans"
           inputRef={field}
           describedBy={hintId}
         />
@@ -335,7 +337,7 @@ export function RecentView() {
 
   return (
     <TooltipProvider>
-      <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3 px-1 py-1">
+      <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-3">
         <h2 id={headingId} ref={heading} tabIndex={-1} className="sr-only">
           Recent captures
         </h2>
