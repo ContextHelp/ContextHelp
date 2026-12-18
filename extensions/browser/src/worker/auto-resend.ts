@@ -59,25 +59,43 @@ export function createAutoResend({ reviewQueued, captures, resend, cutoff, now =
   let since: number | undefined;
   /** Whether this worker has cleared the kept time since it started. */
   let cleared = false;
+  /**
+   * Review was seen on but clearing the kept time has not been written: the
+   * kept time is stale (it predates captures held under review) and is not
+   * read back as the cutoff.
+   */
+  let keptStale = false;
 
-  /** Read before each resend: turning review on stops a pass under way. */
+  /**
+   * Read before each resend: turning review on stops a pass under way. The
+   * cutoff and the cleared mark change only once their write succeeds; a
+   * failed write sends nothing on this pass and is tried again on the next.
+   */
   async function reviewOff(): Promise<boolean> {
     const review = await reviewQueued.read();
     // Unreadable: treated as on, the kept time left as it is.
     if (!review.ok) return false;
-    if (!review.value) {
-      if (since === undefined) {
-        const kept = await cutoff.read().catch(() => undefined);
-        since = typeof kept === 'number' && Number.isFinite(kept) ? kept : now();
-        if (since !== kept) await cutoff.write(since);
+    try {
+      if (!review.value) {
+        if (since === undefined) {
+          const kept = keptStale ? undefined : await cutoff.read().catch(() => undefined);
+          const next = typeof kept === 'number' && Number.isFinite(kept) ? kept : now();
+          if (next !== kept) await cutoff.write(next);
+          since = next;
+          keptStale = false;
+        }
+        return true;
       }
-      return true;
-    }
-    // On: the kept time goes (once per worker, and on each turn back on).
-    if (since !== undefined || !cleared) {
-      since = undefined;
-      cleared = true;
-      await cutoff.write(undefined);
+      // On: the kept time goes (once per worker, and on each turn back on).
+      if (since !== undefined || !cleared) {
+        since = undefined;
+        keptStale = true;
+        await cutoff.write(undefined);
+        cleared = true;
+        keptStale = false;
+      }
+    } catch {
+      // The kept time could not be written: nothing is sent on this pass.
     }
     return false;
   }
