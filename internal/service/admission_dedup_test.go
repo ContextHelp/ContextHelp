@@ -193,12 +193,17 @@ func TestAdmissionDedupCaptures(t *testing.T) {
 	p3, err := svc.SubmitCapture(ctx, withExpiry)
 	require.NoError(t, err)
 	assert.Empty(t, p3.Deduplicated)
-	later := exp.Add(time.Second)
-	withExpiry.ExpiresAt = &later
+	sameWindow := exp.Add(time.Minute)
+	withExpiry.ExpiresAt = &sameWindow
 	p4, err := svc.SubmitCapture(ctx, withExpiry)
 	require.NoError(t, err)
-	assert.Empty(t, p4.Deduplicated)
-	assert.NotEqual(t, p3.JobID, p4.JobID)
+	assert.Equal(t, p3.JobID, p4.JobID, "an expiry in the same dedup window keys alike")
+	nextWindow := exp.Add(DedupWindow)
+	withExpiry.ExpiresAt = &nextWindow
+	p5, err := svc.SubmitCapture(ctx, withExpiry)
+	require.NoError(t, err)
+	assert.Empty(t, p5.Deduplicated)
+	assert.NotEqual(t, p3.JobID, p5.JobID)
 
 	list := &ItemList{URL: "https://example.com/list"}
 	i1, err := svc.CaptureItem(ctx, CaptureItemWire{Content: "item text", Source: "https://example.com/i/1", List: list})

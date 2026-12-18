@@ -204,12 +204,22 @@ func (c dedupCommon) encode(e *dedupEncoder) {
 	e.boolPart("auth", c.auth)
 	exp := ""
 	if c.expiresAt != nil {
-		exp = c.expiresAt.UTC().Truncate(time.Second).Format("2006-01-02T15:04:05Z")
+		exp = dedupExpiry(*c.expiresAt)
 	}
 	e.strPart("expires_at", exp)
 	e.strPart("expiry_scope", c.expiryScope)
 	e.boolPart("encrypt", c.encrypt)
 	e.strPart("encrypt_scope", c.encryptScope)
+}
+
+// dedupExpiry is the expiry rule: expires_at in UTC, rounded down to the
+// dedup window (10 minutes, on the UTC clock's 10-minute marks). A
+// relative expiry (--ttl 7d, sent as now + 7d) moves with every request;
+// rounded, the requests of a loop key alike within each window, and the
+// earlier job's expiry differs from the one asked for by less than the
+// window.
+func dedupExpiry(t time.Time) string {
+	return t.UTC().Truncate(DedupWindow).Format("2006-01-02T15:04:05Z")
 }
 
 func captureCommon(kind string, k CaptureKeepWire, s CaptureSubmissionWire) dedupCommon {
