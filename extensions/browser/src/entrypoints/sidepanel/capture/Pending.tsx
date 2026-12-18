@@ -6,6 +6,7 @@ import { usePending } from '../../../data/pending-hooks';
 import { parseHint } from '../../../hint';
 import { CONFIRM_ITEMS_ABOVE, confirmItemsText } from '../../../models/item-draft';
 import type { CarryInput, PendingCapture } from '../../../services/pending';
+import { IconButton } from '../../../ui/composites/IconButton';
 import { StanceBadge } from '../../../ui/composites/StanceBadge';
 import { TagChips, type Chip } from '../../../ui/composites/TagChips';
 import { Alert, AlertDescription } from '../../../ui/primitives/alert';
@@ -100,15 +101,7 @@ export function Pending({ tabId, suggest }: { tabId: number | undefined; suggest
                 {c.stance && <StanceBadge stance={c.stance} className="self-start" />}
                 {c.note && <p className="break-words text-xs text-muted-foreground">{c.note}</p>}
               </div>
-              <Button
-                type="button"
-                variant="ghost"
-                size="icon-xs"
-                aria-label={`Remove "${labelOf(c)}"`}
-                onClick={() => void pending.remove(c.id)}
-              >
-                <X aria-hidden />
-              </Button>
+              <IconButton icon={X} label={`Remove "${labelOf(c)}"`} onClick={() => void pending.remove(c.id)} />
             </div>
           ))}
         </div>

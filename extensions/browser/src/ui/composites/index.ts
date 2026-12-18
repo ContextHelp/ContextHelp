@@ -1,4 +1,5 @@
 export { Autocomplete, mergeVariants, type AutocompleteItem, type AutocompleteProps } from './Autocomplete';
+export { IconButton, type IconButtonProps, type IconComponent } from './IconButton';
 export { ObjectRow, type ObjectRowProps } from './ObjectRow';
 export { ProfileSwitcher, ariaShortcut, type HealthTone, type ProfileSwitcherProps } from './ProfileSwitcher';
 export { RelatedList, type RelatedListProps } from './RelatedList';
