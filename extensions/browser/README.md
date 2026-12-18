@@ -564,11 +564,16 @@ later full-tab page) and in-page UI. They never import from
   the faces and the type scale (`text-caption` 11, `text-label` 12,
   `text-small` 13, `text-body` 14, `text-title` 16, `text-h1` 20). Change a
   value there to restyle everything; components name no colors.
-  `src/ui/tokens.test.ts` pins every value and fails on a token nothing uses;
+  `src/ui/tokens.test.ts` fails on a token nothing uses, on a `var(--x)` that
+  nothing declares, and on a color token the dark theme leaves unset;
   `src/ui/tokens.contrast.test.ts` holds every pair to its floor, both schemes.
+  `cn()` (`src/ui/lib/cn.ts`) knows the type-scale names as font sizes, so
+  `cn('text-body text-muted-foreground')` keeps both; a new `--text-*` size
+  goes in its list too (a test compares the two).
 - Type: Inter (`font-sans`) and JetBrains Mono (`font-mono`) ship with the
-  extension (`@fontsource-variable/*`, imported by `styles.css`; no font is
-  fetched from the network). Captured content (page titles, quotes) is set in
+  extension, Latin and Latin Extended only (`src/ui/fonts.css` declares the
+  `@fontsource-variable/*` faces for those two subsets; other scripts use the
+  system faces; no font is fetched from the network). Captured content (page titles, quotes) is set in
   `font-serif` (Georgia); controls stay sans. Shadow roots cannot declare a
   face, so in-page UI falls back to the system faces.
 - States: one keyboard focus ring everywhere, the `focus-ring` utility
