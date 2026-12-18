@@ -18,6 +18,13 @@ import (
 // and the store.
 func runContainer(t *testing.T, exec PipelineExecutor) (*storage.Job, storage.StorageDriver) {
 	t.Helper()
+	return runContainerScoped(t, exec, "")
+}
+
+// runContainerScoped is runContainer with the container admitted under
+// scope ("" for none).
+func runContainerScoped(t *testing.T, exec PipelineExecutor, scope string) (*storage.Job, storage.StorageDriver) {
+	t.Helper()
 	driver := storageutil.NewTestDriver(t)
 	q := NewQueue(driver.Jobs())
 	pool := NewWorkerPool(q, builtins.Registry(), driver, 1, nil, defaultTestJobsCfg())
@@ -32,6 +39,7 @@ func runContainer(t *testing.T, exec PipelineExecutor) (*storage.Job, storage.St
 	job.Pipeline = "batch.jsonl"
 	job.Source = "records.jsonl"
 	job.Payload = `{"content":"first record"}` + "\n" + `{"content":"second record"}` + "\n"
+	job.AdmissionScope = scope
 	require.NoError(t, q.Enqueue(ctx, job))
 	go func() {
 		for ctx.Err() == nil {
@@ -72,6 +80,27 @@ func TestFanOutDoesNotStoreStagedItems(t *testing.T) {
 	stored, err := driver.Objects().Get(context.Background(), got.ResultID)
 	require.NoError(t, err)
 	require.NotContains(t, stored.Metadata, storageutil.MetadataItemsToEnqueueKey)
+}
+
+// The item jobs a container fans out count toward the pending share of
+// the scope the container was admitted under; a container admitted
+// under none fans out items under none.
+func TestFanOutItemsInheritAdmissionScope(t *testing.T) {
+	for _, scope := range []string{"principal:prn_a", ""} {
+		got, driver := runContainerScoped(t, nil, scope)
+		require.Equal(t, storage.JobCompleted, got.Status, got.Error)
+		jobs, _, err := driver.Jobs().List(context.Background(), storage.JobFilter{Limit: 10})
+		require.NoError(t, err)
+		items := 0
+		for _, j := range jobs {
+			if j.Type != "ingest:feed_item" {
+				continue
+			}
+			items++
+			require.Equal(t, scope, j.AdmissionScope, "item job %s", j.ID)
+		}
+		require.Equal(t, 2, items)
+	}
 }
 
 // viaJSON runs the pipeline locally, then hands the draft back as a pod
