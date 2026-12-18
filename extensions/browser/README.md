@@ -1083,7 +1083,11 @@ worker dies without stopping it (SIGKILL included) or after 30 minutes, so
 no dpkms outlives a run. In front of dpkms, a reverse proxy counts every
 request dpkms answers, per method and path, with its status; while dpkms is
 stopped the proxy drops the connection and counts nothing. Specs give the
-extension the proxy's URL and assert on the counts.
+extension the proxy's URL and assert on the counts. A spec can also have
+the proxy answer a request itself (a status and a JSON body) or drop it,
+neither reaching dpkms nor counted, and rewrite JSON answers per path.
+Intercepted requests are still kept as attempts (`attempts(method, path)`,
+each flagged answered or dropped), so a spec can assert nothing was tried.
 `e2e/fixtures.ts` adds the `server` and `site` (a local page to capture)
 fixtures and the options, side panel and badge helpers.
 
@@ -1100,6 +1104,7 @@ fixtures and the options, side panel and badge helpers.
 | `sidepanel` | This page shows the captured object (named by its source URL, profile `work`) and the page's Related section | runs |
 | `offline` | a clip made while dpkms is down is delivered once it is back | runs |
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
+| `recent` | Recent captures: Sent with Open in ctxt, Failed (the proxy refuses the send with a 422) with Retry and Discard, Queued (the proxy drops the send), a server job dated ten months back under Earlier, one status width on every row, a row action's tooltip on keyboard focus, Discard drops a row; no captures: "No captures yet" and no search field; a search with no match offers the server search, then Clear search by keyboard returns focus to the field; after a server change, two captures held for the first server in their own group with the note, Discard and Send, the new server's capture under "Active server", and nothing sent to either server (no attempt on the first server after the change, dropped ones included). With `SHOTS_DIR` set it writes each state as PNGs, light and dark | runs |
 | `stance` | side panel picker: picked by click, key and arrow, painted from the stance tokens, sent with the capture; settings Defaults: two pickers on one copy of the control stylesheet, faces by default; picker bar (closed shadow root): picked by click, key and arrow; options Stance style saved: the open side panel's picker redraws in it; the bar opened again after Done draws the style saved meanwhile, as does the card | runs |
 | `shell` | the panel at 380 px, light and dark: mark, server pill and gear; Capture / Recent nav (selected tab semibold, its underline on the bar's line; arrow keys walk it, focus staying on the tab); on Capture the footer at the panel's bottom with "Saving to {server} › {profile}" (40 px) and the form's submit, which submits it; Recent and settings without footer; Tab from the nav reaches a control in the view (main landmark, its tab panel no tab stop), the scroll padding is the footer's drawn height and the view's last control scrolls clear of the footer; the profile list opens from the footer, Esc back to it; the pill per state: online, connecting… (a server that never answers), token rejected, unreachable; long server and profile names cut with an ellipsis, the whole name on hover, nothing wider than the panel | runs |
 | `strict-redaction` | Strict: emails, both phone forms and IPv4, full and compressed IPv6 in page text reach dpkms as `<EMAIL>`, `<PHONE>`, `<IP>`, Default's secrets too; Default: secrets replaced, personal data as written; Off: everything as written; a postal address under Strict is a known gap: no rule exists for it, so that test is red by design, never skipped | runs; the postal-address test fails |
@@ -2476,10 +2481,34 @@ The sidebar's Recent captures view (`/recent`, the Recent tab of the
 panel's nav) lists the newest 20 captures: the local outbox merged with the
 server's `GET /api/v1/capture/recent`, both read through the worker.
 
-- Each row shows its state: Pending, Queued, Processing, Done, Failed,
-  Refused, Token refused, Held or Cancelled on the server. A done capture with an object opens it.
-  A server job no local capture sent (another device, an earlier install)
-  is a row of its own, with no actions.
+- Each row shows one of three statuses in a fixed-width slot: Sent (done,
+  or its job still running), Queued (waiting: its turn, a reachable
+  server, a new token, or another server) or Failed (refused, failed or
+  cancelled); then the title, and a line with what was captured (Page,
+  Selection, Element, Item, Note) and how long ago, in one unit ("2 min
+  ago", "10 months ago"), or, for a queued or failed capture, why ("token
+  rejected", "cancelled on the server", the server's reason). Row actions
+  are icon buttons named by their tooltips. While one runs, that row's
+  actions are disabled: a second click sends nothing.
+  In the worker a submit, retry, resend or discard of one capture runs
+  one at a time, so two at once take the daily limit once, and a discard
+  never removes a capture a retry is queueing.
+- A sent capture with an object offers Open in ctxt: the object in the
+  server's own UI (`/ui/objects/{id}`) in a new tab when the server serves
+  one, otherwise the object view in the panel. Only for the server now
+  saved: an object made on an earlier server is not opened against this one,
+  and the UI link is asked again after a server change. An object id of
+  `.` or `..` offers no Open.
+- Rows from today (the device's calendar day) are listed under Today,
+  older ones under Earlier. A server job no local capture sent (another
+  device, an earlier install) is a row of its own, with no actions but
+  Open in ctxt.
+- Search or RSQL: typing filters the list by title or address, on this
+  device only; Enter runs the query as a server search in the panel
+  (`/browse`). Only the latest captures are listed, so with nothing
+  matching the view says no recent capture matches and offers "Search
+  the server for …" (the same server search) and Clear search.
+  With no captures at all it says "No captures yet", with no search field.
 - Retry on a capture that failed before the server accepted it (out of
   attempts) or was refused sends it again with the same idempotency key,
   as a new round of up to 8 attempts, not counted against the daily limit
@@ -2503,8 +2532,13 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   there is no Retry. While the capture is still sent locally the row
   offers nothing; a cancelled server job no local capture sent shows the
   same label, with no actions.
-- A held capture says which server it was staged for (origin only).
-  Resend sends it to the server now configured, same key, counted against
+- Captures held for a server other than the one now saved are listed
+  first, one group per server, named by its host ("Queued for {host}",
+  "sends when {host} is active"); the saved server's captures follow
+  under "Active server: {host}". Nothing in such a group is sent until
+  you send it. A capture held on the saved server itself (a setting it
+  needs could not be read) stays in the main list with its reason.
+  Send to {host} sends it to the server now configured, same key, counted against
   that server's daily limit (refused whole with `LimitReached`, saying
   what is left); Discard drops it. Resent to another origin, it takes that
   server's profile and pipeline (the side panel's pick there, else the
