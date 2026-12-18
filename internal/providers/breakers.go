@@ -115,8 +115,8 @@ type ProviderBreaker struct {
 	// for (its Retry-After, capped): the breaker, once open, stays open
 	// at least until then.
 	waitUntil time.Time
-	trips    uint64
-	lastTrip time.Time
+	trips     uint64
+	lastTrip  time.Time
 }
 
 // providerCooldown is kit's default circuit delay, which the breakers
