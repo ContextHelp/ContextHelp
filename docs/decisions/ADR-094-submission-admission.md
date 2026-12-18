@@ -43,13 +43,13 @@ type-checked test fails any job creation outside it.
 | # | Rule | Threshold | Scope | Refusal |
 |---|---|---|---|---|
 | H1 | lookups | token bucket 600/min, burst 600 | scope key | 429 `RATE_LIMITED`, `details.scope = "principal_lookup"` |
-| D1 | identical submission | 2nd identical request within 10 min | principal + dedup key v1 | not a refusal: 200 `{job_id, deduplicated: "content", duplicate_age_s}`, nothing enqueued |
+| D1 | identical submission | 2nd identical request within 10 min | principal + dedup key v1 | not a refusal: 200 `{job_id, deduplicated: "content", duplicate_age_s}`, plus `status` and `replayed: false` when that job failed or was cancelled; nothing enqueued |
 | B1 | burst per scope | token bucket 120/min, burst 120 | scope key | 429 `RATE_LIMITED`, `details.scope = "principal"` |
 | B2 | burst per instance | 600/min, burst 600 | instance (owner and system callers exempt) | 429 `RATE_LIMITED`, `details.scope = "instance"`, no counts |
-| L1p | pending share | ≥ 250 pending jobs of one scope | scope key | 429 `RATE_LIMITED`, `details.scope = "principal_pending"`, Retry-After 60 |
-| L1 | pending on the instance | ≥ 500 pending, recovers below 400 | instance (owner and system callers exempt) | 503 `OVERLOADED`, Retry-After 60 |
+| L1p | pending share | ≥ 250 pending jobs of one scope (soft cap, below) | scope key | 429 `RATE_LIMITED`, `details.scope = "principal_pending"`, Retry-After 60 |
+| L1 | pending on the instance | ≥ 500 pending, recovers below 400 (soft cap, below) | instance (owner and system callers exempt) | 503 `OVERLOADED`, Retry-After 60 |
 | R1 | job retry backoff | 3 retries; delay drawn from `[0, min(5 s·2^n, 5 min)]` (full jitter) | job | job stays pending with `next_attempt_at` |
-| R2 | provider breaker | 5 consecutive failures → open, 30 s cooldown, 1 half-open probe | provider (`provider.llm`, `provider.embedder`) | job deferred without spending a retry |
+| R2 | provider breaker | 5 consecutive failures → open, 30 s cooldown or the provider's Retry-After if longer (at most 10 min), 1 half-open probe | provider (`provider.llm`, `provider.embedder`) | job deferred without spending a retry |
 | R3 | replay while a provider is down | replay of a failed job whose provider breaker is open | job | 503 `PROVIDER_UNAVAILABLE`, Retry-After = cooldown left (at most 30 s); job stays failed |
 | R4 | replay repetition | `replay_count` grows by 3 within 1 h | job | none; event `ctxt.runtime.job.replay_repeated` |
 | V1 | submissions per scope | 300 in 1 h | scope key, the owner and system callers included | none; event `ctxt.runtime.principal.rate_exceeded` |
@@ -61,6 +61,11 @@ All 429 and 503 answers carry `Retry-After`. gRPC maps 429 to `ResourceExhausted
 The order on a submission is: H1, then the idempotency key, then D1, then L1p, L1, B1 and B2. Only new work
 reaches the last group. Dedup answers and idempotency hits are bounded by H1 alone and are still served
 under overload.
+
+**L1 and L1p are soft caps.** Each submission counts the pending jobs, then enqueues; the count and the
+enqueue are not one transaction. Submissions that count at the same moment all see room, so the queue can
+pass a cap by at most the number of submissions in flight at once (the server's request concurrency). B1
+bounds that overshoot over time: a scope adds at most 120 jobs a minute, whatever it races.
 
 ### Scope keys
 
@@ -86,8 +91,12 @@ A system mark counts only on an unrestricted viewer. On a restricted viewer it i
 callers:** `system:watcher` (the file watcher ingester). Any new system caller needs a line here. Each one
 adds 120/min and 250 pending to the worst case below.
 
-The job row records its scope in `jobs.admission_scope`, which L1p counts. Jobs created outside admission
-(worker fan-out, backup) leave it NULL. They count toward L1 and toward no share.
+The job row records its scope in `jobs.admission_scope`, which L1p counts. A replay or a retry stamps the
+job with the scope it was admitted under, also when the row had none, so the re-run counts toward the share
+of the caller who asked for it. Worker fan-out children inherit the scope of the job that staged them, so
+an importer run or feed sync counts its items toward its caller's share. Jobs created outside admission
+with no parent (backup, the local maintenance jobs) leave it NULL. They count toward L1 and toward no
+share.
 
 ### Per path
 
@@ -131,8 +140,9 @@ Retry-After and resumes from that index. It stops after 3 rounds in a row that a
 **Not admitted, with reasons.** Each of these is an allow-list entry of the guard:
 
 - **Worker fan-out** (`fanOutItems`): the children of an admitted `feed.sync` or `importer:<kind>` job. They
-  have no caller to refuse. They count toward L1, so an owner importer run over a 10,000-message export
-  puts 10,000 jobs in the queue, and restricted callers get 503 until the queue drains below 400.
+  have no caller to refuse. They carry their parent's scope and count toward L1 and that scope's share, so
+  an owner importer run over a 10,000-message export puts 10,000 jobs in the queue (the owner is then past
+  its own share until it drains), and restricted callers get 503 until the queue drains below 400.
 - **`dpkms reproject`, `dpkms rederive`, `ctxt embeddings migrate`:** local maintenance on the local store.
   Each enqueues only when no job of its kind is active, so a loop holds at most one job.
 - **`dpkms backup`:** a local task with no provider call and no server entry.
@@ -155,7 +165,8 @@ fixture is `internal/service/testdata/dedup-key-v1.json`. Every JSON field of ev
 **exactly one** of three lists, and `TestDedupKeyV1CoversEveryWireField` enforces this:
 
 - **Key parts.** Common to every kind: version, kind, `profile`, `note`, `hints`, `mentions`, `stance`,
-  `source_key`, `attach_to`, `pipeline`, the presence of `auth_state`, `expires_at` (UTC, to the second),
+  `source_key`, `attach_to`, `pipeline`, the presence of `auth_state`, `expires_at` (UTC, rounded down to the
+  10-minute dedup window),
   `expiry_scope`, `encrypt` and `encrypt_scope`. Each kind adds its own parts:
   - URL and content (normalised, norm v1);
   - for a selection, its anchor;
@@ -170,9 +181,16 @@ fixture is `internal/service/testdata/dedup-key-v1.json`. Every JSON field of ev
 
 D1 is also off for unresolved principals, which share one recorded principal, and for in-process callers.
 
-- **`auth_state`:** only its presence is part of the key, never its value. So when the server fetches the
-  page, a request with credentials and one without are not merged. Two requests with different credentials
-  from the same principal are merged. This only happens within one principal: nothing crosses tenants.
+- **`auth_state`:** the client's report of the page's session state. It is not a credential: no cookie is
+  sent, the server fetches nothing with it, and the extension sends `unknown` in this version (ADR-092).
+  Only its presence is part of the key, never its value. A request that reports a state and one that
+  reports none are not merged; two requests from the same principal that report different states and are
+  otherwise identical are. The merge never crosses principals.
+- **`expires_at`:** keyed in UTC, rounded down to the dedup window (10 minutes, on the UTC clock's
+  10-minute marks). `ctxt capture --ttl 7d` sends `now + 7d`, which moves with every request; rounded, the
+  requests of a `--every` loop key alike, so the loop runs at most once per window, plus once more when a
+  request crosses a 10-minute mark. The earlier job's expiry then differs from the one asked for by less
+  than the window.
 - **Storage:** `jobs.dedup_key` holds `hex(HMAC-SHA256(k, dedup_key))`, never the plain key. `k` is 32
   random bytes drawn when the server process starts and kept only in its memory, never in config, the
   database, logs or backups. So no reader of the database or a backup can confirm a guess at short content.
@@ -195,8 +213,13 @@ D1 is also off for unresolved principals, which share one recorded principal, an
 - **Retention:** a sweep in the job maintenance loop clears `dedup_key` once its 10-minute window has
   passed, at most one sweep interval (1 min) later. Erasure (`EraseBySourceKey`, object delete) clears it on
   every job of that source or object, not only pending ones.
-- **A failed job found by D1 is answered as failed and not re-run.** A re-run goes through the idempotency
-  key.
+- **A failed or cancelled job found by D1 is answered with its status and not re-run:** `status: "failed"`
+  or `"cancelled"` and `replayed: false` on the dedup answer, and `status` on gRPC `AnalyzeResponse`, which
+  also carries `deduplicated` and `duplicate_age_s`. `ctxt capture`, `ctxt analyze` and the capture
+  subcommands exit non-zero, name the job and say how to run the content again: `ctxt job retry` for a
+  failed job, `--no-dedup` where the command has it, otherwise a resend after the window. A re-run also
+  goes through the idempotency key. Plain `ctxt capture` prints the dedup note on a dedup answer, as
+  `ctxt analyze` does.
 
 **How D1 relates to `duplicates.policy` and keyed repeat.** `duplicates.policy` and keyed repeat decide what
 the knowledge base keeps: they compare stored objects, with no time limit. D1 decides whether to run a job
@@ -210,9 +233,21 @@ table), so it re-runs a little more often than it could, never less safely.
 - **R1.** A job still runs at most 1 + 3 times. Retry delays are drawn with full jitter, so the workers do
   not retry in step.
 - **R2, at job start.** Before the run's first paid provider call, the worker checks every breaker the
-  pipeline needs. If any is open, or half-open with its probe already taken, the job is deferred to the end
-  of the cooldown (`run_after`) without spending a retry. During an outage, queued jobs wait for the
-  provider instead of completing without enrichment.
+  pipeline needs. If any is open, or half-open with its probe already taken or kept for another run, the
+  job is deferred to the end of the cooldown (`run_after`) without spending a retry. A run that passes the
+  check while a breaker is half-open keeps that breaker's probe: its first call to the provider is the
+  probe, and the workers starting alongside defer instead of starting and having their calls refused. A run
+  put off, or ending without calling the provider, gives the probe back. During an outage, queued jobs wait
+  for the provider instead of completing without enrichment.
+- **R2, what is a failure.** Transport errors, timeouts, 5xx, 408 and 429 count, and so do the answers
+  that fail every call until the operator acts: a refused key (401, 403, kit's auth and permission errors)
+  and a model the provider does not have (404, kit's model error). An expired key opens the breaker, and
+  the runs meanwhile are degraded, counted and noted, and raise the circuit events. Other 4xx answers and
+  unusable replies are about the object and do not count.
+- **R2, provider Retry-After.** A provider error carrying Retry-After (kit's rate-limit error) holds the
+  breaker: once open, it stays open until the later of its cooldown and that time, capped at 10 minutes, and
+  no call leaves the process meanwhile. The failed run's retry waits at least as long (`run_after` is the
+  later of the R1 delay, the breaker's open-until and the provider's Retry-After, capped).
 - **R2, LLM failures mid-run.** The LLM steps keep their degrade-don't-fail design: a failed or refused LLM
   call is skipped by its step. Once the breaker is open, the rest of the run's LLM calls are refused without
   leaving the process. The run then completes without the missing enrichment and is marked **degraded**:
@@ -230,7 +265,8 @@ table), so it re-runs a little more often than it could, never less safely.
   before and is unchanged.
 - **R3.** A replay of a failed job (a resend with the same idempotency key) is refused while a provider the
   pipeline needs is down: 503 `PROVIDER_UNAVAILABLE`. The details carry `provider`, `open_until` and
-  `retry_after_s`. The job stays failed, and the stat `replays_deferred` counts the refusal. `ctxt job retry`
+  `retry_after_s`. Retry-After stays at most 30 s even when a provider's Retry-After holds the breaker longer;
+  `open_until` then names the later time. The job stays failed, and the stat `replays_deferred` counts the refusal. `ctxt job retry`
   is not covered: it is an explicit owner action, and the job goes back to pending, where R2 defers it.
 - **R4.** Repeated replays are surfaced as an event, not capped.
 
@@ -248,9 +284,9 @@ The CLI's server client (`dpkmsclient`) resends a submission only when the comma
 - **Asked to slow down.** A 429 or 503 with Retry-After of 60 s or less is waited out, at most 2 times
   (`--max-retries`, 0 to 5). A longer Retry-After exits 64 (429) or 6 (503) with
   `server busy: retry after Ns`.
-- **Failures.** A failure after the server was reached, or a 5xx, is resent after a jittered backoff. The
-  resend carries the same idempotency key and `no_replay`. A server that was never reached is not retried,
-  so the "cannot connect" exit code stays 70.
+- **Failures.** A failure after the server was reached, or a 5xx, is resent after a jittered backoff (full
+  jitter up to 1 s, then 2 s, 4 s, …, capped at 30 s). The resend carries the same idempotency key and
+  `no_replay`. A server that was never reached is not retried, so the "cannot connect" exit code stays 70.
 - **Breaker.** 3 consecutive network or 5xx failures in one command stop it:
   `server unreachable after 3 tries; stopping`, exit 6.
 - **Importers.** Server-run importers resend only on a Retry-After answer.
