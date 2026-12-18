@@ -233,6 +233,9 @@ func (s Scope) Verb() string {
 	return verb
 }
 
+// IsRead reports whether the scope's verb is read.
+func (s Scope) IsRead() bool { return s.Verb() == verbRead }
+
 // Roles the static provider issues. Each is a fixed scope bundle.
 const (
 	// RoleAdmin holds every scope but the session-only and the
