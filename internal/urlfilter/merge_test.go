@@ -131,14 +131,14 @@ func TestMergeDoesNotAliasInputs(t *testing.T) {
 	base := Config{
 		Rules: Rules{Deny: make([]string, 1, 8)},
 		Browsers: map[string]BrowserConfig{
-			"brave": {Profiles: map[string]Rules{"Work": {Deny: []string{"*://w.example.net/*"}}}},
+			"brave": {Profiles: map[string]ProfileConfig{"Work": {Rules: Rules{Deny: []string{"*://w.example.net/*"}}}}},
 		},
 	}
 	base.Deny[0] = "*://a.example.net/*"
 	snapshot := base // shares slices and maps with base
 	layer := Config{
 		Rules:    Rules{Deny: []string{"*://b.example.net/*"}},
-		Browsers: map[string]BrowserConfig{"brave": {Profiles: map[string]Rules{"Work": {Deny: []string{"*://x.example.net/*"}}}}},
+		Browsers: map[string]BrowserConfig{"brave": {Profiles: map[string]ProfileConfig{"Work": {Rules: Rules{Deny: []string{"*://x.example.net/*"}}}}}},
 	}
 	base.Merge(layer)
 

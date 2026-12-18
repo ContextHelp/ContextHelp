@@ -161,8 +161,29 @@ type tabsSummary struct {
 	WouldSend int `json:"would_send"`
 	Sent      int `json:"sent"`
 	Denied    int `json:"denied"`
-	Deduped   int `json:"deduped"`
-	Failed    int `json:"failed"`
+	// DeniedByPreset counts the denials by a shipped hygiene preset; they
+	// are part of Denied.
+	DeniedByPreset int `json:"denied_by_preset"`
+	Deduped        int `json:"deduped"`
+	Failed         int `json:"failed"`
+}
+
+// captureURLFilter returns the capture.url_filter config the browser
+// capture commands filter with, warning once per hygiene key a project
+// config file set to lower protection (the load ignored it).
+func captureURLFilter(warn func(string)) urlfilter.Config {
+	if cfg == nil {
+		return urlfilter.Config{}
+	}
+	for _, key := range cfg.Capture.IgnoredHygieneKeys() {
+		warn(key + " in the project config is ignored: only your own config can lower capture hygiene")
+	}
+	return cfg.Capture.URLFilter
+}
+
+// deniedByPreset reports whether a shipped hygiene preset made d.
+func deniedByPreset(d urlfilter.Decision) bool {
+	return !d.Allowed && strings.HasPrefix(d.Rule.Scope, urlfilter.ScopePresetPrefix)
 }
 
 func runCaptureTabs(cmd *cobra.Command, _ []string) error {
@@ -202,10 +223,7 @@ func runCaptureTabs(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintln(stderr, "warning: "+msg)
 	}
 
-	var urlCfg urlfilter.Config
-	if cfg != nil {
-		urlCfg = cfg.Capture.URLFilter
-	}
+	urlCfg := captureURLFilter(warn)
 	for _, key := range unmatchedProfileKeys(urlCfg, browser) {
 		warn(fmt.Sprintf("capture.url_filter.browsers.%s.profiles.%s matches no %s profile; its rules apply to nothing",
 			browser, key, browser))
@@ -300,7 +318,8 @@ func profileKeys(bc urlfilter.BrowserConfig) []string {
 
 // evaluateTabs runs every tab through the filter and marks repeats of
 // an allowed URL as duplicates. Every allowed, first-seen URL starts as
-// would_send. Decisions are logged without the URL.
+// would_send. Decisions are logged without the URL; a URL refused for a
+// credential key is reported without its query.
 func evaluateTabs(report *tabsReport, tabs []chromium.Tab, filter *urlfilter.Filter) {
 	seen := make(map[string]bool, len(tabs))
 	for _, t := range tabs {
@@ -308,7 +327,7 @@ func evaluateTabs(report *tabsReport, tabs []chromium.Tab, filter *urlfilter.Fil
 		o := tabOutcome{
 			Window:   t.WindowID,
 			Index:    t.Index,
-			URL:      t.URL,
+			URL:      urlfilter.DisplayURL(t.URL, d),
 			Title:    t.Title,
 			Allowed:  d.Allowed,
 			Decision: string(d.Reason),
@@ -318,6 +337,9 @@ func evaluateTabs(report *tabsReport, tabs []chromium.Tab, filter *urlfilter.Fil
 		case !d.Allowed:
 			o.Status = tabStatusDenied
 			report.Summary.Denied++
+			if deniedByPreset(d) {
+				report.Summary.DeniedByPreset++
+			}
 		case seen[t.URL]:
 			o.Status = tabStatusDuplicate
 			report.Summary.Deduped++

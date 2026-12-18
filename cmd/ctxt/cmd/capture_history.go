@@ -173,6 +173,8 @@ type visitOutcome struct {
 	JobID     string    `json:"job_id,omitempty"`
 	Error     string    `json:"error,omitempty"`
 	Allowed   bool      `json:"allowed"`
+	// byPreset marks a denial by a shipped hygiene preset.
+	byPreset bool
 }
 
 type historySummary struct {
@@ -180,8 +182,11 @@ type historySummary struct {
 	WouldSend int `json:"would_send"`
 	Sent      int `json:"sent"`
 	Denied    int `json:"denied"`
-	Deduped   int `json:"deduped"`
-	Failed    int `json:"failed"`
+	// DeniedByPreset counts the denials by a shipped hygiene preset; they
+	// are part of Denied.
+	DeniedByPreset int `json:"denied_by_preset"`
+	Deduped        int `json:"deduped"`
+	Failed         int `json:"failed"`
 }
 
 // historyOptions are the validated flags of one run.
@@ -272,10 +277,7 @@ func runCaptureHistory(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintln(stderr, "warning: "+msg)
 	}
 
-	var urlCfg urlfilter.Config
-	if cfg != nil {
-		urlCfg = cfg.Capture.URLFilter
-	}
+	urlCfg := captureURLFilter(warn)
 	for _, k := range unmatchedProfileKeys(urlCfg, profile.Browser) {
 		warn(fmt.Sprintf("capture.url_filter.browsers.%s.profiles.%s matches no %s profile; its rules apply to nothing",
 			profile.Browser, k, profile.Browser))
@@ -350,6 +352,9 @@ func runCaptureHistory(cmd *cobra.Command, _ []string) error {
 			case tabStatusDenied:
 				hr.Denied++
 				report.Summary.Denied++
+				if o.byPreset {
+					report.Summary.DeniedByPreset++
+				}
 			case tabStatusDuplicate:
 				hr.Deduped++
 				report.Summary.Deduped++
@@ -527,16 +532,18 @@ func visitsAfter(ctx context.Context, c browserhistory.BrowserClient, since time
 
 // evaluateVisit runs one visit through the filter; a repeat of an
 // allowed URL already seen this run is a duplicate. Decisions are logged
-// without the URL.
+// without the URL; a URL refused for a credential key is reported
+// without its query.
 func evaluateVisit(v browserhistory.Visit, filter *urlfilter.Filter, seen map[string]bool) visitOutcome {
 	d := filter.Evaluate(v.URL)
 	o := visitOutcome{
-		URL:       v.URL,
+		URL:       urlfilter.DisplayURL(v.URL, d),
 		Title:     v.Title,
 		VisitedAt: v.VisitedAt,
 		Allowed:   d.Allowed,
 		Decision:  string(d.Reason),
 		Reason:    d.String(),
+		byPreset:  deniedByPreset(d),
 	}
 	switch {
 	case !d.Allowed:

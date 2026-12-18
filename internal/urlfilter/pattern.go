@@ -37,6 +37,9 @@ type pattern struct {
 	// matched anchored; otherwise path is a prefix.
 	path     string
 	pathGlob bool
+	// segment makes a non-glob path match whole segments: path, path/...
+	// or path?... instead of any string starting with path.
+	segment bool
 }
 
 type hostKind int
@@ -224,6 +227,7 @@ type target struct {
 	host      string
 	port      string
 	path      string
+	rawQuery  string
 }
 
 var errUnparseable = errors.New("unparseable URL")
@@ -243,6 +247,7 @@ func parseTarget(raw string) (target, error) {
 		host:      host,
 		port:      u.Port(),
 		path:      u.Path,
+		rawQuery:  u.RawQuery,
 	}
 	if t.port == "" {
 		t.port = defaultPorts[t.scheme]
@@ -282,6 +287,9 @@ func (p pattern) match(t target) bool {
 		return true
 	case p.pathGlob:
 		return globAnchored(p.path, t.path)
+	case p.segment && !strings.HasSuffix(p.path, "/"):
+		rest, ok := strings.CutPrefix(t.path, p.path)
+		return ok && (rest == "" || rest[0] == '/' || rest[0] == '?')
 	default:
 		return strings.HasPrefix(t.path, p.path)
 	}

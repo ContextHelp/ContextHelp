@@ -198,7 +198,7 @@ func TestBuiltinDenyIsURLForm(t *testing.T) {
 func TestConfigForInvalidRuleIsError(t *testing.T) {
 	t.Parallel()
 	c := Config{Browsers: map[string]BrowserConfig{
-		"brave": {Profiles: map[string]Rules{"Work": {Deny: []string{"*://user@crm.example.net/*"}}}},
+		"brave": {Profiles: map[string]ProfileConfig{"Work": {Rules: Rules{Deny: []string{"*://user@crm.example.net/*"}}}}},
 	}}
 	if _, err := c.For("brave", "Work"); err == nil {
 		t.Error("For with an invalid profile rule: expected error")

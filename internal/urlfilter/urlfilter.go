@@ -55,6 +55,10 @@ const (
 	// ReasonSchemeNotCaptured: the builtin layer admits only http and
 	// https; Decision.Scheme is the scheme that was refused.
 	ReasonSchemeNotCaptured Reason = "scheme_not_captured"
+	// ReasonCredentialQueryKey: the strict hygiene level refused a URL
+	// whose query carries a credential key (token, key, code, session).
+	// Decision.Rule holds only List and Scope: never the key or value.
+	ReasonCredentialQueryKey Reason = "credential_query_key"
 )
 
 // Rule identifies one configured pattern.
@@ -63,7 +67,9 @@ type Rule struct {
 	// List is ListDeny or ListAllowOnly.
 	List string
 	// Scope names where the rule came from: "builtin", "global",
-	// "browser:<name>" or "profile:<browser>/<profile>".
+	// "browser:<name>", "profile:<browser>/<profile>", a hygiene preset
+	// ("preset:<level>/<category>", "preset:strict") or a user category
+	// ("custom:<name>").
 	Scope string
 }
 
@@ -92,6 +98,8 @@ func (d Decision) String() string {
 		return fmt.Sprintf("%s: scheme not captured (%s)", d.Rule.Scope, d.Scheme)
 	case ReasonNotAllowListed:
 		return fmt.Sprintf("denied: no allow_only rule matched (%s)", d.Rule.Scope)
+	case ReasonCredentialQueryKey:
+		return fmt.Sprintf("denied: %s (%s)", d.Reason, d.Rule.Scope)
 	default:
 		return "denied: unparseable URL"
 	}
@@ -135,6 +143,12 @@ type Layer struct {
 	// onlySchemes, when set, is the complete list of schemes this layer
 	// admits; any other scheme is denied before every rule of every layer.
 	onlySchemes []string
+	// denyQueryKeys denies a URL whose query carries one of these keys,
+	// checked after the scheme gate and before every deny rule.
+	denyQueryKeys []string
+	// segmentPaths makes a URL-form path without * match whole path
+	// segments: the path itself, below it (/) or with a query (?).
+	segmentPaths bool
 }
 
 // Filter is a compiled, layered rule set. A URL passes when it parses,
@@ -147,10 +161,11 @@ type Filter struct {
 }
 
 type compiledLayer struct {
-	scope       string
-	onlySchemes []string
-	deny        []pattern
-	allowOnly   []pattern
+	scope         string
+	onlySchemes   []string
+	denyQueryKeys []string
+	deny          []pattern
+	allowOnly     []pattern
 }
 
 // New compiles layers into a Filter. Any rule that does not compile is
@@ -158,12 +173,13 @@ type compiledLayer struct {
 func New(layers ...Layer) (*Filter, error) {
 	f := &Filter{layers: make([]compiledLayer, 0, len(layers))}
 	for _, l := range layers {
-		cl := compiledLayer{scope: l.Scope, onlySchemes: l.onlySchemes}
+		cl := compiledLayer{scope: l.Scope, onlySchemes: l.onlySchemes, denyQueryKeys: l.denyQueryKeys}
 		for _, raw := range l.Deny {
 			p, err := compilePattern(raw)
 			if err != nil {
 				return nil, fmt.Errorf("urlfilter: %s deny rule %q: %w", l.Scope, raw, err)
 			}
+			p.segment = l.segmentPaths && !p.pathGlob
 			cl.deny = append(cl.deny, p)
 		}
 		// Each further allow_only list of the scope becomes its own
@@ -207,6 +223,11 @@ func evaluate(t target, layers []compiledLayer) Decision {
 	for _, l := range layers {
 		if l.onlySchemes != nil && !slices.Contains(l.onlySchemes, t.scheme) {
 			return Decision{Reason: ReasonSchemeNotCaptured, Rule: Rule{Scope: l.scope}, Scheme: t.scheme}
+		}
+	}
+	for _, l := range layers {
+		if len(l.denyQueryKeys) > 0 && hasQueryKey(t.rawQuery, l.denyQueryKeys) {
+			return Decision{Reason: ReasonCredentialQueryKey, Rule: Rule{List: ListDeny, Scope: l.scope}}
 		}
 	}
 	for _, l := range layers {

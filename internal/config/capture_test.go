@@ -364,3 +364,68 @@ capture:
 		assert.Contains(t, err.Error(), "apply CLI overrides", kv)
 	}
 }
+
+// A project config file can come with a cloned repository, so a hygiene
+// setting that lowers protection counts only from the user's own layers
+// (user, system, -c file, -c key=value). Raising settings count from
+// every layer.
+func TestLoad_CaptureHygieneProjectLayerCannotLower(t *testing.T) {
+	const webmail = "https://mail.google.com/mail/u/0/"
+	const console = "https://console.aws.amazon.com/ec2/home"
+	lowering := `
+capture:
+  url_filter:
+    hygiene:
+      preset: "off"
+      categories: {webmail: false}
+    browsers:
+      brave:
+        hygiene: {preset: minimal}
+`
+	t.Run("project layer lowering is ignored and named", func(t *testing.T) {
+		cfg := layeredLoad(t, "", lowering)
+		assert.Equal(t, "preset:default/webmail", denyScope(t, cfg, "brave", "Work", webmail))
+		assert.Equal(t, []string{
+			"capture.url_filter.browsers.brave.hygiene.preset",
+			"capture.url_filter.hygiene.categories.webmail",
+			"capture.url_filter.hygiene.preset",
+		}, cfg.Capture.IgnoredHygieneKeys())
+	})
+	t.Run("project layer lowering falls back to the user's level", func(t *testing.T) {
+		cfg := layeredLoad(t, "capture: {url_filter: {hygiene: {preset: strict}}}\n", lowering)
+		assert.Equal(t, "preset:strict/admin_consoles", denyScope(t, cfg, "brave", "Work", console))
+	})
+	t.Run("the same settings from the user layer apply", func(t *testing.T) {
+		cfg := layeredLoad(t, lowering, "")
+		assert.Empty(t, denyScope(t, cfg, "brave", "Work", webmail))
+		assert.Empty(t, cfg.Capture.IgnoredHygieneKeys())
+	})
+	t.Run("from a -c file and -c key=value they apply", func(t *testing.T) {
+		cfg := layeredLoad(t, "", "", extraFile(t, "x.yaml", lowering))
+		assert.Empty(t, denyScope(t, cfg, "", "", webmail))
+		cfg = layeredLoad(t, "", "capture: {url_filter: {hygiene: {preset: strict}}}\n",
+			`capture.url_filter.hygiene.preset=off`)
+		assert.Empty(t, denyScope(t, cfg, "", "", console))
+		assert.Empty(t, cfg.Capture.IgnoredHygieneKeys())
+	})
+	t.Run("project layer raising applies", func(t *testing.T) {
+		cfg := layeredLoad(t, "capture: {url_filter: {hygiene: {preset: minimal}}}\n",
+			"capture: {url_filter: {hygiene: {preset: strict}}}\n")
+		assert.Equal(t, "preset:strict/admin_consoles", denyScope(t, cfg, "", "", console))
+	})
+}
+
+// The project layer rule reads the project file only to drop what it
+// lowers: a missing file has nothing to drop, a path that cannot be
+// read is an error, as the config loader treats it.
+func TestApplyCaptureLayerRule_ProjectFile(t *testing.T) {
+	dir := t.TempDir()
+	cfg := &Config{}
+	require.NoError(t, applyCaptureLayerRule(cfg, kitconfig.Options{ProjectConfigPath: filepath.Join(dir, "missing.yaml")}))
+
+	notDir := filepath.Join(dir, "file")
+	writeYAML(t, notDir, "x: 1\n")
+	err := applyCaptureLayerRule(cfg, kitconfig.Options{ProjectConfigPath: filepath.Join(notDir, "config.yaml")})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "project config")
+}

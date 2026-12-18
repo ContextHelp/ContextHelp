@@ -315,11 +315,24 @@ type CaptureConfig struct {
 	// urlfilter.Config merges each layer the loader decodes onto it, so
 	// deny lists are the union of all layers and each layer's allow_only
 	// list is one more gate. See urlfilter.Config.Merge.
+	//
+	// Its hygiene settings that lower protection count only from config
+	// layers the user owns: a project file's are dropped after the merge
+	// (see urlfilter.Config.LoweringFrom and IgnoredHygieneKeys).
 	URLFilter urlfilter.Config `mapstructure:"url_filter" yaml:"url_filter"`
 
 	// History configures `ctxt capture history`.
 	History CaptureHistoryConfig `mapstructure:"history" yaml:"history"`
+
+	// ignoredHygiene names the project-layer hygiene keys the load
+	// dropped.
+	ignoredHygiene []string
 }
+
+// IgnoredHygieneKeys names the capture.url_filter hygiene keys a project
+// config file set to lower protection, which the load ignored. Commands
+// print one warning per key, never its value.
+func (c CaptureConfig) IgnoredHygieneKeys() []string { return c.ignoredHygiene }
 
 // DefaultCaptureHistoryInitialLookback is how far back the first
 // incremental `ctxt capture history` run for a browser profile reads.
@@ -1751,6 +1764,9 @@ func LoadWithOverrides(bin, cfgFile string, extraPaths []string, overrides map[s
 	if err := checkLoaded(&cfg); err != nil {
 		return nil, err
 	}
+	if err := applyCaptureLayerRule(&cfg, opts); err != nil {
+		return nil, err
+	}
 	// tags.joiner holds for the whole process: every tag comparison and
 	// typed rendering reads it.
 	j, err := cfg.Tags.Joiners()
@@ -1760,6 +1776,33 @@ func LoadWithOverrides(bin, cfgFile string, extraPaths []string, overrides map[s
 	taglabel.SetJoiners(j)
 
 	return &cfg, nil
+}
+
+// applyCaptureLayerRule drops the capture hygiene settings that lower
+// protection when only the project layer sets them: it loads the config
+// again without that layer and lets urlfilter.Config.LoweringFrom keep
+// what the trusted layers hold. Without a project file there is nothing
+// to drop; a project file that cannot be read is an error, as the
+// config loader treats it.
+func applyCaptureLayerRule(cfg *Config, opts kitconfig.Options) error {
+	if opts.ProjectConfigPath == "" {
+		return nil
+	}
+	switch _, err := os.Stat(opts.ProjectConfigPath); {
+	case errors.Is(err, os.ErrNotExist):
+		return nil
+	case err != nil:
+		return fmt.Errorf("project config %s: %w", opts.ProjectConfigPath, err)
+	}
+	trustedOpts := opts
+	trustedOpts.ProjectConfigPath = ""
+	trustedOpts.Finalize = nil
+	var trusted Config
+	if err := kitconfig.Load(&trusted, trustedOpts); err != nil {
+		return fmt.Errorf("failed to load config without the project layer: %w", err)
+	}
+	cfg.Capture.URLFilter, cfg.Capture.ignoredHygiene = cfg.Capture.URLFilter.LoweringFrom(trusted.Capture.URLFilter)
+	return nil
 }
 
 // LoadOptions builds the kit loader options LoadWithOverrides loads

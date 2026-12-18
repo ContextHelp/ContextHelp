@@ -132,3 +132,65 @@ func TestSource_NilFilterAppliesBuiltins(t *testing.T) {
 		t.Errorf("filtered payload leaks URL: %v", got)
 	}
 }
+
+// With no filter given, the shipped default hygiene level applies on top
+// of the builtins: webmail is dropped before emit.
+func TestSource_NilFilterAppliesDefaultHygiene(t *testing.T) {
+	t.Parallel()
+	br := &fakeBrowser{name: "chrome"}
+	br.AddVisits(
+		Visit{URL: "https://mail.google.com/mail/u/0/#inbox", VisitedAt: time.Now()},
+		Visit{URL: "https://example.com/ok", VisitedAt: time.Now().Add(time.Second)},
+	)
+	pub := &payloadPub{}
+	s, err := New(Config{Browsers: []BrowserClient{br}, PollInterval: 50 * time.Millisecond})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	_ = s.Start(ctx, pub)
+	t.Cleanup(func() { _ = s.Stop(context.Background()) })
+
+	ev := drainEventOrFail(t, s, time.Second)
+	if string(ev.Payload) != "https://example.com/ok" {
+		t.Fatalf("Payload = %q, want webmail dropped", ev.Payload)
+	}
+	if got, ok := pub.first(); !ok || got["scope"] != "preset:default/webmail" {
+		t.Errorf("filtered payload = %v, want preset:default/webmail", got)
+	}
+}
+
+// Under strict, a visit whose query carries a credential key is dropped
+// and its filtered event names only the reason.
+func TestSource_StrictHygieneDropsCredentialQueryWithoutLeaking(t *testing.T) {
+	t.Parallel()
+	const value = "s3cr3t-visit-value"
+	f, err := urlfilter.Config{Hygiene: urlfilter.Hygiene{Preset: urlfilter.LevelStrict}}.For("chrome")
+	if err != nil {
+		t.Fatal(err)
+	}
+	br := &fakeBrowser{name: "chrome"}
+	br.AddVisits(
+		Visit{URL: "https://app.example.com/reset?token=" + value, VisitedAt: time.Now()},
+		Visit{URL: "https://example.com/ok", VisitedAt: time.Now().Add(time.Second)},
+	)
+	pub := &payloadPub{}
+	s, _ := New(Config{Browsers: []BrowserClient{br}, PollInterval: 50 * time.Millisecond, Filter: f})
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(cancel)
+	_ = s.Start(ctx, pub)
+	t.Cleanup(func() { _ = s.Stop(context.Background()) })
+
+	ev := drainEventOrFail(t, s, time.Second)
+	if string(ev.Payload) != "https://example.com/ok" {
+		t.Fatalf("Payload = %q, want the credential URL dropped", ev.Payload)
+	}
+	got, ok := pub.first()
+	if !ok || got["reason"] != string(urlfilter.ReasonCredentialQueryKey) {
+		t.Fatalf("filtered payload = %v, want reason %s", got, urlfilter.ReasonCredentialQueryKey)
+	}
+	if s := fmt.Sprint(got); strings.Contains(s, value) || strings.Contains(s, "token") || strings.Contains(s, "app.example.com") {
+		t.Errorf("filtered payload leaks the URL: %v", got)
+	}
+}

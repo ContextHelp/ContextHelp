@@ -28,8 +28,14 @@ func (c *Config) UnmarshalYAML(n *yaml.Node) error {
 // a scope stays a separate list the URL must match, so a later layer can
 // narrow what gets captured but never widen it. Empty or missing lists
 // in layer change nothing.
+//
+// Hygiene follows ordinary precedence instead: a later layer's preset
+// and each category it names replace earlier ones, custom deny lists
+// accumulate. Which layers may lower protection is decided after the
+// merge (see LoweringFrom), since Merge cannot tell layers apart.
 func (c *Config) Merge(layer Config) {
 	c.Rules = c.merged(layer.Rules)
+	c.Hygiene = c.Hygiene.overlay(layer.Hygiene)
 	if len(layer.Browsers) == 0 {
 		return
 	}
@@ -40,13 +46,15 @@ func (c *Config) Merge(layer Config) {
 	for bk, lb := range layer.Browsers {
 		b := browsers[bk]
 		b.Rules = b.merged(lb.Rules)
+		b.Hygiene = b.Hygiene.overlay(lb.Hygiene)
 		if len(lb.Profiles) > 0 {
 			profiles := maps.Clone(b.Profiles)
 			if profiles == nil {
-				profiles = make(map[string]Rules, len(lb.Profiles))
+				profiles = make(map[string]ProfileConfig, len(lb.Profiles))
 			}
 			for pk, lp := range lb.Profiles {
-				profiles[pk] = profiles[pk].merged(lp)
+				p := profiles[pk]
+				profiles[pk] = ProfileConfig{Rules: p.merged(lp.Rules), Hygiene: p.Hygiene.overlay(lp.Hygiene)}
 			}
 			b.Profiles = profiles
 		}
