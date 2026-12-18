@@ -1,9 +1,11 @@
 package leaktest
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -11,6 +13,8 @@ import (
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	httpserver "github.com/ideacrafterslabs/ctxt/internal/server/http"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing/sharingtest"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
@@ -60,4 +64,37 @@ func TestWhoamiForANarrowKey(t *testing.T) {
 			assert.Contains(t, string(r.Body), httpserver.CodeInsufficientScope)
 		})
 	}
+}
+
+// A shared viewer's key that may only write learns who it is, not who
+// shares with it: the banner names the owner and the policies, which
+// only a key that may read is told. The same viewer's read key keeps
+// the banner.
+func TestWhoamiWriteOnlySharedKeyCarriesNoBanner(t *testing.T) {
+	f := Start(t, storageutil.NewTestDriver(t))
+	driver := f.Server.Driver
+	const id = "prn_leaktest_writer"
+	sharingtest.EnsurePrincipal(t, driver, id, storage.PrincipalKindPerson, authn.RoleWriter)
+	colleagues, ok := sharing.Template(sharing.TemplateColleagues)
+	require.True(t, ok)
+	sharingtest.Grant(t, driver, colleagues, id)
+	viewer, err := sharing.CompileFor(context.Background(), driver.Sharing(), id, "", time.Now())
+	require.NoError(t, err)
+	writer := Principal{Name: "writer", ID: id, viewer: viewer}
+	whoami := WhoamiCase()
+
+	writeOnly := f.NarrowKey(t, writer, "writer-write-only", authn.ScopeWriteObjects)
+	got := whoamiBody(t, Run(t, f, writeOnly, whoami))
+	assert.JSONEq(t, `["write:objects"]`, string(got["scopes"]))
+	assert.NotContains(t, got, "shared", "a write-only key learns who shares with it")
+	assert.Equal(t, `"`+id+`"`, string(got["principal"]))
+
+	reader := f.NarrowKey(t, writer, "writer-read", authn.ScopeReadObjects, authn.ScopeWriteObjects)
+	got = whoamiBody(t, Run(t, f, reader, whoami))
+	require.Contains(t, got, "shared")
+	var shared struct {
+		Policies []string `json:"policies"`
+	}
+	require.NoError(t, json.Unmarshal(got["shared"], &shared))
+	assert.Equal(t, []string{sharing.TemplateColleagues}, shared.Policies)
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -209,11 +210,14 @@ func httpCases() []Case {
 // whoamiFields are the fields a whoami body may carry: the caller's
 // principal, display name, provider, roles, scopes and how it signed
 // in, a browser session's own session, and a shared viewer's banner.
+// The banner names the owner and policies: only a key that may read
+// carries it.
 var whoamiFields = []string{"principal", "name", "provider", "roles", "scopes", "via", "session", "shared"}
 
 // WhoamiCase is the case of GET /whoami, which every authenticated
 // principal reaches whatever its key's scopes: on top of the default
-// checks, an answer names the caller and nothing but whoamiFields.
+// checks, an answer names the caller and nothing but whoamiFields, and
+// carries the shared banner only for a key holding a read scope.
 func WhoamiCase() Case {
 	c := get("/whoami")
 	c.Check = func(t testing.TB, f *Fixture, p Principal, r Result) {
@@ -232,13 +236,18 @@ func WhoamiCase() Case {
 				t.Errorf("%s as %s carries %q: %s", r.route, p.Name, k, excerpt(r.Body))
 			}
 		}
-		if p.Header.Get(sharing.HeaderViewAs) != "" {
+		var who struct {
+			Principal string        `json:"principal"`
+			Scopes    []authn.Scope `json:"scopes"`
+		}
+		if err := json.Unmarshal(r.Body, &who); err != nil {
+			t.Errorf("%s as %s: %v: %s", r.route, p.Name, err, excerpt(r.Body))
 			return
 		}
-		var who struct {
-			Principal string `json:"principal"`
+		if _, ok := body["shared"]; ok && !slices.ContainsFunc(who.Scopes, isReadScope) {
+			t.Errorf("%s as %s: a key without a read scope carries the shared banner: %s", r.route, p.Name, excerpt(r.Body))
 		}
-		if json.Unmarshal(r.Body, &who) != nil || who.Principal != p.ID {
+		if p.Header.Get(sharing.HeaderViewAs) == "" && who.Principal != p.ID {
 			t.Errorf("%s as %s names principal %q, want %q", r.route, p.Name, who.Principal, p.ID)
 		}
 	}
