@@ -12,13 +12,15 @@ import (
 // router mounts every entry through RequireScope, and a test walks the
 // router so a route added any other way fails. A web UI browser session
 // reaches a route only when its scope is in authn.UISessionScopes (and
-// the minting token holds it); a test pins that route set too.
+// the minting token holds it) or is ScopeAnyPrincipal; a test pins
+// that route set too.
 type apiRoute struct {
 	// Method is the HTTP method; "" mounts the handler for every method.
 	Method string
 	// Pattern is the chi pattern relative to /api/v1.
 	Pattern string
-	// Scope is the scope a principal needs to reach the route.
+	// Scope is the scope a principal needs to reach the route;
+	// ScopeAnyPrincipal for a route any authenticated principal reaches.
 	Scope   authn.Scope
 	Handler http.Handler
 	// CLI is the command path that reaches the route (ADR-093 §2): a
@@ -43,7 +45,8 @@ type RouteSpec struct {
 	Method string
 	// Pattern is the chi pattern relative to /api/v1.
 	Pattern string
-	// Scope is the scope a principal needs to reach the route.
+	// Scope is the scope a principal needs to reach the route;
+	// ScopeAnyPrincipal for a route any authenticated principal reaches.
 	Scope authn.Scope
 	// CLI is the command that reaches the route; "" when Exempt is set.
 	CLI string
@@ -74,8 +77,9 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 	sw := newStewardRoutes(svc, rc)
 	get, post, put, patch, del := http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete
 	return []apiRoute{
-		// Identity
-		{Method: get, Pattern: "/whoami", Scope: authn.ScopeReadSystem, CLI: "auth whoami", Handler: Whoami(rc.Auth != nil, rc.Sessions, rc.Registry, rc.Sharing)},
+		// Identity: any authenticated key may ask who it is, whatever
+		// scopes it holds; the body names only the caller itself.
+		{Method: get, Pattern: "/whoami", Scope: ScopeAnyPrincipal, CLI: "auth whoami", Handler: Whoami(rc.Auth != nil, rc.Sessions, rc.Registry, rc.Sharing)},
 
 		// Objects
 		{Method: get, Pattern: "/objects", Scope: authn.ScopeReadObjects, CLI: "list", Handler: ListObjects(svc)},

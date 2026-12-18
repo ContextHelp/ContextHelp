@@ -2,9 +2,13 @@ package leaktest
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
+	"testing"
 
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -101,7 +105,7 @@ func mcp(pattern string) Case {
 func httpCases() []Case {
 	obj := "/objects/" + seededObject
 	return []Case{
-		get("/whoami"),
+		WhoamiCase(),
 
 		get("/objects"),
 		get("/objects/facets"),
@@ -200,4 +204,43 @@ func httpCases() []Case {
 		get("/steward/grants"),
 		getAt("/steward/grants/{id}", "/steward/grants/"+none),
 	}
+}
+
+// whoamiFields are the fields a whoami body may carry: the caller's
+// principal, display name, provider, roles, scopes and how it signed
+// in, a browser session's own session, and a shared viewer's banner.
+var whoamiFields = []string{"principal", "name", "provider", "roles", "scopes", "via", "session", "shared"}
+
+// WhoamiCase is the case of GET /whoami, which every authenticated
+// principal reaches whatever its key's scopes: on top of the default
+// checks, an answer names the caller and nothing but whoamiFields.
+func WhoamiCase() Case {
+	c := get("/whoami")
+	c.Check = func(t testing.TB, f *Fixture, p Principal, r Result) {
+		t.Helper()
+		DefaultCheck(t, f, p, r)
+		if r.Status != http.StatusOK {
+			return
+		}
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal(r.Body, &body); err != nil {
+			t.Errorf("%s as %s: %v: %s", r.route, p.Name, err, excerpt(r.Body))
+			return
+		}
+		for k := range body {
+			if !slices.Contains(whoamiFields, k) {
+				t.Errorf("%s as %s carries %q: %s", r.route, p.Name, k, excerpt(r.Body))
+			}
+		}
+		if p.Header.Get(sharing.HeaderViewAs) != "" {
+			return
+		}
+		var who struct {
+			Principal string `json:"principal"`
+		}
+		if json.Unmarshal(r.Body, &who) != nil || who.Principal != p.ID {
+			t.Errorf("%s as %s names principal %q, want %q", r.route, p.Name, who.Principal, p.ID)
+		}
+	}
+	return c
 }

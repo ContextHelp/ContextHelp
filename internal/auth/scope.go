@@ -83,8 +83,8 @@ const (
 	// served (the approval queue).
 	ScopeSyncRegistries Scope = "sync:registries"
 
-	// ScopeReadSystem reads system reminders and the caller's own
-	// identity (whoami).
+	// ScopeReadSystem reads system reminders. The caller's own identity
+	// (whoami) needs no scope.
 	ScopeReadSystem Scope = "read:system"
 	// ScopeWriteSystem dismisses system reminders.
 	ScopeWriteSystem Scope = "write:system"

@@ -893,6 +893,20 @@ func RPCResult(msgs []proto.Message, err error) Result {
 	return Result{Code: st.Code(), Body: body.Bytes()}
 }
 
+// NarrowKey mints p a second key narrowed to scopes and returns p
+// presenting it, renamed name. p's grants and viewer carry over: a key
+// narrows what its principal reaches, never whom it is.
+func (f *Fixture) NarrowKey(t testing.TB, p Principal, name string, scopes ...authn.Scope) Principal {
+	t.Helper()
+	secret, _, err := authn.NewKeysOver(f.Server.Driver.Auth(), nil).Mint(context.Background(),
+		authn.MintKey{PrincipalID: p.ID, Name: "leaktest " + name, Scopes: scopes})
+	if err != nil {
+		t.Fatalf("leaktest: mint %s key: %v", name, err)
+	}
+	p.Name, p.Token = name, secret
+	return p
+}
+
 // mintOwnerKey mints an owner key for a fixture whose chain the test
 // owns (dpkmstest.WithAuthMethods hands out no tokens).
 func mintOwnerKey(t testing.TB, driver storage.StorageDriver) string {
