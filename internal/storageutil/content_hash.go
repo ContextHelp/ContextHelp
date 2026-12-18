@@ -1,6 +1,8 @@
 package storageutil
 
 import (
+	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"regexp"
@@ -17,14 +19,29 @@ var whitespaceRe = regexp.MustCompile(`\s+`)
 // a NUL byte) hashes over its exact bytes, because normalising would turn
 // every invalid byte into U+FFFD and merge distinct binaries, a corrupted
 // copy included.
+//
+// It is unkeyed: anyone can compute it for a guess. Content that is
+// sealed is hashed with KeyedContentHash instead.
 func ContentHash(rawContent, source string) string {
+	h := sha256.Sum256([]byte(hashPayload(rawContent, source)))
+	return hex.EncodeToString(h[:])
+}
+
+// KeyedContentHash is ContentHash taken as an HMAC-SHA256 under key:
+// the dedup hash of sealed content, which says nothing about the
+// plaintext to whoever lacks key.
+func KeyedContentHash(key []byte, rawContent, source string) string {
+	m := hmac.New(sha256.New, key)
+	_, _ = m.Write([]byte(hashPayload(rawContent, source))) // hash.Hash.Write never fails
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+func hashPayload(rawContent, source string) string {
 	normalized := rawContent
 	if !blobref.NeedsBlob(rawContent) {
 		normalized = normalizeContent(rawContent)
 	}
-	payload := normalized + "\x00" + source
-	h := sha256.Sum256([]byte(payload))
-	return hex.EncodeToString(h[:])
+	return normalized + "\x00" + source
 }
 
 func normalizeContent(s string) string {
@@ -40,10 +57,35 @@ func normalizeContent(s string) string {
 // reinforces its object however its text has changed since; any other draft
 // hashes over its raw content.
 func DraftContentHash(rawContent, source string, metadata map[string]any) string {
+	return ContentHash(draftHashInput(rawContent, metadata), source)
+}
+
+// KeyedDraftContentHash is DraftContentHash keyed as KeyedContentHash.
+func KeyedDraftContentHash(key []byte, rawContent, source string, metadata map[string]any) string {
+	return KeyedContentHash(key, draftHashInput(rawContent, metadata), source)
+}
+
+func draftHashInput(rawContent string, metadata map[string]any) string {
 	forge, _ := metadata["forge"].(string)
 	id, _ := metadata["forge_id"].(string)
 	if forge != "" && id != "" {
-		return ContentHash("forge:"+forge+":"+id, source)
+		return "forge:" + forge + ":" + id
 	}
-	return ContentHash(rawContent, source)
+	return rawContent
+}
+
+type sealHashKeyCtx struct{}
+
+// WithSealHashKey marks ctx as the run of a capture that is to be
+// sealed, with key its content hash key: what the run hashes is hashed
+// under key (KeyedContentHash), never in the plain.
+func WithSealHashKey(ctx context.Context, key []byte) context.Context {
+	return context.WithValue(ctx, sealHashKeyCtx{}, key)
+}
+
+// SealHashKey is the content hash key WithSealHashKey put on ctx, or nil
+// when the run is not of a capture to be sealed.
+func SealHashKey(ctx context.Context) []byte {
+	key, _ := ctx.Value(sealHashKeyCtx{}).([]byte)
+	return key
 }

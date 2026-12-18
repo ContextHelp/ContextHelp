@@ -32,6 +32,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/graph"
 	"github.com/ideacrafterslabs/ctxt/internal/keys"
+	"github.com/ideacrafterslabs/ctxt/internal/keys/hashkey"
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
@@ -106,10 +107,13 @@ type WorkerPool struct {
 	inflight       sync.Map               // task job ID -> *taskClaim, running in this pool
 	keyProvider    keys.Provider
 	encryptLocator keys.SpanLocator
-	leaseTTL       time.Duration  // task job lease; renewed every leaseTTL/3
-	recoverEvery   time.Duration  // stale recovery interval
-	backoff        backoff.Policy // delay before a failed run's retry
-	breakers       *providers.Breakers
+	// hashKeys hands out the content hash key an encrypted capture's
+	// hashes are keyed with (set with the key provider).
+	hashKeys     *hashkey.Keyer
+	leaseTTL     time.Duration  // task job lease; renewed every leaseTTL/3
+	recoverEvery time.Duration  // stale recovery interval
+	backoff      backoff.Policy // delay before a failed run's retry
+	breakers     *providers.Breakers
 	// deferredAtStart and degradedRuns count runs put off because a
 	// provider they need was unavailable, and runs that completed without
 	// some LLM enrichment.
@@ -392,6 +396,18 @@ func seedType(jobType, pipelineName string) string {
 // (draft.Metadata["next_pipeline"]) up to maxHops total runs, then externalizes
 // binary content to the blob store.
 func (p *WorkerPool) processWithHops(ctx context.Context, job *storage.Job) (*storage.KnowledgeObject, error) {
+	seal := job.UserEncrypt || strings.TrimSpace(job.UserEncryptScope) != ""
+	if seal {
+		// Everything the run hashes is keyed: the content hash and the
+		// key of text the pipeline externalizes. Without the key the
+		// attempt fails, to be retried; it never falls back to a plain
+		// hash of the plaintext.
+		key, err := p.sealHashKey(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("encrypt capture draft: %w", err)
+		}
+		ctx = storageutil.WithSealHashKey(ctx, key)
+	}
 	draft, err := runDraft(ctx, p.pipelines, p.store.Blobs(), job, p.maxHops)
 	if err != nil {
 		return nil, err
@@ -402,7 +418,7 @@ func (p *WorkerPool) processWithHops(ctx context.Context, job *storage.Job) (*st
 	if err != nil {
 		return nil, err
 	}
-	if job.UserEncrypt || strings.TrimSpace(job.UserEncryptScope) != "" {
+	if seal {
 		if err := p.sealDraft(ctx, draft, strings.TrimSpace(job.UserEncryptScope)); err != nil {
 			return nil, fmt.Errorf("encrypt capture draft: %w", err)
 		}
@@ -415,6 +431,22 @@ func (p *WorkerPool) processWithHops(ctx context.Context, job *storage.Job) (*st
 func (p *WorkerPool) SetKeyProvider(kp keys.Provider, locator keys.SpanLocator) {
 	p.keyProvider = kp
 	p.encryptLocator = locator
+	p.hashKeys = hashkey.New(p.store, kp)
+}
+
+// LoadSealHashKey unwraps the content hash key of encrypted captures (or
+// creates it, on first use of the instance), so a failure shows at
+// start. A failure is not kept: each encrypted capture tries again.
+func (p *WorkerPool) LoadSealHashKey(ctx context.Context) error {
+	_, err := p.sealHashKey(ctx)
+	return err
+}
+
+func (p *WorkerPool) sealHashKey(ctx context.Context) ([]byte, error) {
+	if p.hashKeys == nil {
+		return nil, fmt.Errorf("content hash key: %w", keys.ErrUnavailable)
+	}
+	return p.hashKeys.Key(ctx)
 }
 
 func (p *WorkerPool) sealDraft(ctx context.Context, obj *storage.KnowledgeObject, scope string) error {

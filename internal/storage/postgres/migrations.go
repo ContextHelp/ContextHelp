@@ -836,6 +836,20 @@ var pgMigrations = []pgMigration{
 		`ALTER TABLE objects ADD COLUMN IF NOT EXISTS highlight_color TEXT
 			CHECK (highlight_color IS NULL OR highlight_color IN ('yellow', 'cyan', 'pink'))`,
 	}},
+	// Migration 70 (mirrors SQLite 089): instance_keys, the instance's own
+	// secrets each stored wrapped under the key provider (the content hash
+	// key of encrypted objects), and the content hash of every encrypted
+	// object blanked: it is an unkeyed hash of the plaintext.
+	{Version: 70, Name: "instance keys, sealed content hash", Statements: []string{
+		`CREATE TABLE IF NOT EXISTS instance_keys (
+			name       TEXT PRIMARY KEY,
+			key_id     TEXT NOT NULL,
+			wrapped    BYTEA NOT NULL,
+			created_at TIMESTAMPTZ NOT NULL,
+			updated_at TIMESTAMPTZ NOT NULL
+		)`,
+		`UPDATE objects SET content_hash = '' WHERE encrypted AND content_hash != ''`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

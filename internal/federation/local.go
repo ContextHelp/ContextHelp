@@ -269,6 +269,14 @@ func (p *LocalPusher) Push(
 
 	for i := range objects {
 		obj := &objects[i]
+		if obj.Encrypted && obj.ContentHash != "" {
+			// An encrypted object's content hash is keyed under its own
+			// instance's hash key, meaningless here: it is matched by id
+			// only (below) and stored with no content hash.
+			o := *obj
+			o.ContentHash = ""
+			obj = &o
+		}
 		if obj.ContentHash != "" {
 			existing, _ := objs.GetByContentHash(ctx, obj.ContentHash, obj.ProfileID)
 			if existing != nil {

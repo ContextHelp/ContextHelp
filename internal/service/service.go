@@ -711,7 +711,11 @@ func (s *Service) settleOnStored(ctx context.Context, req AnalyzeRequest, jobSou
 	// of what is stored, never a duplicate to drop: the worker applies it.
 	// A capture's link, sitting and element parts do not stop the drop:
 	// they are applied to the stored object here, with no job.
-	if req.Force || req.updatesStored() {
+	// An encrypted capture is no duplicate either: the exact match is
+	// on the plain hash, which only a plaintext object holds, and the
+	// request to encrypt is honored with an object of its own. (The
+	// worker merges encrypted duplicates through their keyed hash.)
+	if req.Force || req.updatesStored() || req.Encrypt || strings.TrimSpace(req.EncryptScope) != "" {
 		return "", false, nil
 	}
 	existing, drop, err := s.analyzeDuplicate(ctx, req, jobSource)

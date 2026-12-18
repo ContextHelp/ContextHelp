@@ -13,6 +13,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/expiry"
+	"github.com/ideacrafterslabs/ctxt/internal/keys"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
@@ -346,8 +347,9 @@ func TestWorker_RepeatWritesElements(t *testing.T) {
 
 // Under duplicates.policy drop, an unkeyed repeat of a stored element
 // capture settles on the stored object with no job, and its parts
-// replace the stored ones. An encrypted repeat carries none and changes
-// nothing.
+// replace the stored ones. An encrypted repeat is no duplicate: it is
+// enqueued as its own capture and leaves the stored object's parts as
+// they are.
 func TestCaptureElement_DropPolicyCarriesElements(t *testing.T) {
 	svc, driver := jpEnv(t)
 	const body = "a table cell captured twice"
@@ -367,10 +369,15 @@ func TestCaptureElement_DropPolicyCarriesElements(t *testing.T) {
 	refs, _ := storage.ElementsOf(regrGet(t, driver, "el-stored").Metadata)
 	assert.Equal(t, storage.ElementRefs{{Selector: "#second", Heading: "Second"}}, refs)
 
+	kp, err := keys.NewMemory("k1")
+	require.NoError(t, err)
+	svc.keyProvider = kp
 	enc := elementWire(el("#third", body))
 	enc.Encrypt = true
-	_, err = svc.SubmitCapture(ownerCtx(), enc)
+	res, err = svc.SubmitCapture(ownerCtx(), enc)
 	require.NoError(t, err)
+	assert.NotEqual(t, "el-stored", res.JobID, "the encrypted repeat was dropped onto the plaintext object")
+	assert.Equal(t, 1, jobCount(t, driver), "the encrypted repeat is enqueued")
 	refs, _ = storage.ElementsOf(regrGet(t, driver, "el-stored").Metadata)
 	assert.Equal(t, storage.ElementRefs{{Selector: "#second", Heading: "Second"}}, refs, "an encrypted repeat carries no parts")
 }

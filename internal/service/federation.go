@@ -11,7 +11,9 @@ import (
 // FederationAccept stores incoming pushed objects, edges, and entities,
 // deduplicating by ContentHash on objects and slug-based UpsertThin on
 // entities. Mirrors LocalPusher dedup logic: GetByContentHash → skip if
-// exists, Create if not.
+// exists, Create if not. An encrypted object is matched by id instead
+// and stored with no content hash (the pusher's is keyed under its own
+// hash key).
 //
 // Returns count of newly created objects (skipped dupes not counted).
 //
@@ -47,6 +49,15 @@ func (s *Service) FederationAccept(
 		// each store, set here only by this store's owner.
 		objects[i] = storage.WithoutOwnerPrivate(objects[i])
 		obj := &objects[i]
+		if obj.Encrypted {
+			// An encrypted object's content hash is keyed under the
+			// pushing instance's hash key, meaningless here: it is matched
+			// by id only and stored with no content hash.
+			obj.ContentHash = ""
+			if existing, _ := objs.Get(ctx, obj.ID); existing != nil {
+				continue // already present
+			}
+		}
 		if obj.ContentHash != "" {
 			existing, _ := objs.GetByContentHash(ctx, obj.ContentHash, obj.ProfileID)
 			if existing != nil {

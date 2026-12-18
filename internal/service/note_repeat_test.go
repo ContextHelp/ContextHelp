@@ -50,8 +50,10 @@ func RunNoteSealedOnRepeat(t *testing.T, newDriver func(*testing.T) storage.Stor
 		drv := newDriver(t)
 		svc, run := encAnchorEnv(t, drv)
 		enc := submitAndRun(t, svc, run, AnalyzeRequest{Content: encAnchorText, Encrypt: true}, false)
-		again := submitAndRun(t, svc, run, AnalyzeRequest{Content: encAnchorText, Note: noteRepeatOwner}, false)
-		require.Equal(t, enc, again, "fixture: the repeat reinforces the encrypted object")
+		// Only an encrypted repeat merges: its keyed hash matches; a
+		// plaintext capture of the same content gets its own object.
+		again := submitAndRun(t, svc, run, AnalyzeRequest{Content: encAnchorText, Encrypt: true, Note: noteRepeatOwner}, false)
+		require.Equal(t, enc, again, "fixture: the encrypted repeat reinforces the encrypted object")
 		assertSealedNote(t, svc, drv, enc, noteRepeatOwner)
 	})
 

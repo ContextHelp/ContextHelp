@@ -113,21 +113,22 @@ func assertNoAnchor(t *testing.T, svc *Service, drv storage.StorageDriver, id st
 // RunAnchorNeverOnEncrypted pins that an anchor is never stored on an
 // encrypted object, on drv's backend: a plaintext selection capture of
 // the text of an encrypted capture, under the same page, carries an
-// anchor that would quote the sealed text in clear. Whether it reaches
-// the encrypted object through a content-hash reinforce, a keyed update
-// whose body is kept, or a keyed update on the pipeline path, the
-// capture settles on that object and the anchor is dropped. A job that
+// anchor that would quote the sealed text in clear. With no source key
+// it never reaches the encrypted object (whose content hash is keyed):
+// it is its own object. Whether it reaches the encrypted object through
+// a keyed update whose body is kept, or a keyed update on the pipeline
+// path, the capture settles on that object and the anchor is dropped. A job that
 // asks for encryption and carries an anchor (refused at submission)
 // stores none either.
 func RunAnchorNeverOnEncrypted(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
 	anchor := storage.QuoteAnchor{Exact: "retry budget resets", Prefix: "the ", Suffix: " whenever"}
 
-	t.Run("content hash reinforce", func(t *testing.T) {
+	t.Run("same text, no source key", func(t *testing.T) {
 		drv := newDriver(t)
 		svc, run := encAnchorEnv(t, drv)
 		enc := submitAndRun(t, svc, run, AnalyzeRequest{Content: encAnchorText, Encrypt: true}, false)
 		sel := submitAndRun(t, svc, run, AnalyzeRequest{Content: encAnchorText, Anchor: anchor}, false)
-		require.Equal(t, enc, sel, "fixture: the selection reinforces the encrypted object")
+		require.NotEqual(t, enc, sel, "a plaintext capture settled on the encrypted object by its content hash")
 		assertNoAnchor(t, svc, drv, enc)
 	})
 

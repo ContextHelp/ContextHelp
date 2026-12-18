@@ -3,14 +3,19 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"io"
+	"time"
 
 	"github.com/spf13/cobra"
 
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/keys"
+	"github.com/ideacrafterslabs/ctxt/internal/keys/hashkey"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	encryptedblob "github.com/ideacrafterslabs/ctxt/internal/storage/blob/encrypted"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/sqlite"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
 var storageCmd = &cobra.Command{
@@ -28,7 +33,7 @@ var storageEncryptCmd = &cobra.Command{
 var storageRekeyCmd = &cobra.Command{
 	Use:   "rekey",
 	Short: "Rotate storage encryption keys (KEK rewrap or full SQLite DEK rekey)",
-	Long:  "Rotate the key-encryption key wrapping the SQLite database key envelope (default, O(1)) or rekey the database pages with a fresh data-encryption key (--rewrap-only=false).",
+	Long:  "Rotate the key-encryption key wrapping the SQLite database key envelope (default, O(1)) or rekey the database pages with a fresh data-encryption key (--rewrap-only=false). Either way the content hash key of encrypted objects is rewrapped too: under the same key-encryption key, the hash key itself unchanged.",
 	RunE:  runStorageRekey,
 }
 
@@ -100,17 +105,42 @@ func runStorageRekey(cmd *cobra.Command, _ []string) error {
 	if typ != storageTypeSQLite {
 		return fmt.Errorf("storage rekey: SQLite rekey applies only to storage.type=sqlite (got %s)", typ)
 	}
+	hashKeyTo := ""
 	if rewrapOnly {
 		usedID, err := sqlite.RewrapDatabaseKey(ctx, dbPath, kp, toKey)
 		if err != nil {
 			return err
 		}
 		fmt.Fprintf(cmd.OutOrStdout(), "Rewrapped SQLite database key envelope under KEK %s\n", usedID)
-		return nil
+		hashKeyTo = usedID
+	} else {
+		if err := sqlite.RekeyDatabase(ctx, dbPath, kp); err != nil {
+			return err
+		}
+		fmt.Fprintf(cmd.OutOrStdout(), "Rekeyed SQLite database %s with fresh DEK\n", dbPath)
 	}
-	if err := sqlite.RekeyDatabase(ctx, dbPath, kp); err != nil {
-		return err
+	drv, err := storageutil.Open(typ, dbPath, cfg.Storage.Blob, storageutil.WithKeyProvider(kp))
+	if err != nil {
+		return fmt.Errorf("storage rekey: open storage: %w", err)
 	}
-	fmt.Fprintf(cmd.OutOrStdout(), "Rekeyed SQLite database %s with fresh DEK\n", dbPath)
+	defer func() { _ = drv.Close(ctx) }()
+	if err := drv.Init(ctx); err != nil {
+		return fmt.Errorf("storage rekey: open storage: %w", err)
+	}
+	return rewrapHashKey(ctx, drv, kp, hashKeyTo, cmd.OutOrStdout())
+}
+
+// rewrapHashKey rewraps the content hash key of encrypted objects stored
+// in drv under toKey ("" is the provider's current key) and says so on
+// out; the hash key itself is unchanged. With none stored yet it writes
+// nothing.
+func rewrapHashKey(ctx context.Context, drv storage.StorageDriver, kp keys.Provider, toKey string, out io.Writer) error {
+	usedID, ok, err := hashkey.Rewrap(ctx, drv, kp, toKey, time.Now())
+	if err != nil {
+		return fmt.Errorf("storage rekey: %w", err)
+	}
+	if ok {
+		fmt.Fprintf(out, "Rewrapped content hash key under KEK %s\n", usedID)
+	}
 	return nil
 }

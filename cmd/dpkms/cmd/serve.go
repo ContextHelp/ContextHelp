@@ -474,6 +474,12 @@ func runServe(cmd *cobra.Command, args []string) error {
 	}
 	if keyProvider != nil {
 		pool.SetKeyProvider(keyProvider, nil)
+		// The content hash key of encrypted captures is unwrapped now so
+		// a failure shows at start; until it can be had, encrypted
+		// captures fail and are retried.
+		if err := pool.LoadSealHashKey(context.Background()); err != nil {
+			fmt.Fprintf(os.Stderr, "warning: content hash key of encrypted captures: %v (encrypted captures are retried until it opens)\n", err)
+		}
 	}
 	handleEmbeddingsMigrate(pool, storage.System(driver), upgradeMgr, svc.Bus)
 	handleReproject(pool, storage.System(driver), upgradeMgr, svc.Bus, cfg.Storage.Blob.Threshold)

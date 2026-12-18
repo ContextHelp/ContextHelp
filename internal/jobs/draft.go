@@ -54,7 +54,8 @@ func (e *LocalExecutor) Execute(ctx context.Context, job *storage.Job) (*storage
 
 // RunDraft executes Stage 1 of an ingest job: decodes job content, runs the
 // initial pipeline and any `next_pipeline` hops up to maxHops, applies ambient
-// metadata, and computes DraftContentHash. It performs no database or blob
+// metadata, and computes DraftContentHash (keyed, KeyedDraftContentHash,
+// when ctx carries storageutil.WithSealHashKey). It performs no database or blob
 // writes, making it safe to execute either in-process or inside a stateless pod.
 func RunDraft(ctx context.Context, reg pipeline.Registry, job *storage.Job, maxHops int) (*storage.KnowledgeObject, error) {
 	return runDraft(ctx, reg, nil, job, maxHops)
@@ -138,6 +139,13 @@ func runDraft(ctx context.Context, reg pipeline.Registry, blobs storage.BlobStor
 	draft.DerivationSig = pipe.Signature
 	storageutil.ApplyAmbient(draft, job.UserAmbient)
 	storageutil.Submission{SittingID: job.UserSittingID, Anchor: job.UserAnchor, Elements: job.UserElements}.Apply(draft)
-	draft.ContentHash = storageutil.DraftContentHash(pipeline.ContentBytes(draft), draft.Source, draft.Metadata)
+	// A capture to be sealed is hashed under its content hash key: an
+	// unkeyed hash of the plaintext would let a reader of the database
+	// test guesses against the sealed object.
+	if key := storageutil.SealHashKey(ctx); key != nil {
+		draft.ContentHash = storageutil.KeyedDraftContentHash(key, pipeline.ContentBytes(draft), draft.Source, draft.Metadata)
+	} else {
+		draft.ContentHash = storageutil.DraftContentHash(pipeline.ContentBytes(draft), draft.Source, draft.Metadata)
+	}
 	return draft, nil
 }

@@ -62,10 +62,16 @@ func (e *Externalizer) Run(ctx context.Context, draft *storage.KnowledgeObject) 
 
 	// Binary is an original: keyed by its exact bytes, so it shares a
 	// blob with the original stored before any step ran. Text keeps the
-	// normalised dedup hash.
+	// normalised dedup hash, keyed when the capture is to be sealed: the
+	// blob key and path, and the raw_content that names them, must not
+	// be a plain hash of the plaintext.
 	hash := blob.OriginalKey(draft.RawContent)
 	if !binary {
-		hash = storageutil.ContentHash(draft.RawContent, draft.Source)
+		if key := storageutil.SealHashKey(ctx); key != nil {
+			hash = storageutil.KeyedContentHash(key, draft.RawContent, draft.Source)
+		} else {
+			hash = storageutil.ContentHash(draft.RawContent, draft.Source)
+		}
 	}
 
 	// The original stored before the steps ran is already in the store

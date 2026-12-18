@@ -453,6 +453,10 @@ var migrations = []migration{
 	// Migration 088: objects.highlight_color, the colour a highlight is
 	// painted in (nullable, a closed set). Column add only.
 	{Version: 88, fn: migrate088HighlightColor},
+	// Migration 089: instance_keys (the instance's wrapped secrets: the
+	// content hash key of encrypted objects), and the unkeyed content
+	// hash of every encrypted object blanked.
+	{Version: 89, fn: migrate089SealedContentHash},
 }
 
 // jobsPrincipalIdempotencyStatements replace the global idempotency key
