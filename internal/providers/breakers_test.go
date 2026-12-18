@@ -16,6 +16,7 @@ type testClock struct {
 }
 
 func (c *testClock) Now() time.Time { c.mu.Lock(); defer c.mu.Unlock(); return c.t }
+func (c *testClock) Set(t time.Time) { c.mu.Lock(); c.t = t; c.mu.Unlock() }
 func (c *testClock) Advance(d time.Duration) {
 	c.mu.Lock()
 	c.t = c.t.Add(d)
@@ -199,5 +200,69 @@ func TestBreakerHalfOpenProbeTakenWaits(t *testing.T) {
 	<-done
 	if _, ok := b.Embedder().Ready(); !ok {
 		t.Fatal("not ready after the probe closed the breaker")
+	}
+}
+
+// TestBreakerHonoursProviderRetryAfter: a provider that asks to wait
+// (429 with Retry-After) keeps its breaker open at least that long,
+// capped at MaxProviderRetryAfter; a shorter wait leaves the cooldown.
+// The run guard reports the wait, for the job's retry time.
+func TestBreakerHonoursProviderRetryAfter(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		retryAfter time.Duration
+		openFor    time.Duration
+	}{
+		{"longer than the cooldown", 2 * time.Minute, 2 * time.Minute},
+		{"capped", time.Hour, MaxProviderRetryAfter},
+		{"shorter than the cooldown", 5 * time.Second, 30 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			b, clk := newTestBreakers(t)
+			t0 := clk.Now()
+			llm := &downLLM{down: true, err: llmerrors.NewRateLimit("openai", tc.retryAfter)}
+			p := Recorded(llm)
+			g := b.NewRun()
+			ctx := WithRunGuard(context.Background(), g)
+			for i := 0; i < 5; i++ {
+				_, _ = p.Generate(ctx, "x")
+			}
+			if want := t0.Add(min(tc.retryAfter, MaxProviderRetryAfter)); !g.RetryNotBefore().Equal(want) {
+				t.Fatalf("run retry not before = %v, want %v", g.RetryNotBefore(), want)
+			}
+			s := b.LLM().Snapshot()
+			if s.State != BreakerOpen || !s.OpenUntil.Equal(t0.Add(tc.openFor)) {
+				t.Fatalf("snapshot = %+v, want open until %v", s, t0.Add(tc.openFor))
+			}
+			if until, ok := b.LLM().Ready(); ok || !until.Equal(t0.Add(tc.openFor)) {
+				t.Fatalf("Ready = %v %v, want wait until %v", until, ok, t0.Add(tc.openFor))
+			}
+
+			// Past the cooldown, still inside the provider's wait: refused
+			// without a call.
+			if tc.openFor > 30*time.Second {
+				clk.Advance(30 * time.Second)
+				if st := b.LLM().Snapshot().State; st != BreakerOpen {
+					t.Fatalf("state after the cooldown, inside the wait = %s, want open", st)
+				}
+				before := llm.calls
+				_, _ = p.Generate(WithRunGuard(context.Background(), b.NewRun()), "x")
+				if llm.calls != before {
+					t.Fatal("a call left the process inside the provider's wait")
+				}
+			}
+
+			// At the end of the wait one probe goes out and closes it.
+			clk.Set(t0.Add(tc.openFor))
+			llm.mu.Lock()
+			llm.down = false
+			llm.mu.Unlock()
+			if _, err := p.Generate(WithRunGuard(context.Background(), b.NewRun()), "x"); err != nil {
+				t.Fatalf("probe at the end of the wait: %v", err)
+			}
+			if st := b.LLM().Snapshot().State; st != BreakerClosed {
+				t.Fatalf("state after a good probe = %s", st)
+			}
+		})
 	}
 }

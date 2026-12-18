@@ -1721,14 +1721,22 @@ func (p *WorkerPool) deferForProviders(ctx context.Context, job *storage.Job, g 
 }
 
 // providerWait is the earliest a run that just failed may be retried for
-// its providers: when an embedder call in it failed or was refused and
-// the embedder breaker is open, the time it half-opens; zero otherwise.
+// its providers: the latest Retry-After a provider answered it with
+// (capped at providers.MaxProviderRetryAfter) and, when an embedder call
+// in it failed or was refused and the embedder breaker is open, the time
+// that breaker lets a probe through; zero when neither applies.
 func (p *WorkerPool) providerWait(ctx context.Context) time.Time {
 	g := providers.RunGuardFrom(ctx)
-	if g == nil || !g.EmbedderFailed() || p.breakers == nil {
+	if g == nil || p.breakers == nil {
 		return time.Time{}
 	}
-	return p.breakers.Embedder().Snapshot().OpenUntil
+	wait := g.RetryNotBefore()
+	if g.EmbedderFailed() {
+		if until := p.breakers.Embedder().Snapshot().OpenUntil; until.After(wait) {
+			wait = until
+		}
+	}
+	return wait
 }
 
 // noteDegraded marks a completed run degraded when any of its LLM calls

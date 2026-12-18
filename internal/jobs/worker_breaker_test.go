@@ -367,6 +367,41 @@ func TestProviderBreakerLLMKeyRefused(t *testing.T) {
 	}
 }
 
+// TestProviderRetryAfterFloorsTheRetry: an embedder that answers 429
+// with Retry-After 3 min fails the run; its retry waits the provider's
+// 3 min, not the 5 s backoff delay, and once the breaker opens it stays
+// open that long. A Retry-After of an hour is held to the 10-minute cap.
+func TestProviderRetryAfterFloorsTheRetry(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		retryAfter time.Duration
+		want       time.Duration
+	}{
+		{"3 min", 3 * time.Minute, 3 * time.Minute},
+		{"capped", time.Hour, providers.MaxProviderRetryAfter},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFlakyProvider()
+			f.set(true)
+			f.err = llmerrors.NewRateLimit("openai", tc.retryAfter)
+			r := newBreakerRig(t, newEmbedStep(f), 5, true)
+			t0 := r.clk.Now()
+			r.drain()
+			for _, j := range r.jobs() {
+				if j.RetryCount == 0 {
+					continue
+				}
+				if j.RunAfter == nil || !j.RunAfter.Equal(t0.Add(tc.want)) {
+					t.Fatalf("%s retries at %v, want %v", j.ID, j.RunAfter, t0.Add(tc.want))
+				}
+			}
+			if s := r.pool.breakers.Embedder().Snapshot(); s.State != providers.BreakerOpen || !s.OpenUntil.Equal(t0.Add(tc.want)) {
+				t.Fatalf("embedder breaker = %+v, want open until %v", s, t0.Add(tc.want))
+			}
+		})
+	}
+}
+
 // TestProviderBreakerEmbedderDown: an embedder failure ends the run and
 // spends a retry, waiting at least the backoff delay and at least until
 // the breaker half-opens; jobs not started are deferred without a retry;

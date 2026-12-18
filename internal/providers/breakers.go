@@ -111,6 +111,10 @@ type ProviderBreaker struct {
 	// reserved is the run the half-open probe is kept for, from its
 	// start check until its first call or its end; nil when none.
 	reserved *RunGuard
+	// waitUntil is the latest time the provider asked callers to wait
+	// for (its Retry-After, capped): the breaker, once open, stays open
+	// at least until then.
+	waitUntil time.Time
 	trips    uint64
 	lastTrip time.Time
 }
@@ -118,6 +122,22 @@ type ProviderBreaker struct {
 // providerCooldown is kit's default circuit delay, which the breakers
 // keep (breaker-v1: 5 / 1 / 30 s).
 const providerCooldown = 30 * time.Second
+
+// MaxProviderRetryAfter caps how long a provider's Retry-After holds its
+// breaker open and the job's retry back: a provider asking for an hour
+// is tried again after this.
+const MaxProviderRetryAfter = 10 * time.Minute
+
+// providerRetryAfter is the wait a provider's error asks for (kit's
+// rate-limit error with Retry-After), capped at MaxProviderRetryAfter;
+// zero when it asks for none.
+func providerRetryAfter(err error) time.Duration {
+	var rl *llmerrors.ErrRateLimit
+	if !errors.As(err, &rl) || rl.RetryAfter <= 0 {
+		return 0
+	}
+	return min(rl.RetryAfter, MaxProviderRetryAfter)
+}
 
 func newProviderBreaker(name string, clk breaker.Clock, onChange func(BreakerState)) *ProviderBreaker {
 	registryMu.Lock()
@@ -160,8 +180,8 @@ func (pb *ProviderBreaker) Snapshot() BreakerState {
 	pb.mu.Lock()
 	defer pb.mu.Unlock()
 	out := BreakerState{Name: pb.name, State: stateName(st), Trips: pb.trips, LastTripAt: pb.lastTrip}
-	if st == breaker.Open {
-		out.OpenUntil = pb.openedAt.Add(pb.cooldown)
+	if until, held := pb.openUntilLocked(st); held {
+		out.State, out.OpenUntil = BreakerOpen, until
 	}
 	return out
 }
@@ -177,11 +197,29 @@ func (pb *ProviderBreaker) Ready() (until time.Time, ok bool) {
 	return pb.readyLocked(st)
 }
 
+// openUntilLocked reports whether the breaker refuses every call now:
+// open within its cooldown, or open or half-open while the provider's
+// Retry-After lasts. until is the later of the two ends.
+func (pb *ProviderBreaker) openUntilLocked(st breaker.State) (until time.Time, held bool) {
+	if st == breaker.Closed {
+		return time.Time{}, false
+	}
+	wait := pb.waitUntil.After(pb.clock.Now())
+	if st == breaker.HalfOpen && !wait {
+		return time.Time{}, false
+	}
+	until = pb.openedAt.Add(pb.cooldown)
+	if pb.waitUntil.After(until) {
+		until = pb.waitUntil
+	}
+	return until, true
+}
+
 func (pb *ProviderBreaker) readyLocked(st breaker.State) (time.Time, bool) {
-	switch {
-	case st == breaker.Open:
-		return pb.openedAt.Add(pb.cooldown), false
-	case st == breaker.HalfOpen && (pb.probing || pb.reserved != nil):
+	if until, held := pb.openUntilLocked(st); held {
+		return until, false
+	}
+	if st == breaker.HalfOpen && (pb.probing || pb.reserved != nil) {
 		return pb.clock.Now().Add(time.Second), false
 	}
 	return time.Time{}, true
@@ -226,6 +264,9 @@ func (pb *ProviderBreaker) allow(g *RunGuard) bool {
 	if before == breaker.HalfOpen && pb.reserved != nil && pb.reserved != g {
 		return false
 	}
+	if _, held := pb.openUntilLocked(before); held {
+		return false
+	}
 	if pb.b.Allow() != nil {
 		return false
 	}
@@ -236,6 +277,18 @@ func (pb *ProviderBreaker) allow(g *RunGuard) bool {
 		pb.probing = true
 	}
 	return true
+}
+
+// askedToWait records that the provider asked callers to wait d: the
+// breaker, once open, stays open at least until then.
+func (pb *ProviderBreaker) askedToWait(d time.Duration) time.Time {
+	pb.mu.Lock()
+	defer pb.mu.Unlock()
+	until := pb.clock.Now().Add(d)
+	if until.After(pb.waitUntil) {
+		pb.waitUntil = until
+	}
+	return until
 }
 
 // record feeds one call outcome to the breaker and reports a transition.
@@ -312,8 +365,9 @@ type RunGuard struct {
 	llmTrouble atomic.Int64
 	embedFail  atomic.Bool
 
-	mu       sync.Mutex
-	reserved []*ProviderBreaker
+	mu        sync.Mutex
+	reserved  []*ProviderBreaker
+	notBefore time.Time
 }
 
 // NewRun starts a run guard over b.
@@ -361,6 +415,24 @@ func (g *RunGuard) Release() {
 	}
 }
 
+// RetryNotBefore is the latest time a provider called in this run asked
+// to be left alone until (its Retry-After, capped at
+// MaxProviderRetryAfter); zero when none asked. A retry of the run waits
+// at least until then.
+func (g *RunGuard) RetryNotBefore() time.Time {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.notBefore
+}
+
+func (g *RunGuard) waitUntil(t time.Time) {
+	g.mu.Lock()
+	if t.After(g.notBefore) {
+		g.notBefore = t
+	}
+	g.mu.Unlock()
+}
+
 // Paid reports whether any guarded call left the process in this run.
 func (g *RunGuard) Paid() bool { return g.paid.Load() }
 
@@ -382,6 +454,9 @@ func (g *RunGuard) guard(pb *ProviderBreaker, trouble func(), call func() error)
 	}
 	err := call()
 	g.paid.Store(true)
+	if d := providerRetryAfter(err); d > 0 {
+		g.waitUntil(pb.askedToWait(d))
+	}
 	feed, success := outcome(err)
 	if !feed && pb.b.State() == breaker.HalfOpen {
 		// A probe the caller abandoned must still settle the breaker.
