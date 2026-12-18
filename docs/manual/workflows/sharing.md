@@ -60,14 +60,32 @@ fields:
   contact: [title, org, role, tags, city]     # rendered fields, per type
   "*": [title, summary, tags, created_at]     # every other visible type
 redact:
-  mask: [email, phone, address]               # kept for the masking phase; inert today
-  style: category
+  mask: [email, phone]                        # email | phone | ip, masked in visible text
+  style: category                             # category ("[email]") | partial ("s…@acme.com")
 capabilities:
   search: [fts, vector]                       # graph | fts | vector | rsql
   entities: true
   export: false
   mcp: true
 ```
+
+### Masking
+
+`redact` masks personal values written in the text a viewer sees: the body, title, summaries, sections, metadata, a highlight's quote, the rebuilt contact card, search snippets, MCP results and event payloads. Three categories can be masked:
+
+| Category | What is detected | Partial style |
+|---|---|---|
+| `email` | email addresses | first letter and domain: `s…@acme.com` |
+| `phone` | phone numbers in international form without spaces (`+442079460958`) and US form (`+1 415 555 0134`, `(415) 555-0134`) | none: shows as `[phone]` |
+| `ip` | IPv4 and IPv6 addresses | none: shows as `[ip]` |
+
+Detection uses the redaction library's Presidio rules. A value the rules do not recognise (a phone number written with spaces in another national format, for example) is shown as written.
+
+- `style: category` (the default) shows `[email]`, `[phone]`, `[ip]`. `style: partial` shows an email as `s…@acme.com`; a phone number or an IP address has no partial form and shows as its category.
+- `reveal` lists categories shown anyway. It wins over `mask` for the same category.
+- A policy that names any other category is refused. `address` is refused with its own error: no rule detects a postal address reliably, and a mask that silently does nothing would be a false promise.
+- With several grants, a category is masked in an object only when every grant covering that object masks it. Search is stricter: a value is a search term for a viewer only when none of its grants masks the category.
+- Masking depends on detection, and detection can miss values. Content that must never reach a viewer goes behind a class (`exclude_classes`) or out of `fields`, not behind a mask.
 
 `capabilities.events` is deprecated. It still parses, so existing policies load, but it opens and closes nothing: the event stream (`GET /api/v1/events`) shows a viewer the object events it may read, whatever the key says. Setting it logs a warning once per policy. Remove it. See [Listen for events](event-listener.md).
 
@@ -200,12 +218,16 @@ Before an answer leaves the instance, a last check walks the known id paths of t
 
 Shared contacts are rendered from their visible fields, so a colleague's card reads `Sarah Lee | Head of Ops @ Acme` and carries no email, phone or note. Two limits apply in this version:
 
-- A partner sees the email on the card but cannot search by it. Searching an email address returns nothing for anyone until the revealed-category index lands with the masking phase. A colleague cannot match on any field their policy leaves out.
+- A partner sees the email on the card but cannot search by it: the contact's `email` field is outside the searchable minimum. An email, phone number or IP address written in visible text is a search term only for a viewer whose policies do not mask its category. A colleague searching a full email address, or a part of one, finds nothing; a partner searching an email written in a note finds the note. This holds for full-text search, `similar==` in RSQL and MCP search. A colleague cannot match on any field their policy leaves out.
 - Hiding a field inside the searchable minimum does not hide its terms from search. Each structured type declares the fields that go into the shared search index; for contacts those are `title`, `org`, `role`, `tags` and `city`. A policy that projects out `org` still lets a viewer match on a company name, though the card will not show it. A field that must not even match goes behind a class, with `exclude_classes`, not behind projection.
 
 ## Current runtime
 
-This version ships the whole contact slice: audiences, policies, grants, ceilings, key bindings, invites, the Sharing page and the banner; the per-viewer read path that filters objects, edges, entities and search by grants; the render layer that rebuilds a contact from its visible fields and drops derived fields (a contact's summary derives from the whole card, so a viewer never sees one); the backstop; `ctxt share preview` and `ctxt share audit`. Span masking of free text, the `redact` block, is still inert.
+This version ships the whole contact slice: audiences, policies, grants, ceilings, key bindings, invites, the Sharing page and the banner; the per-viewer read path that filters objects, edges, entities and search by grants; the render layer that rebuilds a contact from its visible fields and drops derived fields (a contact's summary derives from the whole card, so a viewer never sees one); the backstop; `ctxt share preview` and `ctxt share audit`; masking of emails, phone numbers and IP addresses in visible text and in the shared search index (the `redact` block).
+
+On upgrade, the database migration rewrites the shared search index of existing objects, so their masked values stop matching as soon as the new version starts; the background re-projection that follows (`ctxt upgrade status` shows it) only stamps them. The same migration deletes the vectors of every object whose text holds an email, phone number or IP address, because they were embedded with the values in them. Those objects drop out of vector search, for you as well, until `ctxt embeddings migrate --to <model_id>` embeds them again; it embeds only what is missing.
+
+A viewer whose policy masks something finds an object by vector search only through its masked vector, or through its single vector when its text holds no email, phone number or IP address and nothing is withheld from it. An object whose text holds such a value and that has no masked vector (embedded before you started sharing, embedded again by `ctxt embeddings migrate`, or whose masked embedding failed) is left out of their vector and hybrid ranking; they still find it by full-text search on its other words. Re-analysing the object while the instance shares writes its masked vector.
 
 ## Output validation checklist
 
