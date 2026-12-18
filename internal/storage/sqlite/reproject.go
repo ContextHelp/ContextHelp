@@ -135,7 +135,6 @@ func reindexRowTx(ctx context.Context, tx *sql.Tx, id string) error {
 			return fmt.Errorf("drop fts entry: %w", err)
 		}
 		args := append([]any{body, index.MaskedFTSBody}, maskedPIIArgs(index)...)
-		// #nosec G202 -- maskedPIISets names storage.MaskedPIIColumns, fixed names.
 		if _, err := tx.ExecContext(ctx,
 			`UPDATE objects SET projected_fts_body = ?, projected_fts_body_masked = ?, `+maskedPIISets+`,
 			        fts_indexed = CASE WHEN ? != '' THEN 1 ELSE fts_indexed END

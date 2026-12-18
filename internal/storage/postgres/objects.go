@@ -86,7 +86,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		$16, $17, $18, $19,
 		$20, $21, $22, $23, $24,
 		$25, $26, $27, $28, $29,
-		$30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42`+maskedPIIPlaceholders(43)+`
+		$30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42`+objectInsertMaskedPIIPlaceholders+`
 	)`,
 		append([]any{obj.ID, obj.Type, obj.Subtype, w.rawContent, obj.ContentType, w.textContent,
 			w.metadata, w.summaries, f.sections, f.tags, f.mentions,
@@ -415,7 +415,7 @@ func (s *ObjectStore) updateTx(ctx context.Context, tx *sql.Tx, obj *storage.Kno
 		reinforcement_count=$17, last_reinforced_at=$18,
 		updated_at=$19, fts_indexed=$20, status=$21, inbox_note=$22,
 		remind_at=$23, reminded_at=$24, graph_json=$25, projected_fts_body=$26,
-		projection_version=$27, profile_id=$28, classes=$29, projected_fts_body_masked=$30, session_id=$31, expires_at=$32, expiry_scope=$33, encrypted=$34, encrypt_scope=$35, tag_keys=$37, `+maskedPIISets(38)+`
+		projection_version=$27, profile_id=$28, classes=$29, projected_fts_body_masked=$30, session_id=$31, expires_at=$32, expiry_scope=$33, encrypted=$34, encrypt_scope=$35, tag_keys=$37, `+objectUpdateMaskedPIISets+`
 	WHERE id=$36`,
 		append([]any{obj.Type, obj.Subtype, w.rawContent, obj.ContentType, w.textContent,
 			w.metadata, w.summaries, f.sections, f.tags, f.mentions,
@@ -1653,7 +1653,19 @@ func maskedPIIArgs(index storage.IndexProjection) []any {
 // maskedPIIColumnList names the masked PII columns, in
 // storage.MaskedPIIColumns order (maskedPIIArgs). They are written in
 // the row's own INSERT or UPDATE, never a second statement.
-var maskedPIIColumnList = strings.Join(storage.MaskedPIIColumns(), ", ")
+const maskedPIIColumnList = storage.MaskedPIIColumnList
+
+// The object insert's and update's masked PII fragments, as constants
+// so both statements are constant SQL: the insert binds the values from
+// parameter objectInsertMaskedPIIFrom, the update from
+// objectUpdateMaskedPIIFrom. A test keeps each equal to
+// maskedPIIPlaceholders / maskedPIISets at its position.
+const (
+	objectInsertMaskedPIIFrom         = 43
+	objectInsertMaskedPIIPlaceholders = ", $43, $44, $45"
+	objectUpdateMaskedPIIFrom         = 38
+	objectUpdateMaskedPIISets         = "projected_fts_pii_email = $38, projected_fts_pii_ip = $39, projected_fts_pii_phone = $40"
+)
 
 // maskedPIIPlaceholders is ", $from, $from+1, ..." for the masked PII
 // columns.

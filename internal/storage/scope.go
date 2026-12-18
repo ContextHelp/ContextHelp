@@ -137,6 +137,11 @@ func (sc *Scope) searchablePII() []string {
 	return intersectPII(sc.SearchablePII)
 }
 
+// MaskedPIIColumnList is MaskedPIIColumns joined with ", ", as a
+// constant: the object writes splice it into constant SQL. A test keeps
+// it equal to MaskedPIIColumns.
+const MaskedPIIColumnList = "projected_fts_pii_email, projected_fts_pii_ip, projected_fts_pii_phone"
+
 // MaskedPIIColumns lists MaskedPIIColumn for every PII category, in
 // pii.Categories order.
 func MaskedPIIColumns() []string {

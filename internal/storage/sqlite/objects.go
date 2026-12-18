@@ -159,11 +159,12 @@ func maskedPIIArgs(index storage.IndexProjection) []any {
 // list, its placeholders (each after a comma) and the SET list, in
 // storage.MaskedPIIColumns order (maskedPIIArgs). They are written in
 // the row's own INSERT or UPDATE, never a second statement: an UPDATE
-// moves the row's change_seq.
-var (
-	maskedPIIColumnList   = strings.Join(storage.MaskedPIIColumns(), ", ")
-	maskedPIIPlaceholders = strings.Repeat(", ?", len(storage.MaskedPIIColumns()))
-	maskedPIISets         = strings.Join(storage.MaskedPIIColumns(), " = ?, ") + " = ?"
+// moves the row's change_seq. Constants, so every statement built from
+// them is constant SQL; a test keeps them equal to the columns.
+const (
+	maskedPIIColumnList   = storage.MaskedPIIColumnList
+	maskedPIIPlaceholders = ", ?, ?, ?"
+	maskedPIISets         = "projected_fts_pii_email = ?, projected_fts_pii_ip = ?, projected_fts_pii_phone = ?"
 )
 
 func (s *ObjectStore) Get(ctx context.Context, id string) (*storage.KnowledgeObject, error) {

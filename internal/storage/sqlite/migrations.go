@@ -2052,7 +2052,6 @@ func remaskStoredBodiesTx(ctx context.Context, tx *sql.Tx) error {
 	if _, err := tx.ExecContext(ctx, `DROP TRIGGER IF EXISTS objects_change_seq_update`); err != nil {
 		return fmt.Errorf("set the change-order trigger aside: %w", err)
 	}
-	// #nosec G202 -- maskedPIISets names storage.MaskedPIIColumns, fixed names.
 	stmt := `UPDATE objects SET projected_fts_body_masked = ?, ` + maskedPIISets + ` WHERE id = ?`
 	for _, r := range todo {
 		if _, err := tx.ExecContext(ctx, stmt, append(append([]any{r.body}, r.pii...), r.id)...); err != nil {
