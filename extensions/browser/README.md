@@ -635,12 +635,15 @@ later full-tab page) and in-page UI. They never import from
   and its tooltip, shown on hover and on keyboard focus (`Tooltip`, which
   stays hoverable; Esc hides it). `destructive` draws the line and the icon
   in red. `disabled` sets `aria-disabled`, not the native attribute, so the
-  button keeps its tab stop and its tooltip while clicks do nothing. The
+  button keeps its tab stop and its tooltip while none of its `on*`
+  handlers run (a submit button does not submit). Under reduced motion
+  neither the face's colour change nor the tooltip is animated. The
   focus ring sits on the hit area, 2px clear of the face. The tooltip's
   trigger is a wrapper around the button, so the button is not also
   described by the tooltip (the browser would read the name twice);
-  `className` places that wrapper. Primary actions and destructive confirms
-  stay text `Button`s.
+  `className` places that wrapper. `SearchBox`'s submit and
+  `SidebarTrigger` are icon buttons too. Primary actions and destructive
+  confirms stay text `Button`s.
 - The control's stylesheet: the picker adopts it into the document or the
   shadow root it renders in, once per root (a `<style>` where sheets cannot
   be constructed). Its rules sit in `@layer exo-rating`; `styles.css` and
