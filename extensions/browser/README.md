@@ -14,10 +14,11 @@ only.
   `@mention` / `#tag` completion and suggested chips, an optional note
   (same completion) and the stance; the panel footer says where captures
   go and holds the submit button (see Capture form).
-- Options: server URL, API token, default profile, where ctxt opens. The
-  options page opens in a tab of its own on every browser; the side panel's
-  gear shows the same options in the panel, in place of the capture form
-  (see Where ctxt opens).
+- Settings: a root listing Servers, Defaults, Open ctxt in and Privacy,
+  each with a line saying what it holds now, and one page at a time with
+  its own Save (see Settings). The options page opens in a tab of its own
+  on every browser; the side panel's gear shows the same settings in the
+  panel, in place of the capture form (see Where ctxt opens).
 - Keyboard commands: "Capture the current page" (`clip-page`, Alt+Shift+C),
   "Capture the selected text" (`clip-selection`, Alt+Shift+S) and "Switch
   profile" (`switch-profile`, Alt+Shift+P); Option+Shift on macOS.
@@ -55,8 +56,11 @@ the harness can capture.
 | Capture form, Note tab, with text | [capture-note.png](docs/screenshots/capture-note.png) | [capture-note-dark.png](docs/screenshots/capture-note-dark.png) |
 | Seen before and the Related list for a hint mention | [seen-before-related.png](docs/screenshots/seen-before-related.png) | [seen-before-related-dark.png](docs/screenshots/seen-before-related-dark.png) |
 | Profile switcher open | [profile-switcher.png](docs/screenshots/profile-switcher.png) | [profile-switcher-dark.png](docs/screenshots/profile-switcher-dark.png) |
-| Options, configured (the token field stays empty: a saved token is never shown) | [options.png](docs/screenshots/options.png) | [options-dark.png](docs/screenshots/options-dark.png) |
-| Options on first run, not configured | [options-first-run.png](docs/screenshots/options-first-run.png) | [options-first-run-dark.png](docs/screenshots/options-first-run-dark.png) |
+| Settings root: four pages, each with a summary | [settings-root.png](docs/screenshots/settings-root.png) | [settings-root-dark.png](docs/screenshots/settings-root-dark.png) |
+| Defaults with the pipeline list open; the whole page | [settings-defaults.png](docs/screenshots/settings-defaults.png), [settings-defaults-full.png](docs/screenshots/settings-defaults-full.png) | |
+| Open ctxt in; Privacy; review of queued captures on | [settings-open-in.png](docs/screenshots/settings-open-in.png), [settings-privacy.png](docs/screenshots/settings-privacy.png), [settings-review-on.png](docs/screenshots/settings-review-on.png) | |
+| Servers page, configured (the token field stays empty: a saved token is never shown) | [options.png](docs/screenshots/options.png) | [options-dark.png](docs/screenshots/options-dark.png) |
+| Servers page on first run, not configured | [options-first-run.png](docs/screenshots/options-first-run.png) | [options-first-run-dark.png](docs/screenshots/options-first-run-dark.png) |
 | Server access before Save: asked for when you save | [site-access.png](docs/screenshots/site-access.png) | [site-access-dark.png](docs/screenshots/site-access-dark.png) |
 | Server access once granted | [site-access-allowed.png](docs/screenshots/site-access-allowed.png) | [site-access-allowed-dark.png](docs/screenshots/site-access-allowed-dark.png) |
 | In-page card on a text selection | [in-page-card.png](docs/screenshots/in-page-card.png) | [in-page-card-dark.png](docs/screenshots/in-page-card-dark.png) |
@@ -282,18 +286,40 @@ plain http is allowed only for loopback hosts (`localhost`, `*.localhost`,
 `127.0.0.0/8`, `[::1]`). A URL with a user name or password is rejected. A saved URL that fails this check is ignored and the
 build default is used.
 
-The options page mirrors one entry of the CLI's `server.urls` (`name`, `url`,
-`token`): it is pre-filled with the mode's default instance, and the
-URL and token can be overridden.
+### Settings
 
-Besides the server, options hold the default profile (suggested from the
-server's profiles, free text when they cannot be loaded), a default pipeline,
-the domain lists, lookups, redaction, the two stance default settings
-(`neutral` for highlights, none for other captures; clearing a pick saves
-none), the stance style (how every stance picker draws the five stances:
-Swatch, Emoji, Icon and label or Face; Face by default) and where ctxt
-opens (side panel; see Where ctxt opens). The options page stores them; the capture form applies them to the
-next capture (the in-page card will too). The token is not among them.
+The settings root lists four pages; each row says what its page holds now
+("Home (active) · 1 server", "Profile research · no default stance · server
+pipeline", "Side panel", "Page lookups off · redaction default · domains").
+A page has a save bar at its foot: "No unsaved changes" with Save off,
+"Unsaved changes" with Cancel and Save, "Fix 1 field to save" while a field
+is marked, then "Saved.". Opening a page moves focus to its title; Back
+returns to the root with focus on that page's row and drops edits not
+saved. A field that fails the check is marked, described by its reason and
+focused, as before. A settings write from anywhere (another page, the
+panel, the worker) refreshes the root; settings that cannot be read say
+why, with Retry.
+
+- **Servers** mirrors one entry of the CLI's `server.urls` (`name`, `url`,
+  `token`): it is pre-filled with the mode's default instance, and the URL
+  and token can be overridden. Test connection and Forget token are here.
+- **Defaults**: the profile (a list of the server's profiles; none means
+  the server's default, shown as "No default" when the server marks none),
+  the pipeline (a list of the server's pipelines, archived ones left out;
+  the list needs a token that may read pipelines, otherwise the field takes
+  a typed name and says why), the default stance for highlights (`neutral`)
+  and for page and element captures (none; picking the chosen stance again
+  saves none), and the stance style (how every stance picker draws the
+  five stances: Swatch, Emoji, Icon and label or Face; Face by default).
+- **Open ctxt in**: Side panel (Firefox: Sidebar) or Window (see Where
+  ctxt opens).
+- **Privacy**: page lookups, redaction (a preset and your exact text; see
+  Privacy below), the domain lists (each entry a chip: type it and press
+  Enter or comma; × removes it; Backspace in the empty field takes the last
+  one back to edit) and "Review queued captures after a server change".
+
+The capture form applies these to the next capture (the in-page card will
+too). The token is not among them.
 
 They are kept in the extension's own database on this device (IndexedDB),
 which only the extension's background worker opens; the extension gives web
@@ -310,15 +336,25 @@ carries them. The settings are removed from this device when you uninstall
 the extension. If the browser cannot read a setting, the extension says so
 and stops what that setting controls (for example, it sends nothing until
 the server address is saved again) instead of using a default, and saving
-the options page leaves that setting alone unless you enter it again
+a settings page leaves that setting alone unless you enter it again
 ("Enter a new value"). A fresh install starts from this build's server and
 the defaults above.
 
 Changing the server to another origin (scheme, host or port) clears the
 default profile and the default pipeline, the profile picked in the side
 panel and the token, unless the same save enters new ones: nothing chosen
-for one server goes to another. The options page empties both fields as
-soon as the typed server is on another origin.
+for one server goes to another. The Servers page says so as soon as the
+typed server is on another origin.
+
+Captures queued for one server are held when the server changes (see
+Recent captures). With "Review queued captures after a server change" on
+(the default), they wait until you resend or discard them. With it off,
+the worker resends each one to the new server as Resend would (same key,
+the profile and pipeline stamped again for that server, its daily limit
+counted); one the new server refuses stays held and is not tried again
+until the server changes once more. Only captures held after it was turned
+off are resent (with it off already, after the worker started): those held
+before stay held for you to resend or discard.
 
 ## Where ctxt opens
 
@@ -331,18 +367,20 @@ not render: the Options entry lands on the extension details page. No code
 calls `runtime.openOptionsPage()` (a test refuses that call anywhere in
 `src/`).
 
-**Options in the side panel.** The header's gear ("Settings"), and the
+**Settings in the side panel.** The header's gear ("Settings"), and the
 "Open options" button shown under the header while the server is
-unreachable or rejects the token, open no tab: the panel shows the options
-in place of the capture form, under the same header (the nav and footer
-hidden), with a Back button that returns to the form. The
-form's draft is kept. Focus moves to the options, and Back returns it to
-where it was; a route handed to the panel (a gesture, a related object)
-leaves them. The options page and the
-panel mount the same view (`OptionsForm`, `src/entrypoints/options/`),
-whose width comes from its container.
+unreachable or rejects the token, open no tab: the panel shows the
+settings root in place of the capture form, under the same header (the
+nav and footer hidden), in a region named "Settings"; the root's Back
+returns to the form. The form's draft is kept. Focus moves to the
+settings' title, and closing them returns it to where it was; a route
+handed to the panel (a gesture, a related object) leaves them. Both open
+them with one function, `openSettings`
+(`src/entrypoints/sidepanel/Sidebar.tsx`). The options page and the panel
+mount the same view (`Settings`, `src/entrypoints/options/`), whose width
+comes from its container.
 
-**Side panel or window.** The options setting "Open ctxt in" picks where the
+**Side panel or window.** The setting "Open ctxt in" picks where the
 toolbar button, shortcuts, menus and the address bar open the sidebar page:
 
 | Choice | Opens |
@@ -352,9 +390,9 @@ toolbar button, shortcuts, menus and the address bar open the sidebar page:
 
 Brave has the side panel API, but `sidePanel.open()` may resolve there
 without showing anything, so no fallback can notice. ctxt does not switch
-on its own: the help under the choice says "If the side panel stays empty
-in Brave, choose Window." A stored choice that fails the check reads as
-the side panel, at worker start and in options.
+on its own: choose Window there if the side panel stays empty. A stored
+choice that fails the check reads as the side panel, at worker start and in
+settings.
 
 Every open goes through `PanelOpener` (`src/panel.ts`), which holds the
 setting in memory and calls Exo's
@@ -398,7 +436,11 @@ background script also toggles the sidebar once.
   off, and the toggle disabled with the reason shown, while the server is not
   on a loopback host. Turning them on asks the browser for the optional `tabs`
   permission; if it is refused, lookups stay off and the page says so.
-  Turning them off gives the permission back. Lookups are also off while
+  Turning them off gives the permission back, and so does leaving the
+  Privacy page (Cancel, Back, closing settings) before lookups turned on
+  are saved. Saving other Privacy fields leaves the lookups choice as
+  saved, so one kept while the server is not local comes back with a local
+  server. Lookups are also off while
   the lookups setting, the server address, the domain lists or the default
   profile cannot be read.
 - With lookups on, the toolbar button shows how many objects have the page
@@ -453,15 +495,32 @@ background script also toggles the sidebar once.
   canonical URL alone; same gates, same probe; an answer without
   `X-Search-History: off` turns lookups off for that server). See Highlight
   repaint below.
-- Redaction is on by default. It is best-effort secret-shape masking, not a
-  personal-data filter: the bundled rules cover AWS keys, GitHub tokens,
-  OpenAI-style `sk-` keys, bearer tokens, US social security numbers and
-  Luhn-checked card numbers (`src/redact/rules.ts`). Names, emails and other
-  personal data are not removed. The AWS secret rule masks any run of 40
+- Redaction is a preset, Default unless changed. It is best effort
+  (`src/redact/presets.ts`):
+
+  | Preset | Removes |
+  | --- | --- |
+  | Minimal | keys and tokens: AWS access and secret keys, GitHub tokens, OpenAI-style `sk-` keys, bearer tokens |
+  | Default | Minimal, plus US social security numbers, Luhn-checked card numbers and passwords (a `password`, `passphrase`, `secret`, `pwd` or `pass` name, `:` or `=`, then a value of 6 or more characters) |
+  | Strict | Default, plus emails, phone numbers and IP addresses |
+  | Off | nothing; your exact text is not applied either |
+
+  Each preset removes every character the one above it does: all rules
+  match the original text and their spans are joined. The key, token, SSN
+  and card rules are the server's (`internal/ambient/redact`, checked
+  against `src/redact/testdata/parity.json`); the Strict rules are the
+  server redaction library's, patterns and labels verbatim
+  (`src/redact/testdata/pii.json`, checked against the library by
+  `internal/ambient/redact/pii_parity_test.go`). Names and postal addresses
+  are not removed by any preset. The AWS secret rule masks any run of 40
   letters, digits, `/`, `+` or `=`, so a git commit hash in a title or note
-  is masked too. Custom entries are exact text, matched
-  letter for letter, never read as patterns, and applied only while
-  redaction is on.
+  is masked too. Exact-text entries are matched letter for letter, never
+  read as patterns, and applied with every preset but Off.
+- While the preset cannot be read, captures are sent with Default; while
+  the exact text cannot be read, with none.
+- An update from the build with a redaction on/off switch sets Default,
+  whatever the switch held: an update never redacts less, and Off is only
+  ever picked by you. Review of queued captures starts on.
 - The worker enforces both before sending anything about a page, whichever
   page asked (`src/models/outbound.ts`): capture staging, note to inbox and
   the `capture.submit` job check the page host, and an item's link host,
@@ -473,8 +532,8 @@ background script also toggles the sidebar once.
   rejected with that text. Page URLs are checked, not redacted (the
   AWS secret rule matches common URL paths), but for the search-key
   values of an item's list URL and pages. The custom list itself is never
-  sent to the server. With redaction on, text matching an entry is replaced
-  before sending; with it off, captured text goes out as written.
+  sent to the server. Unless the preset is Off, text matching an entry is
+  replaced before sending; with Off, captured text goes out as written.
 - The worker refuses an invalid change whole (bad server URL, a domain entry
   that is not a host or `*.host`, an instance name or token that is not text),
   before anything is written.
@@ -625,7 +684,7 @@ later full-tab page) and in-page UI. They never import from
   again after every settings write, so a style saved in options redraws
   an open side panel); the in-page card and the capture-mode bar provide
   the one the worker answered (`defaults`, see Content script service).
-  The options page's own pickers draw the style picked there before Save.
+  The Defaults page's own pickers draw the style picked there before Save.
   `StanceBadge` takes an optional `note` shown beside it; `StanceBadge`,
   `StanceBar` and the stance filter keep the extension's own stance helpers
   (`src/ui/stance.ts`).
@@ -1003,9 +1062,10 @@ screenshots declare their own profiles). Nothing of
 yours reaches it: its environment is an allowlist (`PATH`, `TMPDIR`, locale,
 `TZ`, user name), so no `*_API_KEY`, `CTXT_*` or `DPKMS_*` variable gets
 through, and every provider role is pinned to the stub, so nothing calls a
-hosted model. Access is protected, with one API key declared by its hash
-(roles reader and writer); the key and the event bus token are random per
-run and only the hash is written to disk.
+hosted model. Access is protected, with two API keys declared by their
+hashes: the extension's (roles reader and writer) and an admin key the tests
+use only to set the server up (a pipeline to pick, say). The keys and the
+event bus token are random per run and only the hashes are written to disk.
 
 `server.bind: loopback` keeps dpkms's HTTP and gRPC listeners on
 `127.0.0.1` (the cookie bridge is on loopback anyway), so nothing on your
@@ -1024,8 +1084,9 @@ fixtures and the options, side panel and badge helpers.
 
 | Spec | Checks | State |
 | --- | --- | --- |
-| `surface` | side panel and options render; no popup; options offer "Open ctxt in" (Side panel chosen) with the Brave hint; with default settings the worker leaves the toolbar click to the browser's side panel; a stored choice that fails the check reads as side panel; the sidebar's "Open options" shows options in the panel in place of the capture form, no tab, and Back returns | runs |
-| `options` | Test connection, in the side panel with a server URL that is not valid and on the options page with a token dpkms rejects (401): the result beside the button, the field marked invalid with its message, and focused | runs |
+| `surface` | side panel and the settings root render; no popup; Open ctxt in offers Side panel (chosen) and Window, no Brave hint; with default settings the worker leaves the toolbar click to the browser's side panel; a stored choice that fails the check reads as side panel; the sidebar's "Open options" shows settings in the panel in place of the capture form, no tab, focus on their title, Back from a page to its row and from the root to the form | runs |
+| `settings` | the root, light and dark: four rows with summaries, cards in the scheme's tokens; Tab and Enter open a page, Back returns focus to its row; save bar clean, dirty, Cancel; Open ctxt in tiles, arrows, saved; Privacy: switches, domain chips, presets, review on, kept after a reload; Defaults against dpkms: profile and pipeline lists, the picker open, saved; Strict: an email in a note reaches dpkms as `<EMAIL>` | runs |
+| `options` | Test connection on the Servers page, in the side panel with a server URL that is not valid and on the options page with a token dpkms rejects (401): the result beside the button, the field marked invalid with its message, and focused | runs |
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
 | `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; Esc during Pick element: no error, no element POST; Pick element stages without a POST, Clip element sends exactly one element POST carrying the element, note and tag; Pick again replaces, Clear removes; ctxt in a popup window follows the last focused normal window and takes a route handed for it; Clip page with a mention, in a tab and in a popup window: the panel keeps "Captured.", the Recent tab and This page with the mention, no alert | runs |
@@ -1034,7 +1095,7 @@ fixtures and the options, side panel and badge helpers.
 | `sidepanel` | This page shows the captured object (named by its source URL, profile `work`) and the page's Related section | runs |
 | `offline` | a clip made while dpkms is down is delivered once it is back | runs |
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
-| `stance` | side panel picker: picked by click, key and arrow, painted from the stance tokens, sent with the capture; options: two pickers on one copy of the control stylesheet, swatches by default; picker bar (closed shadow root): picked by click, key and arrow; options Stance style saved: the open side panel's picker redraws in it; the bar opened again after Done draws the style saved meanwhile, as does the card | runs |
+| `stance` | side panel picker: picked by click, key and arrow, painted from the stance tokens, sent with the capture; settings Defaults: two pickers on one copy of the control stylesheet, faces by default; picker bar (closed shadow root): picked by click, key and arrow; options Stance style saved: the open side panel's picker redraws in it; the bar opened again after Done draws the style saved meanwhile, as does the card | runs |
 | `shell` | the panel at 380 px, light and dark: mark, server pill and gear; Capture / Recent nav (selected tab semibold, its underline on the bar's line; arrow keys walk it, focus staying on the tab); on Capture the footer at the panel's bottom with "Saving to {server} › {profile}" (40 px) and the form's submit, which submits it; Recent and settings without footer; Tab from the nav reaches a control in the view (main landmark, its tab panel no tab stop), the scroll padding is the footer's drawn height and the view's last control scrolls clear of the footer; the profile list opens from the footer, Esc back to it; the pill per state: online, connecting… (a server that never answers), token rejected, unreachable; long server and profile names cut with an ellipsis, the whole name on hover, nothing wider than the panel | runs |
 
 `pnpm typecheck` also checks `e2e/` (`e2e/tsconfig.json`).
