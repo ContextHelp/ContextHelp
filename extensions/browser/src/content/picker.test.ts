@@ -1,9 +1,10 @@
 import { userClick, userDispatch, userKey } from '../../tests/user-event';
+import { spans } from '../redact/redact';
 import { OUTLINE_CSS, PickerCancelled, buildSelector, startPicker } from './picker';
 
-declare const require: (id: string) => unknown;
 declare const __dirname: string;
-const { readFileSync } = require('node:fs') as { readFileSync(p: string, e: 'utf8'): string };
+declare const require: (id: string) => unknown;
+const { readFileSync } = require('node:fs') as { readFileSync(p: string, enc: 'utf8'): string };
 const { join } = require('node:path') as { join(...p: string[]): string };
 
 afterEach(() => {
@@ -25,45 +26,142 @@ const settled = async (p: Promise<unknown>): Promise<boolean> => {
   return done;
 };
 
+/**
+ * Whether `sel` is made of standard tag names and positions only: steps of
+ * `tag`, `tag:nth-of-type(n)` or `*:nth-child(n)` joined by ` > `.
+ */
+const positionsOnly = (sel: string): boolean =>
+  sel.split(' > ').every((step) => /^(?:[a-z][a-z0-9]*(?::nth-of-type\(\d+\))?|\*:nth-child\(\d+\))$/i.test(step));
+
 describe('buildSelector', () => {
-  it('uses tag#id when the id is unique', () => {
+  it('names a lone element by its tag', () => {
     document.body.innerHTML = '<div><table id="rainfall"><tr><td>1</td></tr></table></div>';
-    const el = document.getElementById('rainfall')!;
-    expect(buildSelector(el)).toBe('table#rainfall');
+    expect(buildSelector(document.querySelector('table')!)).toBe('table');
   });
 
-  it('builds a tag.class path and resolves to the same element', () => {
+  it('builds a path of positions that resolves to the same element', () => {
     document.body.innerHTML = `
       <div class="post"><p class="lead">a</p><p class="lead">b</p></div>
       <div class="post"><p class="lead">c</p><p class="lead">d</p></div>`;
     const target = document.querySelectorAll('p')[3];
     const sel = buildSelector(target);
+    expect(sel).toBe('div:nth-of-type(2) > p:nth-of-type(2)');
     expect(document.querySelectorAll(sel)).toHaveLength(1);
     expect(document.querySelector(sel)).toBe(target);
   });
 
-  it('escapes ids and classes that are not plain identifiers', () => {
-    document.body.innerHTML = '<div><span id="1:a.b">x</span><i class="w-1/2 md:flex">y</i></div>';
-    const span = document.querySelector('span')!;
-    const i = document.querySelector('i')!;
-    expect(document.querySelector(buildSelector(span))).toBe(span);
-    expect(document.querySelector(buildSelector(i))).toBe(i);
-  });
-
-  it('ignores a duplicated id and falls back to a path', () => {
-    document.body.innerHTML = '<section><b id="dup">1</b></section><section><b id="dup">2</b></section>';
-    const second = document.querySelectorAll('b')[1];
-    const sel = buildSelector(second);
-    expect(document.querySelector(sel)).toBe(second);
-    expect(document.querySelectorAll(sel)).toHaveLength(1);
-  });
-
-  it('walks at most 5 ancestors', () => {
+  it('stops at the first level that names one element', () => {
     document.body.innerHTML =
       '<div><div><div><div><div><div><div><span>x</span></div></div></div></div></div></div></div>';
-    const sel = buildSelector(document.querySelector('span')!);
-    expect(sel.split(' > ').length).toBeLessThanOrEqual(6);
-    expect(document.querySelector(sel)).toBe(document.querySelector('span'));
+    expect(buildSelector(document.querySelector('span')!)).toBe('span');
+  });
+
+  it('climbs to the root when nothing shorter names one element', () => {
+    const branch = '<section><div><div><div><div><div><p>x</p></div></div></div></div></div></section>';
+    document.body.innerHTML = branch + branch;
+    const target = document.querySelectorAll('p')[1];
+    const sel = buildSelector(target);
+    expect(document.querySelectorAll(sel)).toHaveLength(1);
+    expect(document.querySelector(sel)).toBe(target);
+    expect(positionsOnly(sel)).toBe(true);
+  });
+
+  it('a detached element: SelectorNotUnique', () => {
+    expect(() => buildSelector(document.createElement('p'))).toThrow(expect.objectContaining({ name: 'SelectorNotUnique' }));
+  });
+});
+
+const fixture = JSON.parse(readFileSync(join(__dirname, '..', 'redact', 'testdata', 'parity.json'), 'utf8')) as {
+  cases: { spans: { text: string }[] }[];
+};
+/** Every text the shared redaction fixture marks as a secret, once each. */
+const SECRETS = [...new Set(fixture.cases.flatMap((c) => c.spans.map((x) => x.text)))];
+
+describe('selectors carry no page values', () => {
+  /** The selector of the element marked `data-target` under `markup`, checked to name it and to be positions only. */
+  function selectorIn(markup: string): string {
+    document.body.innerHTML = `<main><p>before</p>${markup}<p>after</p></main><main><p>other</p></main>`;
+    const target = document.querySelector('[data-target]')!;
+    const sel = buildSelector(target);
+    expect(document.querySelectorAll(sel)).toHaveLength(1);
+    expect(document.querySelector(sel)).toBe(target);
+    expect(positionsOnly(sel)).toBe(true);
+    return sel;
+  }
+
+  it('never names an attribute: no [attr], no data-* value, no href, title or aria text', () => {
+    const sel = selectorIn(
+      '<p data-target data-user="jane.doe@example.com" data-token="tok_live_9f8e7d" href="/u/jane" title="Jane Doe" aria-label="Jane\'s account">x</p>', // gitleaks:allow attribute value, not a key
+    );
+    expect(sel).not.toMatch(/\[|jane|tok_|9f8e|Doe|account/i);
+  });
+
+  it.each([
+    ['a short plain id', 'id="jsmith"', 'jsmith'],
+    ['a long id', 'id="customer-account-summary-panel"', 'customer'],
+    ['a random id', 'id="a8f3c2d9"', 'a8f3'],
+    ['a lowercase random id', 'id="tok-kq7zvxbwpl"', 'kq7z'],
+    ['a numbered id', 'id="post-48213"', '48213'],
+    ['a uuid id', 'id="0f8fad5b-d9cb-469f-a165-70867728950e"', '0f8f'],
+    ['an email in an id', 'id="jane.doe@example.com"', 'jane'],
+    ['a plain class', 'class="chart"', 'chart'],
+    ['a username in a class', 'class="profile-jsmith"', 'jsmith'],
+    ['a short number in a class', 'class="pin-48"', 'pin'],
+    ['a hashed class', 'class="css-1q2w3e4"', 'css-'],
+    ['a class holding a token', 'class="ghp_abcdefghijklmnopqrstuvwxyz0123456789"', 'ghp_'],
+  ])('leaves out %s', (_name, attr, leak) => {
+    expect(selectorIn(`<p data-target ${attr}>x</p>`)).not.toContain(leak);
+  });
+
+  it('names a custom element and a custom ancestor by position, never by their tag', () => {
+    const sel = selectorIn('<user-jane-doe-4821><acct-4111111111111111><p data-target>x</p></acct-4111111111111111></user-jane-doe-4821>');
+    expect(sel).not.toMatch(/jane|4821|acct|4111/);
+    // A custom ancestor shows up as a position when the path needs it.
+    document.body.innerHTML = '<user-jane><p>a</p></user-jane><user-jane><p>b</p></user-jane>';
+    const second = document.querySelectorAll('p')[1];
+    const path = buildSelector(second);
+    expect(path).toBe('*:nth-child(2) > p');
+    expect(document.querySelector(path)).toBe(second);
+  });
+
+  it('names an unknown tag with no hyphen by position too', () => {
+    expect(selectorIn('<jsmith data-target>x</jsmith>')).not.toContain('jsmith');
+  });
+
+  it('names SVG and MathML elements by position when their name is not a known SVG one: the page writes those names', () => {
+    expect(selectorIn('<svg><janedoe42 data-target></janedoe42></svg>')).not.toContain('janedoe42');
+    expect(selectorIn('<svg><g><accttok9f3 data-target></accttok9f3></g></svg>')).not.toContain('accttok9f3');
+    expect(selectorIn('<math><mysecretname data-target>x</mysecretname></math>')).not.toContain('mysecretname');
+    // MathML has one interface for every name, known or not: every MathML element goes by position.
+    expect(selectorIn('<math data-target><mi>x</mi></math>')).not.toMatch(/\bmath\b/);
+    // A known SVG element keeps its tag (jsdom knows few SVG interfaces; svg is one).
+    expect(selectorIn('<svg data-target><g></g></svg>')).toMatch(/\bsvg$/);
+  });
+
+  it('names an element of any other namespace by position', () => {
+    document.body.innerHTML = '<main><p>before</p></main>';
+    const el = document.createElementNS('urn:x', 'jdoe');
+    el.setAttribute('data-target', '');
+    document.querySelector('main')!.append(el);
+    const sel = buildSelector(el);
+    expect(sel).not.toContain('jdoe');
+    expect(document.querySelector(sel)).toBe(el);
+    expect(positionsOnly(sel)).toBe(true);
+  });
+
+  it.each(SECRETS.map((s) => [s]))('leaves out the fixture secret %j as an id, a class, a plain-name class and a data value', (secret) => {
+    const attr = secret.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+    const plain = secret.replace(/\W+/g, '-');
+    for (const markup of [
+      `<p data-target id="${attr}">x</p>`,
+      `<p data-target class="${attr}">x</p>`,
+      `<p data-target class="p-${plain}">x</p>`,
+      `<p data-target data-v="${attr}">x</p>`,
+    ]) {
+      const sel = selectorIn(markup);
+      for (const word of secret.split(/\W+/).filter((w) => w.length >= 3)) expect(sel).not.toContain(word);
+      expect(spans(sel)).toEqual([]);
+    }
   });
 });
 

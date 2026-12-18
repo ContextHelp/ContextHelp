@@ -3,14 +3,14 @@
  * cancels. The outline lives in a closed shadow root on an
  * attribute-free host, so the page sees one bare element and nothing
  * else. Result: a CSS selector that resolves to exactly the picked
- * element, and the element as markdown.
+ * element, and the element as markdown. The selector is sent to the
+ * server, so it holds no page values: standard tag names and positions
+ * only. No id, class or attribute of the page is ever in it, and a custom
+ * or unknown tag is named by position alone.
  */
 import { cssEscape } from '../models/css';
 import { capMarkdown, htmlToMarkdown } from '../models/markdown';
 import tokensCss from '../ui/tokens.css?inline';
-
-/** Ancestors a selector path may climb above the picked element. */
-export const MAX_ANCESTORS = 5;
 
 export interface PickResult {
   selector: string;
@@ -27,7 +27,7 @@ export class PickerCancelled extends Error {
 
 export class SelectorNotUnique extends Error {
   constructor() {
-    super(`no unique selector within ${MAX_ANCESTORS} ancestors`);
+    super('no selector names only this element');
     this.name = 'SelectorNotUnique';
   }
 }
@@ -37,38 +37,53 @@ function unique(doc: Document, selector: string, el: Element): boolean {
   return hits.length === 1 && hits[0] === el;
 }
 
-/** `tag#id` when the id is unique, else `tag.class…` plus `:nth-of-type` among same-tag siblings. */
-function segment(el: Element, doc: Document): string {
+const HTML_NS = 'http://www.w3.org/1999/xhtml';
+const SVG_NS = 'http://www.w3.org/2000/svg';
+
+/**
+ * The tag a selector may name for `el`: a known HTML or SVG element's,
+ * else null. A custom element's name (it holds a hyphen), a tag the
+ * browser does not know, any MathML name (one interface for known and
+ * unknown alike) and any other namespace's name are the page's own words.
+ * Fails closed: no window to tell by, no tag.
+ */
+function standardTag(el: Element): string | null {
   const tag = el.localName;
-  if (el.id) {
-    const byId = `${tag}#${cssEscape(el.id)}`;
-    if (unique(doc, byId, el)) return byId;
-  }
-  const classes = Array.from(el.classList, (c) => `.${cssEscape(c)}`).join('');
-  const parent = el.parentElement;
-  if (!parent) return tag + classes;
-  const same = Array.from(parent.children).filter((c) => c.localName === tag);
-  const sameClass = classes ? same.filter((c) => c.matches(tag + classes)) : same;
-  if (sameClass.length <= 1) return tag + classes;
-  return `${tag}${classes}:nth-of-type(${same.indexOf(el) + 1})`;
+  if (!/^[a-z][a-z0-9]*$/i.test(tag)) return null;
+  const view = el.ownerDocument.defaultView;
+  if (!view) return null;
+  if (el.namespaceURI === HTML_NS) return el instanceof view.HTMLUnknownElement ? null : tag;
+  // An unknown SVG name gets the bare SVGElement interface; a known one, its own.
+  if (el.namespaceURI === SVG_NS) return Object.getPrototypeOf(el) === view.SVGElement.prototype ? null : tag;
+  return null;
 }
 
 /**
- * Selector for `el`: a `>` path from the element up through at most
- * {@link MAX_ANCESTORS} ancestors, cut at the first level that matches
- * exactly one element. Throws {@link SelectorNotUnique} otherwise.
+ * `el`'s step in a path: `tag`, or `tag:nth-of-type(n)` among same-tag
+ * siblings; `*:nth-child(n)` for a tag that is not standard.
+ */
+function step(el: Element): string {
+  const parent = el.parentElement;
+  const tag = standardTag(el);
+  if (!parent) return tag ?? '*';
+  const siblings = Array.from(parent.children);
+  if (!tag) return `*:nth-child(${siblings.indexOf(el) + 1})`;
+  const same = siblings.filter((c) => c.localName === el.localName);
+  return same.length <= 1 ? tag : `${tag}:nth-of-type(${same.indexOf(el) + 1})`;
+}
+
+/**
+ * Selector for `el`: a `>` path of steps from the element up, cut at the
+ * first level that matches exactly one element; the root always does.
+ * Throws {@link SelectorNotUnique} when none does (a detached element).
  */
 export function buildSelector(el: Element): string {
   const doc = el.ownerDocument;
   const parts: string[] = [];
-  let node: Element | null = el;
-  for (let depth = 0; node && depth <= MAX_ANCESTORS; depth++) {
-    const seg = segment(node, doc);
-    parts.unshift(seg);
+  for (let node: Element | null = el; node; node = node.parentElement) {
+    parts.unshift(step(node));
     const selector = parts.join(' > ');
     if (unique(doc, selector, el)) return selector;
-    if (node === doc.documentElement) break;
-    node = node.parentElement;
   }
   throw new SelectorNotUnique();
 }
