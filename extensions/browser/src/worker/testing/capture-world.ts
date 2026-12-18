@@ -95,7 +95,11 @@ export function world() {
   let duringPeek: (tabId: number) => void = () => undefined;
   /** Set: what every content script answers, as is (kind included). */
   let answer: ((tabId: number, kind: ExtractKind, opts?: ExtractOptions) => ExtractResult) | undefined;
+  const stopped: number[] = [];
   const content = {
+    async stopPick(tabId: number) {
+      stopped.push(tabId);
+    },
     async extract(tabId: number, kind: ExtractKind, opts?: ExtractOptions): Promise<ExtractResult> {
       extracted.push({ tabId, kind, ...(opts ? { opts } : {}) });
       if (answer) return answer(tabId, kind, opts);
@@ -131,6 +135,7 @@ export function world() {
       return isOwner();
     },
     ownerTimeoutMs: 20,
+    pickIdleMs: 20,
     heldPage: (tabId, url) => heldPage(tabId, url),
     embedding: (origin) => embeddings.get(origin),
     now: clock.now,
@@ -153,6 +158,7 @@ export function world() {
     factsAfterEnsure,
     ensured,
     extracted,
+    stopped,
     worker,
     embeddings,
     setDailyLimit: (n: number) => (dailyLimit = n),

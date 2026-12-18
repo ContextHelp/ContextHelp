@@ -10,7 +10,7 @@ import type {
   InboxRequest,
 } from '../api/types';
 import { sameOrigin } from '../env/server-url.ts';
-import { SERVER_CHANGED, type Capture, type CaptureStore } from '../models/captures';
+import { ElementNotSendable, elementContents, SERVER_CHANGED, type Capture, type CaptureStore } from '../models/captures';
 import {
   CAPTURE_OFF,
   CaptureOff,
@@ -23,6 +23,7 @@ import {
   selectorRedactor,
   type OutboundRules,
 } from '../models/outbound';
+import { isPositionSelector } from '../models/selection-draft';
 import { SettingsUnavailable } from '../models/settings';
 import { redactQueryValues } from '../url/list-query';
 import { CAPTURE_BACKOFF, retryAfterDelay } from './retry-delay';
@@ -165,8 +166,13 @@ export function captureRequest(
       const anchor = anchors && c.anchor ? { anchor: { ...c.anchor } } : {};
       return { method: 'captureSelection', body: { ...base, selection: body, ...anchor } };
     }
-    case 'element':
-      return { method: 'captureElement', body: { ...base, elements: [{ selector: c.selector ?? '', content: body }] } };
+    case 'element': {
+      const selectors = c.selectors ?? [];
+      // Checked again as it goes: a selector of any other shape could carry a page value.
+      if (!selectors.every(isPositionSelector)) throw new ElementNotSendable('selector is not tags and positions only');
+      const contents = elementContents(selectors, body);
+      return { method: 'captureElement', body: { ...base, elements: selectors.map((selector, i) => ({ selector, content: contents[i] })) } };
+    }
   }
 }
 
@@ -205,6 +211,8 @@ export function outboundCapture(
 /** `error` of a capture whose `attach_to` names an object the caller cannot see, or none. */
 export const ATTACH_NOT_FOUND =
   'The capture you chose to add to is gone or not shared with you, so nothing was saved. Clip again as a new capture.';
+/** `error` of an element capture that cannot go as kept (`ElementNotSendable`): it is settled, not retried. */
+export const ELEMENT_UNSENDABLE = 'This element capture cannot be sent as it was kept, so nothing was saved. Pick the elements again.';
 /** `error` of a capture whose `attach_to` names a list object (lists gain members only by item capture). */
 export const ATTACH_LIST = 'A list cannot take this capture, so nothing was saved. Clip again as a new capture.';
 
@@ -253,6 +261,10 @@ export async function submitCapture({ captures, connect }: CaptureSubmitDeps, ca
   try {
     req = outboundCapture(capture, body, rules);
   } catch (e) {
+    if (e instanceof ElementNotSendable) {
+      await captures.transition(captureId, 'rejected', { error: ELEMENT_UNSENDABLE });
+      return;
+    }
     if (!(e instanceof CaptureOff)) throw e;
     await captures.transition(captureId, 'rejected', { error: CAPTURE_OFF });
     return;

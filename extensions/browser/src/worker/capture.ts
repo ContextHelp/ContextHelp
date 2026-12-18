@@ -6,7 +6,9 @@ import { outboundCapture } from '../jobs/capture-submit';
 import type { CaptureJobs } from '../jobs/registry';
 import {
   GRANT_DENIED,
+  MAX_CAPTURE_ELEMENTS,
   ResendNeedsRecapture,
+  elementBody,
   isFeedbackList,
   isStanceValue,
   originOf,
@@ -23,15 +25,16 @@ import {
   MAX_ANCHOR_EXACT_BYTES,
   MAX_NOTE_BYTES,
   MAX_SELECTION_BYTES,
-  MAX_SELECTOR_BYTES,
+  MAX_ELEMENT_LABEL,
   MAX_TITLE_CHARS,
   codePoints,
+  isPositionSelector,
   utf8Bytes,
 } from '../models/selection-draft';
 import { CaptureRefused, checkDomain, type OutboundRules } from '../models/outbound';
 import { SETTINGS_DEFAULTS, SettingsUnavailable } from '../models/settings';
 import { profileFor, type PickedProfile } from '../server-change';
-import { LimitReached, type CaptureMeta, type CaptureRequest, type CaptureService, type PickedElement } from '../services/contracts';
+import { LimitReached, PickerIdle, type CaptureMeta, type CaptureRequest, type CaptureService, type PickedElement } from '../services/contracts';
 import { isValidMention } from '../hint';
 import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
 import { fingerprint, isCapturable, sourceKey } from '../url/normalize';
@@ -60,14 +63,34 @@ import type { GuardedStore } from './settings-store';
 /** How much of a picked element's markdown the side panel is shown (`pick`). */
 export const PICK_PREVIEW_CHARS = 280;
 
+/**
+ * How long a pick round waits for the user's click before it answers
+ * `PickerIdle` (the round stays up; the panel asks again). Under the
+ * message bus's round-trip limit (30 s), which the panel's call to the
+ * worker is held to.
+ */
+export const PICK_IDLE_MS = 20_000;
+
+/** A pick stopped before it reached the tab: it ends as the picker's own cancel does (matched by name). */
+class PickStopped extends Error {
+  override readonly name = 'PickerCancelled';
+  constructor() {
+    super('element picker cancelled');
+  }
+}
+
 /** `text`, cut to `PICK_PREVIEW_CHARS` code points with an ellipsis when longer. */
 function previewOf(text: string): string {
   const cps = [...text.trim()];
   return cps.length > PICK_PREVIEW_CHARS ? `${cps.slice(0, PICK_PREVIEW_CHARS).join('')}…` : cps.join('');
 }
 
-/** A picked element's selector as a request may name it: non-blank text within `MAX_SELECTOR_BYTES`. */
-const isSelector = (v: unknown): v is string => typeof v === 'string' && v.trim() !== '' && utf8Bytes(v) <= MAX_SELECTOR_BYTES;
+/** A picked element's selector as a request may name it: the picker's shape, tag names and positions, within `MAX_SELECTOR_BYTES`. */
+const isSelector = isPositionSelector;
+
+/** Picked elements as a request may name them: 1 to `MAX_CAPTURE_ELEMENTS` selectors, none repeated. */
+const isSelectorList = (v: unknown): v is string[] =>
+  Array.isArray(v) && v.length > 0 && v.length <= MAX_CAPTURE_ELEMENTS && v.every(isSelector) && new Set(v).size === v.length;
 
 /** Access to the tab's site is not held (`readyTab`); `site` is its URL, kept only as an origin. */
 class Denied extends Error {
@@ -154,6 +177,8 @@ export interface TabAccess {
  */
 export interface ExtractOptions {
   selector?: string;
+  /** Element without `selector`: the side panel's staged list, drawn while the user picks. */
+  staged?: string[];
   frameId?: number;
   /**
    * With `selector`: the element must be a block the readable page drops,
@@ -167,6 +192,8 @@ export interface ContentClient {
   extract(tabId: number, kind: ExtractKind, opts?: ExtractOptions): Promise<ExtractResult>;
   /** The tab's selection, bounded and checked; null when the tab did not answer (`ContentTabs.selection`). */
   selection(tabId: number): Promise<SelectionPeek | null>;
+  /** Ends the side panel's pick in progress in the tab; resolves either way. */
+  stopPick(tabId: number): Promise<void>;
 }
 
 /**
@@ -303,6 +330,8 @@ export interface CaptureWorkerDeps {
   embedding?: (origin: string) => Embedding | undefined;
   /** `OWNER_CHECK_TIMEOUT_MS` unless set (tests). */
   ownerTimeoutMs?: number;
+  /** `PICK_IDLE_MS` unless set (tests). */
+  pickIdleMs?: number;
   now?: () => number;
 }
 
@@ -314,7 +343,7 @@ function bodyOf(r: ExtractResult, pipeline: string | undefined): string {
     case 'selection':
       return r.selection ?? '';
     case 'element':
-      return r.content ?? '';
+      return elementBody([r.content ?? '']);
   }
 }
 
@@ -438,6 +467,23 @@ function within<T>(p: Promise<T>, ms: number, fallback: T): Promise<T> {
   });
 }
 
+/** `p`, or `PickerIdle` once `ms` pass first; `p` settling later is dropped. */
+function idleAfter<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(new PickerIdle()), ms);
+    p.then(
+      (v) => {
+        clearTimeout(timer);
+        resolve(v);
+      },
+      (e: unknown) => {
+        clearTimeout(timer);
+        reject(e);
+      },
+    );
+  });
+}
+
 /**
  * Capture staging and submit, served by the worker to extension pages. A
  * gesture names a tab and a kind; the worker reads the tab's facts from the
@@ -460,14 +506,16 @@ export class CaptureWorker implements CaptureService {
   private readonly now: () => number;
   /** The tail of the stages running per profile and server origin. */
   private readonly staging = new Map<string, Promise<unknown>>();
+  /** The pick on its way to each tab; `stopPick` takes it out, so it never reaches the page. */
+  private readonly picks = new Map<number, object>();
 
   constructor(private readonly deps: CaptureWorkerDeps) {
     this.now = deps.now ?? Date.now;
   }
 
-  async request({ kind, tabId, meta, selector }: CaptureRequest): Promise<{ captureId: string }> {
+  async request({ kind, tabId, meta, selectors }: CaptureRequest): Promise<{ captureId: string }> {
     if (meta.stance !== undefined && !isStanceValue(meta.stance)) throw new TypeError('capture: invalid stance');
-    if (selector !== undefined && (kind !== 'element' || !isSelector(selector))) throw new TypeError('capture: invalid selector');
+    if (selectors !== undefined && (kind !== 'element' || !isSelectorList(selectors))) throw new TypeError('capture: invalid selectors');
     const s = await this.deps.settings();
     // Stamped here from the settings, never from the caller.
     const serverOrigin = originOf(s.serverUrl);
@@ -489,13 +537,51 @@ export class CaptureWorker implements CaptureService {
       return { captureId: refused.id };
     }
 
-    // A picked element is read again where it was picked: the top frame.
-    const r = await this.deps.content.extract(tabId, kind, ...(selector !== undefined ? [{ selector, frameId: 0 }] : []));
-    if (selector !== undefined && r.selector !== selector) throw new CaptureRefused('origin');
-    return this.stageRead({ ...r, kind }, url, common, s, tabId);
+    if (selectors === undefined) {
+      const r = await this.deps.content.extract(tabId, kind);
+      return this.stageRead({ ...r, kind }, url, common, s, tabId);
+    }
+    // Picked elements are read again where they were picked, the top
+    // frame, in order; an answer for any other element refuses them all.
+    const reads: ExtractResult[] = [];
+    for (const selector of selectors) {
+      const r = await this.deps.content.extract(tabId, 'element', { selector, frameId: 0 });
+      if (r.kind !== 'element' || r.selector !== selector) throw new CaptureRefused('origin');
+      if (!isCapturable(r.url) || originOfPage(r.url) !== originOfPage(url)) throw new CaptureRefused('origin');
+      reads.push(r);
+    }
+    return this.stageElements(reads, url, common, s, tabId);
   }
 
-  async pick(tabId: number): Promise<PickedElement> {
+  /** Stage the elements read from the page at `url`, in order, as one element capture. */
+  private async stageElements(reads: ExtractResult[], url: string, common: Common, s: CaptureSettings, tabId: number) {
+    const selectors = reads.map((r) => r.selector ?? '');
+    const pipeline = pipelineOf('element', url, stampedPipeline(s));
+    const input: NewCapture = {
+      ...common,
+      kind: 'element',
+      url,
+      title: reads[0].title,
+      sourceKey: await sourceKey('element', url, selectors.join('\n')),
+      fingerprint: '',
+      ...(pipeline ? { pipeline } : {}),
+      selectors,
+    };
+    return this.stageInput(input, elementBody(reads.map((r) => r.content ?? '')), s, tabId);
+  }
+
+  async pick(tabId: number, staged: string[] = []): Promise<PickedElement> {
+    if (!(Array.isArray(staged) && (staged.length === 0 || isSelectorList(staged)))) throw new TypeError('capture: invalid staged list');
+    const me = {};
+    this.picks.set(tabId, me);
+    try {
+      return await this.pickOnce(tabId, staged, me);
+    } finally {
+      if (this.picks.get(tabId) === me) this.picks.delete(tabId);
+    }
+  }
+
+  private async pickOnce(tabId: number, staged: string[], me: object): Promise<PickedElement> {
     const s = await this.deps.settings();
     const serverOrigin = originOf(s.serverUrl);
     let url: string;
@@ -505,10 +591,27 @@ export class CaptureWorker implements CaptureService {
       // Nothing is staged, so nothing is kept: the refusal itself.
       throw e instanceof Denied ? new GrantDenied() : e;
     }
-    const r = await this.deps.content.extract(tabId, 'element');
-    if (r.kind !== 'element' || !r.selector) throw new CaptureRefused('origin');
+    // Stopped while on its way: the page is not asked.
+    if (this.picks.get(tabId) !== me) throw new PickStopped();
+    // The top frame, where the elements are read again on capture.
+    const r = await idleAfter(
+      this.deps.content.extract(tabId, 'element', { staged: [...staged], frameId: 0 }),
+      this.deps.pickIdleMs ?? PICK_IDLE_MS,
+    );
+    // A selector not of the picker's shape is no answer of ours: it is never shown or kept.
+    if (r.kind !== 'element' || !isSelector(r.selector)) throw new CaptureRefused('origin');
     if (!isCapturable(r.url) || originOfPage(r.url) !== originOfPage(url)) throw new CaptureRefused('origin');
-    return { selector: r.selector, url, title: r.title, preview: previewOf(r.content ?? '') };
+    // Format characters (bidi overrides, zero-width) dropped: shown as the page wrote it, never reordered.
+    const shown = typeof r.label === 'string' ? r.label.replace(/\p{Cf}/gu, '') : '';
+    const label = shown ? [...shown].slice(0, MAX_ELEMENT_LABEL).join('') : 'element';
+    const at = r.stagedIndex;
+    const stagedIndex = Number.isInteger(at) && (at as number) >= 0 && (at as number) < staged.length ? { stagedIndex: at } : {};
+    return { selector: r.selector, url, title: r.title, preview: previewOf(r.content ?? ''), label, ...stagedIndex };
+  }
+
+  async stopPick(tabId: number): Promise<void> {
+    this.picks.delete(tabId);
+    await this.deps.content.stopPick(tabId);
   }
 
   /**
@@ -785,7 +888,7 @@ export class CaptureWorker implements CaptureService {
       fingerprint: '',
       ...(pipeline ? { pipeline } : {}),
       ...(kind === 'selection' && r.anchor ? { anchor: { ...r.anchor } } : {}),
-      ...(kind === 'element' && r.selector ? { selector: r.selector } : {}),
+      ...(kind === 'element' && r.selector ? { selectors: [r.selector] } : {}),
     };
     return this.stageInput(input, body, s, tabId);
   }

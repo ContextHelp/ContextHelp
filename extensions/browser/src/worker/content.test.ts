@@ -4,6 +4,7 @@ import {
   CONTENT_EXTRACT,
   CONTENT_ITEMS,
   CONTENT_PAINT,
+  CONTENT_PICK_STOP,
   CONTENT_PREVIEW,
   CONTENT_SELECTION,
   CONTENT_UNMARK,
@@ -47,6 +48,26 @@ describe('contentClient', () => {
     const { bus, sent } = fakeBus({ ...PAGE, kind: 'element', selector: 'main' });
     await contentClient(bus, new CardGestures()).extract(4, 'element');
     expect(sent[0].options).toEqual({ target: { tabId: 4 }, maxReplays: 0, timeoutMs: PICK_TIMEOUT_MS });
+  });
+
+  it("the side panel's pick: the staged list to the top frame, waiting for the user", async () => {
+    const { bus, sent } = fakeBus({ ...PAGE, kind: 'element', selector: 'main' });
+    await contentClient(bus, new CardGestures()).extract(4, 'element', { staged: ['figure', 'table'], frameId: 0 });
+    expect(sent).toEqual([
+      {
+        type: CONTENT_EXTRACT,
+        data: { kind: 'element', staged: ['figure', 'table'] },
+        options: { target: { tabId: 4, frameId: 0 }, maxReplays: 0, timeoutMs: PICK_TIMEOUT_MS },
+      },
+    ]);
+  });
+
+  it("stopPick: the panel's Done picking to the tab's top frame; no answer is no error", async () => {
+    const { bus, sent } = fakeBus({ ok: true });
+    await contentClient(bus, new CardGestures()).stopPick(4);
+    expect(sent).toEqual([{ type: CONTENT_PICK_STOP, data: {}, options: { target: { tabId: 4, frameId: 0 }, maxReplays: 0 } }]);
+    const failing = { send: async () => Promise.reject(new Error('no content script')) } as unknown as MessageBus<ContentProtocol>;
+    await expect(contentClient(failing, new CardGestures()).stopPick(4)).resolves.toBeUndefined();
   });
 
   it('capture mode: an element by selector, in the top frame, with no pick wait', async () => {

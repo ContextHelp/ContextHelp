@@ -8,14 +8,29 @@
  * only. No id, class or attribute of the page is ever in it, and a custom
  * or unknown tag is named by position alone.
  */
-import { cssEscape } from '../models/css';
 import { capMarkdown, htmlToMarkdown } from '../models/markdown';
-import tokensCss from '../ui/tokens.css?inline';
+import { MAX_ELEMENT_LABEL } from '../models/selection-draft';
 
 export interface PickResult {
   selector: string;
+  /** How the side panel names the element (`elementLabel`); shown there, never sent. */
+  label: string;
   markdown: string;
   truncated: boolean;
+}
+
+
+/**
+ * How the element is named to the user: its tag and its first class, as
+ * `figure.chart`. Page words, so for display only (the side panel's staged
+ * list, the numbered labels on the page); the selector sent stays
+ * positions only.
+ */
+export function elementLabel(el: Element): string {
+  const first = el.classList[0];
+  const label = first ? `${el.localName}.${first}` : el.localName;
+  const cps = [...label];
+  return cps.length > MAX_ELEMENT_LABEL ? `${cps.slice(0, MAX_ELEMENT_LABEL - 1).join('')}…` : label;
 }
 
 export class PickerCancelled extends Error {
@@ -88,14 +103,15 @@ export function buildSelector(el: Element): string {
   throw new SelectorNotUnique();
 }
 
-/** The outline's sheet: the theme tokens, then the outline in --picker-outline. */
-export const OUTLINE_CSS = `${tokensCss}
+// The hovered element: a dashed ink outline on a faint tint, apart from
+// the solid outlines of elements already staged, with a white halo so it
+// shows on a dark page too. Literals: this root holds no token sheet.
+const OUTLINE_CSS = `
 :host { all: initial; }
 div {
   position: fixed; pointer-events: none; z-index: 2147483647; display: none;
-  box-sizing: border-box; border: 2px solid var(--picker-outline);
-  background: color-mix(in srgb, var(--picker-outline) 12%, transparent);
-  border-radius: 2px;
+  box-sizing: border-box; border: 2px dashed #1b2430; background: rgb(27 36 48 / 0.05);
+  box-shadow: 0 0 0 2px #ffffff; border-radius: 2px;
 }`;
 
 let active: (() => void) | undefined;
@@ -160,7 +176,7 @@ export function startPicker(options: PickerOptions = {}): Promise<PickResult> {
       cleanup();
       try {
         const selector = buildSelector(el);
-        resolve({ selector, ...elementMarkdown(el) });
+        resolve({ selector, label: elementLabel(el), ...elementMarkdown(el) });
       } catch (err) {
         reject(err);
       }

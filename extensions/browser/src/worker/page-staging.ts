@@ -19,6 +19,7 @@ import {
   MAX_SELECTOR_BYTES,
   MAX_TITLE_CHARS,
   codePoints,
+  isPositionSelector,
   utf8Bytes,
 } from '../models/selection-draft';
 
@@ -138,12 +139,16 @@ export function checkSelectionDraft(d: unknown): SelectionDraft {
   return { selection: v.selection, title: v.title, ...common, ...(anchor ? { anchor } : {}) };
 }
 
-/** Pick element's draft: a selector within `MAX_SELECTOR_BYTES`, else `DraftTooLarge`. */
+/**
+ * Pick element's draft: a selector of the picker's tags-and-positions
+ * shape, within `MAX_SELECTOR_BYTES` (else `DraftTooLarge`).
+ */
 export function checkElementDraft(d: unknown): ElementDraft {
   const v = fieldsOf(d);
   if (!isText(v.selector) || !v.selector.trim()) invalid('selector');
   const common = stanceAndNote(v);
   if (utf8Bytes(v.selector) > MAX_SELECTOR_BYTES) throw new DraftTooLarge('selector');
+  if (!isPositionSelector(v.selector)) invalid('selector');
   return { selector: v.selector, ...common };
 }
 

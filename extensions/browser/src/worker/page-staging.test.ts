@@ -8,6 +8,7 @@
  * counted or sent until "Capture N".
  */
 import type { ExtractResult } from '../content/protocol';
+import { elementBody } from '../models/captures';
 import { CaptureOff, CaptureRefused } from '../models/outbound';
 import { MAX_MARKDOWN_BYTES } from '../models/markdown';
 import { MAX_NOTE_BYTES } from '../models/selection-draft';
@@ -56,13 +57,13 @@ describe('stageElement: Pick element in capture mode', () => {
       state: 'pending',
       url: TAB_URL,
       title: 'A post',
-      selector: SELECTOR,
+      selectors: [SELECTOR],
       stance: 'agree',
       note: 'why',
       serverOrigin: SERVER,
       sourceKey: await sourceKey('element', TAB_URL, SELECTOR),
     });
-    expect(await w.captures.body(captureId)).toBe(TABLE.content);
+    expect(await w.captures.body(captureId)).toBe(elementBody([TABLE.content!]));
     // The content script is already there: the tab is not made ready again.
     expect(w.ensured).toEqual([]);
   });
@@ -99,7 +100,7 @@ describe('stageElement: Pick element in capture mode', () => {
     } as ElementDraft;
     const { captureId } = await w.worker.stageElement(FROM, planted);
     const c = (await w.captures.get(captureId))!;
-    expect(await w.captures.body(captureId)).toBe(TABLE.content);
+    expect(await w.captures.body(captureId)).toBe(elementBody([TABLE.content!]));
     expect(c).toMatchObject({ title: 'A post', url: TAB_URL, hints: [] });
     expect(JSON.stringify(c)).not.toContain('planted');
     expect(JSON.stringify(c)).not.toContain('Planted');
@@ -121,6 +122,8 @@ describe('stageElement: Pick element in capture mode', () => {
   it.each<[string, unknown]>([
     ['a selector that is not text', { stance: null, selector: 7 }],
     ['an empty selector', { stance: null, selector: '  ' }],
+    ['a selector with an id', { stance: null, selector: '#user-jane' }],
+    ['a selector with a class', { stance: null, selector: 'main > table.account-jsmith' }],
     ['no selector', { stance: null }],
     ['a stance outside the five', { selector: SELECTOR, stance: 'maybe' }],
     ['a note that is not text', { selector: SELECTOR, stance: null, note: 3 }],

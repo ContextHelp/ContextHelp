@@ -88,7 +88,7 @@ async function world() {
     jobs,
     tabs: { ensure: async () => undefined },
     tabInfo: { get: async (id) => ({ url: pages.get(id)?.url, incognito: false }) },
-    content: { extract: async (id, kind) => ({ ...pages.get(id)!, kind }), selection: async () => null },
+    content: { extract: async (id, kind) => ({ ...pages.get(id)!, kind }), selection: async () => null, stopPick: async () => undefined },
     settings: () => readCaptureSettings({ ...s, activeProfile, rules: apiDeps.rules }),
     server: async () => {
       throw new Error('unused');

@@ -1,6 +1,7 @@
 import type { MessageBus } from '@exo/types';
 import {
   CONTENT_EXTRACT,
+  CONTENT_PICK_STOP,
   CONTENT_ITEMS,
   CONTENT_OPEN_CARD,
   CONTENT_PAINT,
@@ -136,12 +137,17 @@ export function contentClient(
     async unpaint(tabId: number) {
       await bus.send(CONTENT_UNPAINT, {}, { target: { tabId, frameId: 0 }, maxReplays: 0 });
     },
-    async extract(tabId: number, kind: ExtractKind, { selector, frameId, dropped }: ExtractOptions = {}) {
+    async extract(tabId: number, kind: ExtractKind, { selector, frameId, dropped, staged }: ExtractOptions = {}) {
       // A named element is read at once; only the picker waits for a click.
       const picks = kind === 'element' && selector === undefined;
       const r = await bus.send(
         CONTENT_EXTRACT,
-        { kind, ...(selector !== undefined ? { selector } : {}), ...(dropped ? { dropped } : {}) },
+        {
+          kind,
+          ...(selector !== undefined ? { selector } : {}),
+          ...(dropped ? { dropped } : {}),
+          ...(staged !== undefined ? { staged: [...staged] } : {}),
+        },
         {
           target: { tabId, ...(frameId !== undefined ? { frameId } : {}) },
           maxReplays: 0,
@@ -150,6 +156,13 @@ export function contentClient(
       );
       if (r.kind !== kind) throw new Error(`content: asked for ${kind}, got ${String(r.kind)}`);
       return r;
+    },
+    async stopPick(tabId: number) {
+      try {
+        await bus.send(CONTENT_PICK_STOP, {}, { target: { tabId, frameId: 0 }, maxReplays: 0 });
+      } catch {
+        // No picker in the tab, or no content script: nothing to stop.
+      }
     },
     async items(tabId: number, op: ItemsRequest['op'], opts?: { confirmed?: boolean }) {
       try {

@@ -10,12 +10,13 @@ import {
   type FakeClock,
 } from '@exo/testing';
 import { createApiClient } from '../api/client';
-import { createCaptureStore, type CaptureStore, type NewCapture } from '../models/captures';
+import { ElementNotSendable, createCaptureStore, elementBody, type Capture, type CaptureStore, type NewCapture } from '../models/captures';
 import type { DayCounter } from '../models/day-counter';
 import { seededCaptureCounter } from '../worker/testing/day-counter';
 import { CAPTURE_OFF, type OutboundRules } from '../models/outbound';
 import {
   ATTACH_LIST,
+  ELEMENT_UNSENDABLE,
   ATTACH_NOT_FOUND,
   CAPTURE_SUBMIT,
   CaptureSubmit,
@@ -978,10 +979,25 @@ describe('outbound rules on every attempt', () => {
     expect(await w.captures.get(c.id)).toMatchObject({ state: 'rejected', error: CAPTURE_OFF });
   });
 
+  it.each<[string, NewCapture, string]>([
+    ['queued in the older one-selector shape', { ...SELECTION, kind: 'element' }, 'the element as markdown'],
+    ['with a selector of page values', { ...SELECTION, kind: 'element', selectors: ['#user-jane'] }, elementBody(['text'])],
+    ['with contents that do not match its selectors', { ...SELECTION, kind: 'element', selectors: ['main', 'p'] }, elementBody(['one'])],
+  ])('an element capture %s: rejected once, in words, never retried or sent', async (_name, input, body) => {
+    const w = world();
+    const c = await staged(w, input, body);
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'rejected', error: ELEMENT_UNSENDABLE });
+    expect(ELEMENT_UNSENDABLE).toBe('This element capture cannot be sent as it was kept, so nothing was saved. Pick the elements again.');
+    await advance(w, HOUR);
+    expect(w.server.calls).toEqual([]);
+  });
+
   it.each([
     ['selection', { kind: 'selection' as const }, 'selection'],
     ['page', { kind: 'page' as const }, 'content'],
-    ['element', { kind: 'element' as const, selector: 'main' }, 'elements.0.content'],
+    ['element', { kind: 'element' as const, selectors: ['main'] }, 'elements.0.content'],
     ['note', { kind: 'note' as const }, 'content'],
   ])('%s: text fields redacted with the bundled rules and the exact text', async (_, kind, field) => {
     const w = world();
@@ -989,7 +1005,7 @@ describe('outbound rules on every attempt', () => {
     const c = await staged(
       w,
       { ...SELECTION, ...kind, title: `${CUSTOM} memo`, note: `token ${GH}`, hints: [CUSTOM], mentions: [] },
-      `text with ${CUSTOM} and 123-45-6789`,
+      kind.kind === 'element' ? elementBody([`text with ${CUSTOM} and 123-45-6789`]) : `text with ${CUSTOM} and 123-45-6789`,
     );
     await w.jobs.submit([c.id]);
     await w.jobs.settled();
@@ -1051,6 +1067,11 @@ describe('outbound rules on every attempt', () => {
 
 const ANCHOR = { exact: 'the quote', prefix: 'before ', suffix: ' after' };
 
+/** `captureRequest` for any kind: an element capture gets one selector and `body` as its one content. */
+function requestOf(c: Capture, body: string, opts?: Parameters<typeof captureRequest>[2]) {
+  return c.kind === 'element' ? captureRequest({ selectors: ['main'], ...c }, elementBody([body]), opts) : captureRequest(c, body, opts);
+}
+
 describe('captureRequest', () => {
   const base = {
     ...SELECTION,
@@ -1081,11 +1102,11 @@ describe('captureRequest', () => {
 
   it('carries the sitting id on every capture kind; a capture outside a sitting sends none', () => {
     for (const kind of ['page', 'selection', 'element'] as const) {
-      expect(captureRequest({ ...base, kind }, 'x').body).toMatchObject({ sitting_id: 'sit-1' });
-      expect(captureRequest({ ...base, kind, sittingId: '' }, 'x').body).not.toHaveProperty('sitting_id');
+      expect(requestOf({ ...base, kind }, 'x').body).toMatchObject({ sitting_id: 'sit-1' });
+      expect(requestOf({ ...base, kind, sittingId: '' }, 'x').body).not.toHaveProperty('sitting_id');
     }
     // The inbox route has no such field.
-    expect(captureRequest({ ...base, kind: 'note' }, 'x').body).not.toHaveProperty('sitting_id');
+    expect(requestOf({ ...base, kind: 'note' }, 'x').body).not.toHaveProperty('sitting_id');
   });
 
   it('page omits empty optional fields', () => {
@@ -1110,7 +1131,7 @@ describe('captureRequest', () => {
       ['selection', 'captureSelection'],
       ['element', 'captureElement'],
     ] as const) {
-      expect(captureRequest({ ...base, kind, mentions }, 'text')).toMatchObject({ method, body: { mentions } });
+      expect(requestOf({ ...base, kind, mentions }, 'text')).toMatchObject({ method, body: { mentions } });
     }
   });
 
@@ -1118,7 +1139,7 @@ describe('captureRequest', () => {
     expect(SEND_SUGGESTIONS_FEEDBACK).toBe(false);
     const suggestionsFeedback = [{ value: 'go', kind: 'tag' as const, accepted: true }];
     for (const kind of ['page', 'selection', 'element', 'note'] as const) {
-      expect(captureRequest({ ...base, kind, suggestionsFeedback }, 'text').body).not.toHaveProperty('suggestions_feedback');
+      expect(requestOf({ ...base, kind, suggestionsFeedback }, 'text').body).not.toHaveProperty('suggestions_feedback');
     }
   });
 
@@ -1126,12 +1147,12 @@ describe('captureRequest', () => {
     const suggestionsFeedback = [{ value: 'go', kind: 'tag' as const, accepted: true }];
     const on = { suggestionsFeedback: true };
     for (const kind of ['page', 'selection', 'element'] as const) {
-      expect(captureRequest({ ...base, kind, suggestionsFeedback }, 'text', on).body).toMatchObject({
+      expect(requestOf({ ...base, kind, suggestionsFeedback }, 'text', on).body).toMatchObject({
         suggestions_feedback: suggestionsFeedback,
       });
     }
-    expect(captureRequest({ ...base, kind: 'note', suggestionsFeedback }, 'text', on).body).not.toHaveProperty('suggestions_feedback');
-    expect(captureRequest({ ...base, kind: 'page', suggestionsFeedback: [] }, 'text', on).body).not.toHaveProperty('suggestions_feedback');
+    expect(requestOf({ ...base, kind: 'note', suggestionsFeedback }, 'text', on).body).not.toHaveProperty('suggestions_feedback');
+    expect(requestOf({ ...base, kind: 'page', suggestionsFeedback: [] }, 'text', on).body).not.toHaveProperty('suggestions_feedback');
   });
 
   it('carries the pipeline the capture was staged with', () => {
@@ -1147,13 +1168,38 @@ describe('captureRequest', () => {
     expect(body).not.toHaveProperty('pipeline');
   });
 
-  it('element: one element of the selector and its content, no top-level selector or content', () => {
-    const { method, body } = captureRequest({ ...base, kind: 'element', selector: 'main > table' }, '| a |');
+  it('element: one element per selector with its content, in order, no top-level selector or content', () => {
+    const { method, body } = captureRequest(
+      { ...base, kind: 'element', selectors: ['main > table', 'figure', 'blockquote'] },
+      elementBody(['| a |', 'chart', 'a quote']),
+    );
     expect(method).toBe('captureElement');
-    expect(body).toMatchObject({ elements: [{ selector: 'main > table', content: '| a |' }] });
+    expect(body).toMatchObject({
+      elements: [
+        { selector: 'main > table', content: '| a |' },
+        { selector: 'figure', content: 'chart' },
+        { selector: 'blockquote', content: 'a quote' },
+      ],
+    });
     expect(body).not.toHaveProperty('selector');
     expect(body).not.toHaveProperty('content');
   });
+
+  it.each([
+    ['not a list', 'para text'],
+    ['fewer contents than selectors', elementBody(['one'])],
+    ['more contents than selectors', elementBody(['one', 'two', 'three'])],
+    ['a content that is not text', JSON.stringify(['one', 2])],
+  ])('element: a body with %s is an error, nothing built', (_name, body) => {
+    expect(() => captureRequest({ ...base, kind: 'element', selectors: ['a', 'b'] }, body)).toThrow(ElementNotSendable);
+  });
+
+  it.each([['#user-jane'], ['main > p.account-jsmith'], ['p[data-token="x"]'], ['main > user-card']])(
+    'element: a selector %j that is not tags and positions only is an error, nothing built',
+    (selector) => {
+      expect(() => captureRequest({ ...base, kind: 'element', selectors: [selector] }, elementBody(['x']))).toThrow(ElementNotSendable);
+    },
+  );
 
   it('anchors are held back: a selection with an anchor sends no anchor field', () => {
     expect(SEND_ANCHORS).toBe(false);
@@ -1386,7 +1432,7 @@ describe('element capture: the body the server decodes', () => {
     kind: 'element' as const,
     url: 'https://example.com/report',
     title: 'Q3 report',
-    selector: 'main > table:nth-of-type(1)',
+    selectors: ['main > table:nth-of-type(1)'],
     sourceKey: 'ext:example.com/report#el-0123456789abcdef',
     fingerprint: 'f'.repeat(64),
     hints: ['finance'],
@@ -1408,46 +1454,35 @@ describe('element capture: the body the server decodes', () => {
   const TABLE = '| a | b |\n|---|---|\n| 1 | 2 |';
 
   it('every field an element capture can send, as the shared contract body', () => {
-    expect(captureRequest(ELEMENT_CAPTURE, TABLE, { suggestionsFeedback: true })).toEqual({ method: 'captureElement', body: CONTRACT });
+    expect(captureRequest(ELEMENT_CAPTURE, elementBody([TABLE]), { suggestionsFeedback: true })).toEqual({
+      method: 'captureElement',
+      body: CONTRACT,
+    });
   });
 
   it('the redacted body keeps that shape, the element content redacted', () => {
     const rules = { ...w0rules(), redactCustom: ['Nightjar'] };
-    const { body } = outboundCapture(ELEMENT_CAPTURE, `${TABLE} Nightjar`, rules);
-    expect(body).toMatchObject({ elements: [{ selector: ELEMENT_CAPTURE.selector, content: `${TABLE} [REDACTED]` }] });
+    const { body } = outboundCapture(ELEMENT_CAPTURE, elementBody([`${TABLE} Nightjar`]), rules);
+    expect(body).toMatchObject({ elements: [{ selector: ELEMENT_CAPTURE.selectors[0], content: `${TABLE} [REDACTED]` }] });
     expect(Object.keys(body).sort()).toEqual(Object.keys(CONTRACT).filter((k) => k !== 'suggestions_feedback').sort());
   });
 
-  it('Strict: personal data in the selector gives way to its label, escaped; the rest of the selector stays', () => {
+  it('Strict: a selector carrying personal data (an id, a class) never leaves: only tags and positions are sent', () => {
     const rules = { ...w0rules(), redactPreset: 'strict' as const };
     const selector = 'main > a#jane\\@example\\.com.ip-10\\.0\\.0\\.1:nth-of-type(2)';
-    const { body } = outboundCapture({ ...ELEMENT_CAPTURE, selector }, TABLE, rules);
-    expect(body).toMatchObject({ elements: [{ selector: 'main > a#\\<EMAIL\\>.ip-\\<IP\\>:nth-of-type(2)' }] });
+    expect(() => outboundCapture({ ...ELEMENT_CAPTURE, selectors: [selector] }, elementBody([TABLE]), rules)).toThrow(ElementNotSendable);
   });
 
   it('Strict: a selector with no personal data leaves as built', () => {
     const rules = { ...w0rules(), redactPreset: 'strict' as const };
-    const { body } = outboundCapture(ELEMENT_CAPTURE, TABLE, rules);
-    expect(body).toMatchObject({ elements: [{ selector: ELEMENT_CAPTURE.selector }] });
-  });
-
-  it('an element capture queued before this shape (record: kind, selector; body stored apart) is posted as elements[]', async () => {
-    const w = world();
-    const c = await staged(w, { ...SELECTION, kind: 'element', selector: 'main > p' }, 'para text');
-    await w.jobs.submit([c.id]);
-    await w.jobs.settled();
-    expect(posts(w)).toHaveLength(1);
-    expect(posts(w)[0].path).toBe('/api/v1/capture/element');
-    expect(posts(w)[0].body).toMatchObject({ elements: [{ selector: 'main > p', content: 'para text' }] });
-    expect(posts(w)[0].body).not.toHaveProperty('selector');
-    expect(posts(w)[0].body).not.toHaveProperty('content');
-    expect(await w.captures.get(c.id)).toMatchObject({ state: 'sent' });
+    const { body } = outboundCapture(ELEMENT_CAPTURE, elementBody([TABLE]), rules);
+    expect(body).toMatchObject({ elements: [{ selector: ELEMENT_CAPTURE.selectors[0] }] });
   });
 
   it('a refusal naming the element (details.index, details.field) is rejected with the server message', async () => {
     const w = world();
     w.server.mode = 'element-refused';
-    const c = await staged(w, { ...SELECTION, kind: 'element', selector: 'main' }, 'x');
+    const c = await staged(w, { ...SELECTION, kind: 'element', selectors: ['main'] }, elementBody(['x']));
     await w.jobs.submit([c.id]);
     await w.jobs.settled();
     await advance(w, HOUR);

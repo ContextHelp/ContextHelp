@@ -5,15 +5,17 @@
  * "Capture N" sends it through the real job runtime and API client to a
  * fake server. Every body is asserted as posted.
  */
+import { createBus, createMemoryHub, createMemoryTransport } from '@exo/messaging';
 import { createFakeAlarms, createFakeClock, createMemoryStorageAdapter, type FakeClock } from '@exo/testing';
 import { createApiClient } from '../api/client';
 import type { ExtractKind, ExtractResult } from '../content/protocol';
 import { createCaptureJobs, type CaptureJobs } from '../jobs/registry';
-import { createCaptureStore, GRANT_DENIED, type CaptureStore, type Stance } from '../models/captures';
+import { createCaptureStore, GRANT_DENIED, MAX_CAPTURE_ELEMENTS, type CaptureStore, type Stance } from '../models/captures';
+import { MAX_ELEMENT_LABEL, MAX_SELECTOR_BYTES } from '../models/selection-draft';
 import { DAILY_CAPTURE_LIMIT } from '../models/daily-limit';
 import { CaptureOff, CaptureRefused, type OutboundRules } from '../models/outbound';
 import type { PickedProfile } from '../server-change';
-import { NotImplemented, isLimitReached, type CaptureMeta } from '../services/contracts';
+import { NotImplemented, PickerIdle, isLimitReached, type CaptureMeta } from '../services/contracts';
 import { fingerprint, normalizeUrl, sourceKey } from '../url/normalize';
 import { lookupQuery, lookupTerms, lookupUrl } from './lookup';
 import {
@@ -28,6 +30,7 @@ import {
   DEDUPE_WINDOW_MS,
   GrantDenied,
   PENDING_CAPTURE_LIMIT,
+  PICK_IDLE_MS,
   PICK_PREVIEW_CHARS,
   StagingFull,
   readCaptureSettings,
@@ -1423,13 +1426,57 @@ describe('pick: the side panel picks an element, nothing staged', () => {
   it('starts the picker in the tab once ready and answers the element; nothing stored, nothing sent', async () => {
     const w = world();
     w.pages.set(7, ELEMENT);
-    const picked = await w.worker.pick(7);
-    expect(picked).toEqual({ selector: ELEMENT.selector, url: ELEMENT.url, title: 'A post', preview: ELEMENT.content });
+    w.pages.set(7, { ...ELEMENT, label: 'table.data' });
+    const picked = await w.worker.pick(7, ['figure']);
+    expect(picked).toEqual({ selector: ELEMENT.selector, url: ELEMENT.url, title: 'A post', preview: ELEMENT.content, label: 'table.data' });
     expect(w.ensured).toEqual([7]);
-    expect(w.extracted).toEqual([{ tabId: 7, kind: 'element' }]);
+    expect(w.extracted).toEqual([{ tabId: 7, kind: 'element', opts: { staged: ['figure'], frameId: 0 } }]);
     expect(await w.captures.list()).toEqual([]);
     await w.jobs.settled();
     expect(w.calls).toEqual([]);
+  });
+
+  it('no staged list: none staged yet', async () => {
+    const w = world();
+    w.pages.set(7, ELEMENT);
+    await w.worker.pick(7);
+    expect(w.extracted).toEqual([{ tabId: 7, kind: 'element', opts: { staged: [], frameId: 0 } }]);
+  });
+
+  it('a label the page answers is cut to its cap; none answered: the label is "element"', async () => {
+    const w = world();
+    w.pages.set(1, { ...ELEMENT, label: 'x'.repeat(200) });
+    expect((await w.worker.pick(1)).label).toBe('x'.repeat(MAX_ELEMENT_LABEL));
+    w.pages.set(1, ELEMENT);
+    expect((await w.worker.pick(1)).label).toBe('element');
+  });
+
+  it('a label loses format characters (bidi overrides, zero-width): the page cannot make it read as something else', async () => {
+    const w = world();
+    w.pages.set(1, { ...ELEMENT, label: 'p.\u202Etxt.exe\u200B' });
+    expect((await w.worker.pick(1)).label).toBe('p.txt.exe');
+    w.pages.set(1, { ...ELEMENT, label: '\u202E\u200B' });
+    expect((await w.worker.pick(1)).label).toBe('element');
+  });
+
+  it.each([
+    ['not a list', 'figure'],
+    ['a selector repeated', ['a', 'a']],
+    ['an empty selector', [' ']],
+    ['a selector with a class', ['figure.chart']],
+    ['more than 50', Array.from({ length: MAX_CAPTURE_ELEMENTS + 1 }, (_, i) => `p:nth-of-type(${i + 1})`)],
+  ])('a staged list that is %s: TypeError, the tab untouched', async (_name, staged) => {
+    const w = world();
+    w.pages.set(1, ELEMENT);
+    await expect(w.worker.pick(1, staged as string[])).rejects.toBeInstanceOf(TypeError);
+    expect(w.ensured).toEqual([]);
+  });
+
+  it("stopPick: the panel's Done picking goes to the tab; it reads nothing and stores nothing", async () => {
+    const w = world();
+    await w.worker.stopPick(3);
+    expect(w.stopped).toEqual([3]);
+    expect(await w.captures.list()).toEqual([]);
   });
 
   it(`the preview is the element's markdown cut to ${PICK_PREVIEW_CHARS} characters`, async () => {
@@ -1475,6 +1522,82 @@ describe('pick: the side panel picks an element, nothing staged', () => {
     await expect(w.worker.pick(1)).rejects.toBeInstanceOf(CaptureRefused);
     w.setAnswer(() => ({ ...ELEMENT, selector: undefined }));
     await expect(w.worker.pick(1)).rejects.toBeInstanceOf(CaptureRefused);
+  });
+
+  it.each([
+    ['an id', '#user-jane'],
+    ['a class', 'main > p.account-jsmith'],
+    ['an attribute value', 'p[data-token="tok-kq7zvxbwpl"]'], // gitleaks:allow attribute value, not a key
+    ['a name with a hyphen', 'main > user-card'],
+    ['past the cap', Array.from({ length: 700 }, () => 'div').join(' > ')],
+  ])('an answer whose selector holds %s, not tags and positions only: CaptureRefused, never shown', async (_name, selector) => {
+    const w = world();
+    w.pages.set(1, ELEMENT);
+    w.setAnswer(() => ({ ...ELEMENT, selector }));
+    await expect(w.worker.pick(1)).rejects.toBeInstanceOf(CaptureRefused);
+  });
+
+  it('the place in the staged list the page answers goes with the pick; one outside the list or not a whole number, none', async () => {
+    const w = world();
+    w.pages.set(1, { ...ELEMENT, stagedIndex: 1 });
+    expect((await w.worker.pick(1, ['figure', 'table'])).stagedIndex).toBe(1);
+    for (const stagedIndex of [2, -1, 0.5, '1', null]) {
+      w.pages.set(1, { ...ELEMENT, stagedIndex: stagedIndex as never });
+      expect(await w.worker.pick(1, ['figure', 'table'])).not.toHaveProperty('stagedIndex');
+    }
+    w.pages.set(1, { ...ELEMENT, stagedIndex: 0 });
+    expect(await w.worker.pick(1)).not.toHaveProperty('stagedIndex');
+  });
+
+  it('a stop for the tab while the pick is on its way there: the tab is not asked, the pick ends as cancelled', async () => {
+    const w = world();
+    w.pages.set(1, ELEMENT);
+    let open!: () => void;
+    const gate = new Promise<void>((r) => (open = r));
+    const ensure = w.tabs.ensure;
+    w.tabs.ensure = async (tabId: number) => {
+      await gate;
+      return ensure(tabId);
+    };
+    const pending = w.worker.pick(1, ['figure']).catch((e: unknown) => e);
+    await w.worker.stopPick(1);
+    open();
+    expect(((await pending) as Error).name).toBe('PickerCancelled');
+    expect(w.extracted).toEqual([]);
+    // The next pick is not held to that stop.
+    w.tabs.ensure = ensure;
+    await expect(w.worker.pick(1, ['figure'])).resolves.toMatchObject({ selector: ELEMENT.selector });
+  });
+
+  it('a round the user leaves idle ends as PickerIdle before the panel\'s call would time out; the round stays on the page', async () => {
+    const w = world();
+    w.pages.set(1, ELEMENT);
+    w.setAnswer(() => new Promise<never>(() => undefined) as never);
+    const err = await w.worker.pick(1).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PickerIdle);
+    expect((err as Error).name).toBe('PickerIdle');
+    expect(w.stopped).toEqual([]);
+  });
+
+  it("the idle answer comes before the bus's round-trip limit that the panel's call is held to", async () => {
+    // The panel's bus is created with the bus's defaults; the limit is read
+    // off a call nobody answers, not copied.
+    jest.useFakeTimers();
+    try {
+      const hub = createMemoryHub();
+      type Unanswered = { unanswered: (request: Record<string, never>) => void };
+      const worker = createBus<Unanswered>({ transport: createMemoryTransport({ hub }), context: 'background' });
+      const panel = createBus<Unanswered>({ transport: createMemoryTransport({ hub }), context: 'sidepanel' });
+      worker.onMessage('unanswered', () => new Promise<never>(() => undefined));
+      const start = Date.now();
+      let limit = -1;
+      void panel.send('unanswered', {}).catch(() => (limit = Date.now() - start));
+      await jest.runAllTimersAsync();
+      expect(limit).toBeGreaterThan(0);
+      expect(PICK_IDLE_MS).toBeLessThan(limit);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it('Esc in the page passes the cancel through', async () => {
@@ -1564,14 +1687,24 @@ describe('selection: the side panel reads what is selected, nothing staged or se
   });
 });
 
-describe('capture request: an element already picked', () => {
+describe('capture request: elements already picked', () => {
+  /** The tab answers each selector with its own element (top frame only). */
+  const page = (w: ReturnType<typeof world>, contents: Record<string, string>) => {
+    w.pages.set(1, ELEMENT);
+    w.setAnswer((_tabId, kind, opts) => {
+      const selector = opts?.selector ?? '';
+      if (!(selector in contents)) throw new Error('ElementNotFound');
+      return { ...ELEMENT, kind, selector, content: contents[selector] };
+    });
+  };
+
   it('reads the named element in the top frame without the picker; sent with the note and hints', async () => {
     const w = world();
     w.pages.set(1, ELEMENT);
     const { captureId } = await w.worker.request({
       kind: 'element',
       tabId: 1,
-      selector: ELEMENT.selector,
+      selectors: [ELEMENT.selector!],
       meta: { note: 'why it matters', hints: ['tables'] },
     });
     expect(w.extracted).toEqual([{ tabId: 1, kind: 'element', opts: { selector: ELEMENT.selector, frameId: 0 } }]);
@@ -1585,20 +1718,82 @@ describe('capture request: an element already picked', () => {
     });
   });
 
+  it('several elements: each read in order, one capture, sent as elements[] in that order with one stance', async () => {
+    const w = world();
+    page(w, { 'main > figure': 'Reading pace by chapter', blockquote: 'A question is a note', 'main > table': '| a |' });
+    const { captureId } = await w.worker.request({
+      kind: 'element',
+      tabId: 1,
+      selectors: ['main > figure', 'blockquote', 'main > table'],
+      meta: { stance: 'agree' },
+    });
+    expect(w.extracted.map((e) => e.opts)).toEqual([
+      { selector: 'main > figure', frameId: 0 },
+      { selector: 'blockquote', frameId: 0 },
+      { selector: 'main > table', frameId: 0 },
+    ]);
+    expect(await w.captures.list()).toHaveLength(1);
+    expect(await w.captures.get(captureId)).toMatchObject({ kind: 'element', selectors: ['main > figure', 'blockquote', 'main > table'] });
+    await w.send(captureId);
+    expect(w.calls).toHaveLength(1);
+    expect(w.calls[0].body).toMatchObject({
+      elements: [
+        { selector: 'main > figure', content: 'Reading pace by chapter' },
+        { selector: 'blockquote', content: 'A question is a note' },
+        { selector: 'main > table', content: '| a |' },
+      ],
+      stance: 'agree',
+    });
+  });
+
+  it('the same elements in another order are another capture; the same order again answers the first', async () => {
+    const w = world();
+    page(w, { a: 'one', b: 'two' });
+    const first = await w.worker.request({ kind: 'element', tabId: 1, selectors: ['a', 'b'], meta: {} });
+    const again = await w.worker.request({ kind: 'element', tabId: 1, selectors: ['a', 'b'], meta: {} });
+    const swapped = await w.worker.request({ kind: 'element', tabId: 1, selectors: ['b', 'a'], meta: {} });
+    expect(again.captureId).toBe(first.captureId);
+    expect(swapped.captureId).not.toBe(first.captureId);
+  });
+
   it('an answer for another element: CaptureRefused, nothing stored', async () => {
     const w = world();
     w.pages.set(1, { ...ELEMENT, selector: 'main > p' });
-    await expect(w.worker.request({ kind: 'element', tabId: 1, selector: ELEMENT.selector, meta: {} })).rejects.toBeInstanceOf(
+    await expect(w.worker.request({ kind: 'element', tabId: 1, selectors: [ELEMENT.selector!], meta: {} })).rejects.toBeInstanceOf(
       CaptureRefused,
     );
     expect(await w.captures.list()).toEqual([]);
   });
 
-  it('a selector on any other kind, or an empty one: TypeError, the tab untouched', async () => {
+  it('one element of several gone from the page: the error passes, nothing stored', async () => {
+    const w = world();
+    page(w, { a: 'one' });
+    await expect(w.worker.request({ kind: 'element', tabId: 1, selectors: ['a', 'b'], meta: {} })).rejects.toThrow('ElementNotFound');
+    expect(await w.captures.list()).toEqual([]);
+  });
+
+  it.each([
+    ['on any other kind', { kind: 'page' as const, selectors: ['main'] }],
+    ['an empty list', { kind: 'element' as const, selectors: [] }],
+    ['an empty selector', { kind: 'element' as const, selectors: ['a', ' '] }],
+    ['a selector repeated', { kind: 'element' as const, selectors: ['a', 'b', 'a'] }],
+    ['more than 50', { kind: 'element' as const, selectors: Array.from({ length: MAX_CAPTURE_ELEMENTS + 1 }, (_, i) => `p:nth-of-type(${i + 1})`) }],
+    ['a selector over the cap', { kind: 'element' as const, selectors: ['a'.repeat(MAX_SELECTOR_BYTES + 1)] }],
+    ['not a list', { kind: 'element' as const, selectors: 'main' as unknown as string[] }],
+    ['with a class', { kind: 'element' as const, selectors: ['main > figure.chart'] }],
+    ['with an id', { kind: 'element' as const, selectors: ['#me'] }],
+    ['with an attribute', { kind: 'element' as const, selectors: ['p[title="x"]'] }],
+  ])('selectors %s: TypeError, the tab untouched', async (_name, req) => {
     const w = world();
     w.pages.set(1, ARTICLE);
-    await expect(w.worker.request({ kind: 'page', tabId: 1, selector: 'main', meta: {} })).rejects.toBeInstanceOf(TypeError);
-    await expect(w.worker.request({ kind: 'element', tabId: 1, selector: ' ', meta: {} })).rejects.toBeInstanceOf(TypeError);
+    await expect(w.worker.request({ ...req, tabId: 1, meta: {} })).rejects.toBeInstanceOf(TypeError);
     expect(w.ensured).toEqual([]);
+  });
+
+  it('50 elements are accepted', async () => {
+    const w = world();
+    const selectors = Array.from({ length: MAX_CAPTURE_ELEMENTS }, (_, i) => `p:nth-of-type(${i + 1})`);
+    page(w, Object.fromEntries(selectors.map((sel, i) => [sel, `para ${i}`])));
+    await expect(w.worker.request({ kind: 'element', tabId: 1, selectors, meta: {} })).resolves.toEqual({ captureId: expect.any(String) });
   });
 });

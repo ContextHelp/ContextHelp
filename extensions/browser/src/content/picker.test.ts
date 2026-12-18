@@ -1,6 +1,7 @@
 import { userClick, userDispatch, userKey } from '../../tests/user-event';
 import { spans } from '../redact/redact';
-import { OUTLINE_CSS, PickerCancelled, buildSelector, startPicker } from './picker';
+import { isPositionSelector } from '../models/selection-draft';
+import { PickerCancelled, buildSelector, startPicker } from './picker';
 
 declare const __dirname: string;
 declare const require: (id: string) => unknown;
@@ -30,8 +31,8 @@ const settled = async (p: Promise<unknown>): Promise<boolean> => {
  * Whether `sel` is made of standard tag names and positions only: steps of
  * `tag`, `tag:nth-of-type(n)` or `*:nth-child(n)` joined by ` > `.
  */
-const positionsOnly = (sel: string): boolean =>
-  sel.split(' > ').every((step) => /^(?:[a-z][a-z0-9]*(?::nth-of-type\(\d+\))?|\*:nth-child\(\d+\))$/i.test(step));
+/** The shape the worker holds element selectors to: tag names and positions only. */
+const positionsOnly = (sel: string): boolean => isPositionSelector(sel);
 
 describe('buildSelector', () => {
   it('names a lone element by its tag', () => {
@@ -252,6 +253,23 @@ describe('startPicker', () => {
     await expect(picked).rejects.toBeInstanceOf(PickerCancelled);
   });
 
+  it('the hover outline is two tones, ink and a white halo: it shows on a light or a dark page', async () => {
+    const shadows: ShadowRoot[] = [];
+    const attach = Element.prototype.attachShadow;
+    const spy = jest.spyOn(Element.prototype, 'attachShadow').mockImplementation(function (this: Element, init) {
+      const root = attach.call(this, init);
+      shadows.push(root);
+      return root;
+    });
+    const picked = pick();
+    spy.mockRestore();
+    const css = shadows[0].querySelector('style')!.textContent!;
+    expect(css).toContain('border: 2px dashed #1b2430');
+    expect(css).toContain('box-shadow: 0 0 0 2px #ffffff');
+    userKey(document, 'Escape');
+    await expect(picked).rejects.toBeInstanceOf(PickerCancelled);
+  });
+
   it('abort signal cancels like Esc', async () => {
     const ctl = new AbortController();
     const picked = pick({ signal: ctl.signal });
@@ -282,14 +300,3 @@ describe('startPicker', () => {
   });
 });
 
-describe('the picker outline', () => {
-  it('is drawn from the theme tokens, no colour of its own', () => {
-    // The outline's shadow root carries the token sheet ahead of its own rules.
-    const src = readFileSync(join(__dirname, 'picker.ts'), 'utf8');
-    expect(src).toMatch(/^import tokensCss from '\.\.\/ui\/tokens\.css\?inline';$/m);
-    const own = OUTLINE_CSS.replace(/^[\s\S]*?:host \{ all: initial; \}/, '');
-    expect(own).toMatch(/border: 2px solid var\(--picker-outline\)/);
-    expect(own).toMatch(/background: color-mix\(in srgb, var\(--picker-outline\) 12%, transparent\)/);
-    expect(own).not.toMatch(/#[0-9a-f]{3,8}\b|\b(rgb|hsl|oklch)a?\(/i);
-  });
-});

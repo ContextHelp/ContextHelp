@@ -18,11 +18,12 @@ const { join, resolve, relative } = require('node:path') as {
 };
 
 const SRC = resolve(__dirname, '../..');
-/** The in-page UI inlining this sheet: the card, the capture-mode toolbar, the item picker and the repaint layer. */
+/** The in-page UI inlining this sheet: the card, the capture-mode toolbar, the item picker, the element picker's bar and the repaint layer. */
 const MODE = resolve(__dirname, '../mode');
 const ITEMS = resolve(__dirname, '../items');
+const PICK = resolve(__dirname, '../pick');
 const REPAINT = resolve(__dirname, '../repaint');
-const OWN = [__dirname, MODE, ITEMS, REPAINT];
+const OWN = [__dirname, MODE, ITEMS, PICK, REPAINT];
 const SHEET = join(__dirname, 'card.css');
 
 describe('the card stylesheet', () => {

@@ -2,7 +2,8 @@
  * The in-page UI's stylesheet (the card, the capture-mode toolbar and the
  * repaint hover card), inlined into each shadow root by the content script.
  * The shared tokens and theme, with utilities scanned from the card, the
- * toolbar, the item picker's bar and outlines, the repaint layer and the
+ * toolbar, the item picker's bar and outlines, the element picker's bar
+ * and staged outlines, the repaint layer and the
  * src/ui files they render only: the
  * content script does not carry every class of every extension page. A
  * src/ui file either starts to use is added here (card-css.test.ts fails
@@ -21,6 +22,8 @@
 @source not '../mode/**/*.test.*';
 @source '../items/';
 @source not '../items/**/*.test.*';
+@source '../pick/';
+@source not '../pick/**/*.test.*';
 @source '../repaint/';
 @source not '../repaint/**/*.test.*';
 @source '../../ui/stance.ts';

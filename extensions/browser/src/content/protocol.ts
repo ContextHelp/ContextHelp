@@ -4,9 +4,10 @@
  * the script never calls the server and never holds the token.
  */
 import type { MessageBus, MessageSender, Unsubscribe } from '@exo/types';
-import { MAX_SELECTOR_BYTES, utf8Bytes } from '../models/selection-draft';
+import { MAX_CAPTURE_ELEMENTS, MAX_SELECTOR_BYTES, utf8Bytes } from '../models/selection-draft';
 import type { QuoteAnchor } from './selection';
 import { extract } from './extract';
+import { stopPicking } from './pick/session';
 import type { PageLocation } from './extract';
 import type { PaintRequest, PaintResult } from './repaint/request';
 
@@ -90,6 +91,10 @@ export type ExtractResult = {
   anchor?: QuoteAnchor;
   /** Element only: resolves to exactly the picked element. */
   selector?: string;
+  /** Element picked for the side panel only: how the panel names it (tag and first class). Shown, never sent. */
+  label?: string;
+  /** Element picked for the side panel only: the place in its staged list of the element clicked, when it was staged. */
+  stagedIndex?: number;
 };
 
 /**
@@ -99,7 +104,13 @@ export type ExtractResult = {
  * as include anyway adds it.
  */
 // Type alias for the bus's serializable bound.
-export type ExtractRequest = { kind: ExtractKind; selector?: string; dropped?: boolean };
+export type ExtractRequest = { kind: ExtractKind; selector?: string; dropped?: boolean; staged?: string[] };
+
+/**
+ * The side panel's Done picking, through the worker: the picking round in
+ * progress ends as Done on the bar does. No page data either way.
+ */
+export const CONTENT_PICK_STOP = 'content.pick.stop';
 
 export interface ContentProtocol {
   [CONTENT_EXTRACT]: (request: ExtractRequest) => ExtractResult;
@@ -120,6 +131,7 @@ export interface ContentProtocol {
   [CONTENT_ITEMS]: (request: ItemsRequest) => ItemsScope;
   /** Page text back, bounded: the start of the selection and how long it is. Nothing is sent to a server. */
   [CONTENT_SELECTION]: (request: Record<string, never>) => SelectionPeek;
+  [CONTENT_PICK_STOP]: (request: Record<string, never>) => { ok: true };
 }
 
 export class UntrustedSender extends Error {
@@ -144,12 +156,45 @@ function selectorOf(data: unknown): string | undefined {
 }
 
 /** Answer extract requests on `bus`. */
-export function serveContent(bus: MessageBus<ContentProtocol>, loc?: PageLocation): Unsubscribe {
+/**
+ * The staged list of a pick for the side panel, checked: absent, or at
+ * most `MAX_CAPTURE_ELEMENTS` selectors, each text within
+ * `MAX_SELECTOR_BYTES`. Only on a pick: never with a selector.
+ */
+function stagedOf(data: unknown, selector: string | undefined): string[] | undefined {
+  const v = (data as { staged?: unknown } | undefined)?.staged;
+  if (v === undefined) return undefined;
+  if (
+    selector !== undefined ||
+    !Array.isArray(v) ||
+    v.length > MAX_CAPTURE_ELEMENTS ||
+    !v.every((s) => typeof s === 'string' && utf8Bytes(s) <= MAX_SELECTOR_BYTES)
+  )
+    throw new TypeError('content: invalid staged list');
+  return v as string[];
+}
+
+/**
+ * Answer the worker's extract requests on `bus`. `css` styles the picker
+ * bar a pick for the side panel draws (`staged`).
+ */
+export function serveContent(bus: MessageBus<ContentProtocol>, loc?: PageLocation, css = ''): Unsubscribe {
   return bus.onMessage(CONTENT_EXTRACT, async ({ data, sender }) => {
     if (!fromWorker(sender)) throw new UntrustedSender();
     const selector = selectorOf(data);
+    const staged = stagedOf(data, selector);
     const dropped = (data as { dropped?: unknown } | undefined)?.dropped === true;
+    if (staged !== undefined) return extract(data.kind, loc, { staged, css });
     return extract(data.kind, loc, selector !== undefined ? { selector, ...(dropped ? { dropped } : {}) } : {});
+  });
+}
+
+/** Answer the worker's stop of the side panel's picking on `bus`. */
+export function servePickStop(bus: MessageBus<ContentProtocol>): Unsubscribe {
+  return bus.onMessage(CONTENT_PICK_STOP, async ({ sender }) => {
+    if (!fromWorker(sender)) throw new UntrustedSender();
+    stopPicking();
+    return { ok: true as const };
   });
 }
 

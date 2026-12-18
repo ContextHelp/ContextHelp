@@ -36,11 +36,11 @@ const SOURCE_FILES = sources(SRC, /\.(tsx?|css)$/)
 
 /**
  * Tokens one value serves in both schemes: the action colour and its
- * states, the radius, the outlines drawn over web pages (ingest preview,
- * element picker), and the shared rating
- * control's names (they point at the stance tokens, which do change).
+ * states, the radius, the ingest preview outline drawn over web pages,
+ * and the shared rating control's names (they point at the stance tokens,
+ * which do change).
  */
-const SCHEME_INDEPENDENT = ['--primary', '--primary-foreground', '--primary-hover', '--primary-pressed', '--radius', '--ingest', '--picker-outline'];
+const SCHEME_INDEPENDENT = ['--primary', '--primary-foreground', '--primary-hover', '--primary-pressed', '--radius', '--ingest'];
 
 describe('tokens', () => {
   it('dark overrides only tokens the light theme declares', () => {

@@ -13,7 +13,7 @@
 import { createFakeAlarms, createFakeClock, createMemoryStorageAdapter } from '@exo/testing';
 import type { ExtractResult } from '../content/protocol';
 import { createCaptureJobs } from '../jobs/registry';
-import { SERVER_CHANGED, createCaptureStore } from '../models/captures';
+import { ElementNotSendable, SERVER_CHANGED, createCaptureStore } from '../models/captures';
 import { SETTINGS_DEFAULTS } from '../models/settings';
 import type { RedactPreset } from '../redact/presets';
 import { NO_TOKEN, type BoundToken, type PickedProfile } from '../server-change';
@@ -143,7 +143,7 @@ async function world(preset: RedactPreset, redactCustom: string[] = []) {
     jobs,
     tabs: { ensure: async () => undefined },
     tabInfo,
-    content: { extract: async (id, kind) => ({ ...pages.get(id)!, kind }), selection: async () => null },
+    content: { extract: async (id, kind) => ({ ...pages.get(id)!, kind }), selection: async () => null, stopPick: async () => undefined },
     settings: readSettings,
     server: async () => {
       throw new Error('unused');
@@ -192,7 +192,7 @@ type World = Awaited<ReturnType<typeof world>>;
 
 const pageOf = (content: string): ExtractResult => ({ kind: 'page', url: PAGE_URL, title: 'Contact', content });
 const selectionOf = (selection: string): ExtractResult => ({ kind: 'selection', url: PAGE_URL, title: 'Contact', selection });
-const elementOf = (content: string, selector = 'section#contact'): ExtractResult => ({
+const elementOf = (content: string, selector = 'main > section:nth-of-type(2)'): ExtractResult => ({
   kind: 'element',
   url: PAGE_URL,
   title: 'Contact',
@@ -280,18 +280,17 @@ describe.each(SURFACES)('Strict: personal data in a $name is replaced before it 
 });
 
 describe('Strict: the element path, selector and attribute values', () => {
+  /** A selector as the picker builds it: tag names and positions only, so no page value is in it. */
+  const SELECTOR = 'main > section:nth-of-type(2) > a:nth-of-type(3)';
   /**
-   * A selector as the picker builds it from an element's id and classes
-   * (CSS-escaped). Ids and classes are page data and can carry personal
-   * data; whatever the selector holds goes out in `elements[].selector`.
+   * A selector built from an element's id and classes (CSS-escaped), as an
+   * older picker made it. Ids and classes are page data and can carry
+   * personal data.
    */
-  const SELECTOR = 'section#contact-ada\\.lovelace\\@example\\.com > a.tel-\\+442071838750.host-203\\.0\\.113\\.42';
-  const unescapeCss = (sel: string) =>
-    sel.replace(/\\(?:([0-9a-fA-F]{1,6})\s?|(.))/g, (_m, hex: string | undefined, ch: string | undefined) =>
-      hex !== undefined ? String.fromCodePoint(parseInt(hex, 16)) : ch!,
-    );
+  const PAGE_VALUES = 'section#contact-ada\\.lovelace\\@example\\.com > a.tel-\\+442071838750.host-203\\.0\\.113\\.42';
 
   let body: Record<string, unknown>;
+  let withPageValues: World;
   beforeAll(async () => {
     const w = await world('strict');
     // Element markdown carries link targets: mailto: and tel: attribute values.
@@ -299,6 +298,10 @@ describe('Strict: the element path, selector and attribute values', () => {
     await w.send(await w.stage(elementOf(content, SELECTOR)));
     expect(w.sent).toHaveLength(1);
     body = w.sent[0].body;
+    withPageValues = await world('strict');
+    // Refused as it is staged: nothing is kept to send.
+    await expect(withPageValues.stage(elementOf('text', PAGE_VALUES))).rejects.toBeInstanceOf(ElementNotSendable);
+    await withPageValues.jobs.settled();
   });
 
   it('mailto:, tel: and IP link targets in the element text are replaced', () => {
@@ -307,14 +310,14 @@ describe('Strict: the element path, selector and attribute values', () => {
   });
 
   it.each([EMAIL, PHONE_E164, IPV4].map((s) => [`${s.name} in the element selector`, s] as const))('%s', (_n, s) => {
-    const [el] = body.elements as Array<{ selector: string }>;
-    // Read as the selector means it: CSS escapes undone, so an escaped value still counts.
-    expect(unescapeCss(el.selector)).not.toContain(s.typed);
+    // A selector holding page values is refused whole: nothing of it leaves.
+    expect(JSON.stringify(withPageValues.sent)).not.toContain(s.typed);
   });
 
-  it('the selector keeps its shape: each value gives way to its label, escaped as CSS', () => {
+  it('a selector of ids and classes is never sent: only tags and positions leave', () => {
+    expect(withPageValues.sent).toEqual([]);
     const [el] = body.elements as Array<{ selector: string }>;
-    expect(el.selector).toBe('section#\\<EMAIL\\> > a.tel-\\<PHONE\\>.host-\\<IP\\>');
+    expect(el.selector).toBe(SELECTOR);
   });
 
   it('under Default the selector leaves as the picker built it', async () => {

@@ -8,6 +8,7 @@ import { ratingSheet } from '@exo/rating/styles';
 import { mountInShadow } from '../shadow';
 import { StanceStyleProvider } from './StancePicker';
 import { STANCE_STYLES } from '../stance';
+import { MousePointerClick, X } from 'lucide-react';
 import {
   Autocomplete,
   ChipInput,
@@ -15,9 +16,11 @@ import {
   Field,
   FieldHelp,
   FieldLabel,
+  IconButton,
   NavCard,
   ObjectRow,
   Select,
+  StagedRow,
   SwitchRow,
   ProfileSwitcher,
   RelatedList,
@@ -90,6 +93,22 @@ const SAMPLES: Array<[name: string, el: () => ReactElement]> = [
       </Field>
     ),
   ],
+  [
+    'EmptyState',
+    () => (
+      <EmptyState icon={MousePointerClick} title="Pick parts of this page" action={<button type="button">Pick</button>} note="Esc cancels.">
+        Click an element on the page to stage it.
+      </EmptyState>
+    ),
+  ],
+  [
+    'StagedRow',
+    () => (
+      <div role="list">
+        <StagedRow index={1} title="figure.chart" preview="Reading pace by chapter" action={<IconButton icon={X} label="Remove" />} />
+      </div>
+    ),
+  ],
 ];
 
 describe('composites fit any container', () => {
@@ -108,6 +127,57 @@ describe('composites fit any container', () => {
       /^(sm|md|lg|xl|2xl):|(^|:)(w|h|min-w|max-w)-(screen|\[\d+(px|vw|vh)\])$/.test(c),
     );
     expect(bad).toEqual([]);
+  });
+});
+
+describe('EmptyState', () => {
+  it('a section named by its heading: icon, title, body, action and note', () => {
+    render(
+      <EmptyState icon={MousePointerClick} title="Nothing here" action={<button type="button">Start</button>} note="A note.">
+        What goes here.
+      </EmptyState>,
+    );
+    const section = screen.getByRole('region', { name: 'Nothing here' });
+    expect(within(section).getByRole('heading', { level: 2, name: 'Nothing here' })).toBeTruthy();
+    expect(within(section).getByText('What goes here.')).toBeTruthy();
+    expect(within(section).getByRole('button', { name: 'Start' })).toBeTruthy();
+    expect(within(section).getByText('A note.')).toBeTruthy();
+    expect(section.querySelector('svg')!.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('a level 3 heading when set; no action or note when none given', () => {
+    render(
+      <EmptyState icon={MousePointerClick} title="Empty" headingLevel={3}>
+        Body.
+      </EmptyState>,
+    );
+    expect(screen.getByRole('heading', { level: 3, name: 'Empty' })).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+});
+
+describe('StagedRow', () => {
+  it('a list item: number, title, serif preview and the action', () => {
+    render(
+      <div role="list">
+        <StagedRow index={2} title="blockquote" preview="A question" action={<button type="button">Remove</button>} />
+      </div>,
+    );
+    const row = screen.getByRole('listitem');
+    expect(within(row).getByTestId('staged-index').textContent).toBe('2');
+    expect(within(row).getByTestId('staged-title').textContent).toBe('blockquote');
+    expect(within(row).getByText('A question').className).toContain('font-serif');
+    expect(within(row).getByRole('button', { name: 'Remove' })).toBeTruthy();
+  });
+
+  it('a lone row: no number; no preview or action when none given', () => {
+    render(
+      <div role="list">
+        <StagedRow title="table" />
+      </div>,
+    );
+    expect(screen.queryByTestId('staged-index')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
   });
 });
 

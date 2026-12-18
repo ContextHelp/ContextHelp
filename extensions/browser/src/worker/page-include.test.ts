@@ -216,7 +216,7 @@ describe('include anyway: refused, nothing read or changed', () => {
   it('a held capture that is not a page (an element): NothingToInclude', async () => {
     const w = world();
     at(w);
-    const { captureId } = await w.worker.stageElement(FROM, { selector: AD, stance: null });
+    const { captureId } = await w.worker.stageElement(FROM, { selector: 'main > div', stance: null });
     w.setHeldPage(() => captureId);
     w.extracted.length = 0;
     await expect(include(w)).rejects.toBeInstanceOf(NothingToInclude);

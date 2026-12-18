@@ -98,7 +98,8 @@ function setup(data: FakeData = {}, related?: KnowledgeSource['related'], pages 
         return { captureId: 'c1' };
       },
       submit: async () => undefined,
-      pick: async () => ({ selector: 'main', url: 'https://example.com/post', title: '', preview: '' }),
+      pick: async () => ({ selector: 'main', url: 'https://example.com/post', title: '', preview: '', label: 'main' }),
+      stopPick: async () => undefined,
       list: async () => [] as Capture[],
       selection: async () => ({ text: 'quoted', length: 6 }),
     },

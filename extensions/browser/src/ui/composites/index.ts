@@ -10,6 +10,7 @@ export { ObjectRow, type ObjectRowProps } from './ObjectRow';
 export { ProfileSwitcher, ariaShortcut, type ProfileSwitcherProps } from './ProfileSwitcher';
 export { RelatedList, type RelatedListProps } from './RelatedList';
 export { SearchBox, type SearchBoxProps } from './SearchBox';
+export { StagedRow, type StagedRowProps } from './StagedRow';
 export { StanceBadge, type StanceBadgeProps } from './StanceBadge';
 export { StanceBar, describeCounts, type StanceBarProps, type StanceCounts } from './StanceBar';
 export { STANCE_UNSET_HINT, StancePicker, StanceStyleProvider, type StancePickerProps } from './StancePicker';

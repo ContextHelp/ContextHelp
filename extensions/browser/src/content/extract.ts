@@ -2,6 +2,7 @@
 import { normalizeUrl } from '../url/normalize';
 import { droppedBlockMarkdown, readablePage } from '../models/readable-page';
 import { elementMarkdown, startPicker } from './picker';
+import { pickStaged } from './pick/session';
 import type { ExtractKind, ExtractResult } from './protocol';
 import { nearestHeading, quoteAnchor, selectionRange, selectionText } from './selection';
 
@@ -38,6 +39,14 @@ export interface ExtractOptions {
    * anyway); any other element is `ElementNotFound`.
    */
   dropped?: boolean;
+  /**
+   * Element without `selector`: a pick for the side panel's list. The
+   * staged selectors are drawn numbered with the picker bar, and the answer
+   * carries the element's label.
+   */
+  staged?: readonly string[];
+  /** With `staged`: the in-page stylesheet for the bar. */
+  css?: string;
 }
 
 export async function extract(kind: ExtractKind, loc: PageLocation = location, opts: ExtractOptions = {}): Promise<ExtractResult> {
@@ -62,6 +71,10 @@ export async function extract(kind: ExtractKind, loc: PageLocation = location, o
       if (opts.selector !== undefined) {
         const { markdown, truncated } = elementMarkdown(elementBy(opts.selector));
         return { ...base, selector: opts.selector, content: markdown, truncated };
+      }
+      if (opts.staged !== undefined) {
+        const { selector, label, markdown, truncated, stagedIndex } = await pickStaged({ staged: opts.staged, css: opts.css ?? '' });
+        return { ...base, selector, label, content: markdown, truncated, ...(stagedIndex !== undefined ? { stagedIndex } : {}) };
       }
       const { selector, markdown, truncated } = await startPicker();
       return { ...base, selector, content: markdown, truncated };

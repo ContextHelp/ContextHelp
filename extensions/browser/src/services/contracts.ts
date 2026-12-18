@@ -45,10 +45,11 @@ export interface CaptureRequest {
   tabId: number;
   meta: CaptureMeta;
   /**
-   * Element only: the element `pick` answered, read from the tab's top
-   * frame instead of starting the picker. Absent: the picker starts.
+   * Element only: the elements `pick` answered, in order, each read from
+   * the tab's top frame instead of starting the picker, staged as one
+   * capture. Absent: the picker starts.
    */
-  selector?: string;
+  selectors?: string[];
 }
 
 /**
@@ -64,6 +65,14 @@ export type PickedElement = {
   title: string;
   /** The element's markdown, cut short for display. */
   preview: string;
+  /** How the side panel names it: tag and first class, as `figure.chart`. Shown, never sent. */
+  label: string;
+  /**
+   * The click landed on a staged element: its place in the `staged` list
+   * the pick named, as the page resolves those selectors now. Absent: not
+   * one of them.
+   */
+  stagedIndex?: number;
 };
 
 /**
@@ -78,12 +87,20 @@ export interface CaptureService {
    */
   request(input: CaptureRequest): Promise<{ captureId: string }>;
   /**
-   * Start the element picker in the tab and answer the element the user
-   * clicks; nothing is staged or sent. The same refusals as `request`
-   * before the tab is touched; access not held is `GrantDenied`, with no
-   * record kept. Esc in the page passes the picker's cancel through.
+   * Start the element picker in the tab's top frame and answer the element
+   * the user clicks; nothing is staged or sent. `staged` (the panel's list,
+   * in order; at most 50, none repeated) is drawn numbered on the page with
+   * the picker bar. The same refusals as `request` before the tab is
+   * touched; access not held is `GrantDenied`, with no record kept. Esc,
+   * Done and `stopPick` pass the picker's cancel through, as does a
+   * `stopPick` for the tab while the pick is still on its way there; Clear
+   * on the bar passes `PickerCleared`. A round left idle for
+   * `PICK_IDLE_MS` ends as `PickerIdle`, still up on the page: the panel
+   * asks again.
    */
-  pick(tabId: number): Promise<PickedElement>;
+  pick(tabId: number, staged?: string[]): Promise<PickedElement>;
+  /** The panel's Done picking: ends the pick in progress in the tab, if any. */
+  stopPick(tabId: number): Promise<void>;
   /**
    * What the tab has selected right now, for the Selection tab's preview:
    * its start and length; '' and 0 for nothing. Null when the tab may not
@@ -157,6 +174,18 @@ export class NotImplemented extends Error {
 
 export function isNotImplemented(e: unknown): boolean {
   return typeof e === 'object' && e !== null && (e as { name?: unknown }).name === 'NotImplemented';
+}
+
+/**
+ * A pick round the user left idle: it is still up on the page, and the
+ * next `pick` takes its place. Answered before the caller's own call
+ * would time out. Matched by name: it crosses RPC as plain data.
+ */
+export class PickerIdle extends Error {
+  override readonly name = 'PickerIdle';
+  constructor() {
+    super('no element picked yet');
+  }
 }
 
 /**

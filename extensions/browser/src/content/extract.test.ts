@@ -3,7 +3,9 @@ import { userClick } from '../../tests/user-event';
 import { NoSelection } from './selection';
 import { readablePage } from '../models/readable-page';
 import { ElementNotFound, extract } from './extract';
-import { CONTENT_EXTRACT, MAX_SELECTOR_BYTES, UntrustedSender, serveContent } from './protocol';
+import { MAX_CAPTURE_ELEMENTS } from '../models/captures';
+import { PickerCancelled } from './picker';
+import { CONTENT_EXTRACT, CONTENT_PICK_STOP, MAX_SELECTOR_BYTES, UntrustedSender, serveContent, servePickStop } from './protocol';
 import type { ContentProtocol } from './protocol';
 
 declare const require: (id: string) => unknown;
@@ -72,6 +74,30 @@ describe('extract', () => {
     const r = await pending;
     expect(document.querySelector(r.selector!)).toBe(table);
     expect(r.content).toContain('| Harrow Fell | 412 | 198 | 240 | 655 |');
+  });
+
+  it("element for the side panel's list: the staged ones drawn, the pick answered with its label", async () => {
+    load('table.html');
+    const pending = extract('element', { href: PAGE_URL }, { staged: ['#rainfall'], css: '' });
+    // The layer is up while the round waits: the picker's outline host and the bar's.
+    expect(Array.from(document.documentElement.children).filter((e) => e.localName === 'div').length).toBeGreaterThanOrEqual(2);
+    const table = document.getElementById('rainfall')!;
+    userClick(table);
+    const r = await pending;
+    expect(document.querySelector(r.selector!)).toBe(table);
+    expect(r.label).toBe('table.data');
+    expect(r.content).toContain('| Harrow Fell |');
+  });
+
+  it("element for the side panel's list: a click on a staged element answers its place in the list; on another, none", async () => {
+    load('table.html');
+    const table = document.getElementById('rainfall')!;
+    const pending = extract('element', { href: PAGE_URL }, { staged: ['h1', '#rainfall'], css: '' });
+    userClick(table);
+    expect((await pending).stagedIndex).toBe(1);
+    const other = extract('element', { href: PAGE_URL }, { staged: ['h1'], css: '' });
+    userClick(table);
+    expect(await other).not.toHaveProperty('stagedIndex');
   });
 
   it('element by selector (capture mode): no picker; the one element it names, as markdown', async () => {
@@ -164,5 +190,47 @@ describe('serveContent', () => {
     await expect(call({ kind: 'element', selector: '#rainfall', dropped: true })).rejects.toBeInstanceOf(ElementNotFound);
     await expect(call({ kind: 'element', selector: 7 })).rejects.toBeInstanceOf(TypeError);
     await expect(call({ kind: 'element', selector: 'a'.repeat(MAX_SELECTOR_BYTES + 1) })).rejects.toBeInstanceOf(TypeError);
+  });
+
+  it.each([
+    ['not a list', 'main'],
+    ['an item that is not text', ['main', 7]],
+    ['an item over the cap', ['a'.repeat(MAX_SELECTOR_BYTES + 1)]],
+    ['more than 50', Array.from({ length: MAX_CAPTURE_ELEMENTS + 1 }, (_, i) => `p:nth-of-type(${i + 1})`)],
+  ])('a staged list that is %s is refused, the picker not started', async (_name, staged) => {
+    load('table.html');
+    const handlers: Array<(m: unknown) => Promise<unknown>> = [];
+    const bus = { onMessage: (_t: string, h: (m: unknown) => Promise<unknown>) => (handlers.push(h), () => {}) };
+    serveContent(bus as never, { href: PAGE_URL }, '');
+    const before = document.documentElement.children.length;
+    await expect(handlers[0]({ data: { kind: 'element', staged }, sender: { context: 'background', trusted: true } })).rejects.toBeInstanceOf(
+      TypeError,
+    );
+    await expect(
+      handlers[0]({ data: { kind: 'element', selector: '#rainfall', staged: [] }, sender: { context: 'background', trusted: true } }),
+    ).rejects.toBeInstanceOf(TypeError);
+    expect(document.documentElement.children.length).toBe(before);
+  });
+});
+
+describe('servePickStop', () => {
+  it("the worker's stop ends the side panel's picking; any other sender is refused", async () => {
+    load('table.html');
+    const handlers: Array<(m: unknown) => Promise<unknown>> = [];
+    const bus = {
+      onMessage: (type: string, h: (m: unknown) => Promise<unknown>) => {
+        expect(type).toBe(CONTENT_PICK_STOP);
+        handlers.push(h);
+        return () => {};
+      },
+    };
+    servePickStop(bus as never);
+    const pending = extract('element', { href: PAGE_URL }, { staged: [], css: '' });
+    pending.catch(() => undefined);
+    await expect(handlers[0]({ data: {}, sender: { context: 'content-script', trusted: true, tabId: 2 } })).rejects.toBeInstanceOf(
+      UntrustedSender,
+    );
+    await expect(handlers[0]({ data: {}, sender: { context: 'background', trusted: true } })).resolves.toEqual({ ok: true });
+    await expect(pending).rejects.toBeInstanceOf(PickerCancelled);
   });
 });

@@ -4,6 +4,7 @@ declare const require: (id: string) => unknown;
 declare const __dirname: string;
 
 const mockServeContent = jest.fn(() => () => {});
+const mockServePickStop = jest.fn();
 const mockServeCardOpener = jest.fn(() => () => {});
 const mockServeUnmark = jest.fn(() => () => {});
 const mockServeItems = jest.fn(() => () => {});
@@ -47,7 +48,8 @@ jest.mock('./repaint/serve', () => ({
 }));
 jest.mock('./protocol', () => ({
   CONTENT_NAMESPACE: 'ctxt.content',
-  serveContent: (bus: unknown) => (mockServeContent as jest.Mock)(bus),
+  serveContent: (bus: unknown, loc: unknown, css: unknown) => (mockServeContent as jest.Mock)(bus, loc, css),
+  servePickStop: (bus: unknown) => (mockServePickStop as jest.Mock)(bus),
   serveCardOpener: (bus: unknown, card: unknown) => (mockServeCardOpener as jest.Mock)(bus, card),
   serveUnmark: (bus: unknown, marks: unknown) => (mockServeUnmark as jest.Mock)(bus, marks),
   serveItems: (bus: unknown, items: unknown) => (mockServeItems as jest.Mock)(bus, items),
@@ -71,7 +73,9 @@ describe('content entrypoint', () => {
     def.main();
     const opts = { context: 'content-script', namespace: 'ctxt.content' };
     expect(mockDefineMessages).toHaveBeenCalledWith(opts);
-    expect(mockServeContent).toHaveBeenCalledWith({ opts });
+    // The side panel's picks draw the picker bar with the shipped stylesheet.
+    expect(mockServeContent).toHaveBeenCalledWith({ opts }, undefined, '.shipped{}');
+    expect(mockServePickStop).toHaveBeenCalledWith({ opts });
     expect(mockSetLevel).toHaveBeenCalledWith(3);
   });
 

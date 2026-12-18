@@ -6,7 +6,7 @@ import { startCard } from '../content/card/mount';
 import { startCaptureMode } from '../content/mode/mode';
 import { hidePreview, showPreview } from '../content/preview/overlay';
 import { servePreview } from '../content/preview/serve';
-import { CONTENT_NAMESPACE, serveCardOpener, serveContent, serveItems, serveSelection, serveUnmark } from '../content/protocol';
+import { CONTENT_NAMESPACE, serveCardOpener, serveContent, serveItems, servePickStop, serveSelection, serveUnmark } from '../content/protocol';
 import { NoSelection, selectionText } from '../content/selection';
 import type { ContentProtocol } from '../content/protocol';
 import { startRepaint } from '../content/repaint/paint';
@@ -62,7 +62,9 @@ export default defineContentScript({
     // console clean.
     Logger.setLevel(LogLevel.ERROR);
     const bus = defineMessages<ContentProtocol>({ context: 'content-script', namespace: CONTENT_NAMESPACE });
-    serveContent(bus);
+    // The side panel's picks draw the picker bar with the card's sheet.
+    serveContent(bus, undefined, css);
+    servePickStop(bus);
     const service = pageCapture();
     // Capture mode: on from the first capture until Done or Esc, staging
     // through the same service.

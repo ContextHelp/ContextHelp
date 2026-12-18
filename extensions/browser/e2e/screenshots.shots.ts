@@ -336,7 +336,7 @@ test('in-page card and element picker on a page', async ({ extension, server, si
   await panel.getByRole('tab', { name: 'Element' }).click();
   for (const { scheme, suffix } of THEMES) {
     const tab = await articleTab(scheme);
-    await panel.getByRole('button', { name: 'Pick element' }).click();
+    await panel.getByRole('button', { name: 'Pick an element' }).click();
     await tab.bringToFront();
     const figure = (await tab.locator('figure').boundingBox())!;
     // Hover the figure's own padding, so the outline is the figure's.

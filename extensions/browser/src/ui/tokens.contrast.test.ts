@@ -113,11 +113,8 @@ const PAIRS: Pair[] = [
     { what: 'swatch icon', fg: '--stance-foreground', bg: s, min: MARK },
   ]),
   { what: 'unset stance', fg: '--stance-none', bg: '--background', min: MARK },
-  // Outlines drawn over any web page, light or dark, whatever the scheme.
-  ...PAGES.flatMap((bg) => [
-    { what: 'ingest outline', fg: '--ingest', bg, min: MARK },
-    { what: 'element picker outline', fg: '--picker-outline', bg, min: MARK },
-  ]),
+  // The ingest outline, drawn over any web page, light or dark, whatever the scheme.
+  ...PAGES.map((bg) => ({ what: 'ingest outline', fg: '--ingest', bg, min: MARK })),
 ];
 
 function hex(vars: Map<string, string>, token: string): string {

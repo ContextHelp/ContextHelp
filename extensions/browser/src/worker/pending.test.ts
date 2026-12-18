@@ -129,6 +129,7 @@ function world() {
     tabInfo,
     content: {
       selection: async () => null,
+      stopPick: async () => undefined,
       // A sidebar form request: what `request` set; else the whole page, the readable page of the tab's document.
       extract: async (tabId: number, kind: string, opts?: { selector?: string; dropped?: boolean }): Promise<ExtractResult> => {
         // Include anyway: the dropped block the selector names.

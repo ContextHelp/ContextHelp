@@ -13,8 +13,8 @@ export interface Draft {
   stance: Stance | null;
   /** Decisions on suggested chips. */
   feedback?: SuggestionFeedback[];
-  /** Element only: the picked element, read again by the worker on send. */
-  selector?: string;
+  /** Element only: the picked elements, in order, read again by the worker on send. */
+  selectors?: string[];
 }
 
 export interface Senders {
@@ -47,21 +47,22 @@ function metaOf(d: Draft) {
 }
 
 /**
- * One user action, sent: an element is the one picked in the form; a
- * capture is staged for the tab (`request`) and that one capture
- * submitted at once. A repeat of the same content within a minute answers
- * the earlier capture: already submitted, it counts as sent; refused
- * before it had content, its reason is thrown. The worker's refusals
- * (CaptureRefused, CaptureOff, LimitReached) pass through.
+ * One user action, sent: elements are those staged in the form, one
+ * capture; a capture is staged for the tab (`request`) and that one
+ * capture submitted at once. A repeat of the same content within a minute
+ * answers the earlier capture: already submitted, it counts as sent;
+ * refused before it had content, its reason is thrown. The worker's
+ * refusals (CaptureRefused, CaptureOff, LimitReached) pass through.
  */
 export async function send(d: Draft, s: Senders): Promise<void> {
   if (d.tabId === undefined) throw new NothingToSend('no tab');
+  if (d.kind === 'element' && !d.selectors?.length) throw new NothingToSend('no element');
   const feedback = d.feedback?.length ? { suggestionsFeedback: d.feedback } : {};
   const { captureId } = await s.capture.request({
     kind: d.kind,
     tabId: d.tabId,
     meta: { ...metaOf(d), ...feedback },
-    ...(d.kind === 'element' && d.selector !== undefined ? { selector: d.selector } : {}),
+    ...(d.kind === 'element' ? { selectors: [...(d.selectors ?? [])] } : {}),
   });
   try {
     await s.capture.submit([captureId]);

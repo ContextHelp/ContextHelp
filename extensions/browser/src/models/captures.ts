@@ -111,8 +111,12 @@ export interface Capture {
   /** Decisions on suggestions made while drafting; posted with the capture body only. */
   suggestionsFeedback?: SuggestionFeedback[];
   anchor?: QuoteAnchor;
-  /** CSS selector of a captured element. */
-  selector?: string;
+  /**
+   * Element only: the CSS selectors of the captured elements, in order,
+   * 1 to `MAX_CAPTURE_ELEMENTS`. The body holds their contents
+   * (`elementBody`), one per selector.
+   */
+  selectors?: string[];
   /**
    * A pending page capture's blocks included anyway from the ingest preview,
    * as selectors, in the order included; their markdown is in the
@@ -142,6 +146,41 @@ export interface Capture {
   error?: string;
   createdAt: number;
   updatedAt: number;
+}
+
+export { MAX_CAPTURE_ELEMENTS } from './selection-draft';
+
+/** An element capture's body: its elements' contents, in the order of its selectors. */
+export function elementBody(contents: readonly string[]): string {
+  return JSON.stringify(contents);
+}
+
+/**
+ * An element capture that cannot go as kept: its body does not hold one
+ * content per selector (it was kept in an older shape), or a selector is
+ * not of the picker's tags-and-positions shape. Settled once, never sent.
+ */
+export class ElementNotSendable extends Error {
+  override readonly name = 'ElementNotSendable';
+  constructor(why: string) {
+    super(`capture: element ${why}`);
+  }
+}
+
+/**
+ * The contents `elementBody` stored, one per selector; `ElementNotSendable`
+ * when the body does not hold exactly that many strings.
+ */
+export function elementContents(selectors: readonly string[], body: string): string[] {
+  let v: unknown;
+  try {
+    v = JSON.parse(body);
+  } catch {
+    v = undefined;
+  }
+  if (!Array.isArray(v) || v.length !== selectors.length || !v.every((x) => typeof x === 'string'))
+    throw new ElementNotSendable('body does not match its selectors');
+  return v as string[];
 }
 
 /** Captured content, kept apart from the metadata so listing the outbox stays cheap. */
@@ -251,10 +290,11 @@ const captureSchema = objectSchema<Capture>((c) => {
   const bad: string[] = [];
   for (const k of ['id', 'idempotencyKey', 'url', 'title', 'sourceKey', 'fingerprint', 'sittingId', 'serverOrigin'])
     if (!str(c[k])) bad.push(k);
-  for (const k of ['profile', 'note', 'selector', 'pipeline', 'attachTo', 'linkHost', 'jobId', 'objectId', 'error'])
+  for (const k of ['profile', 'note', 'pipeline', 'attachTo', 'linkHost', 'jobId', 'objectId', 'error'])
     if (!optStr(c[k])) bad.push(k);
   for (const k of ['hints', 'mentions']) if (!strList(c[k])) bad.push(k);
   if (c.include !== undefined && !strList(c.include)) bad.push('include');
+  if (c.selectors !== undefined && !(strList(c.selectors) && (c.selectors as string[]).length > 0)) bad.push('selectors');
   for (const k of ['createdAt', 'updatedAt']) if (!num(c[k])) bad.push(k);
   if (!KINDS.includes(c.kind as string)) bad.push('kind');
   if (!STATES.includes(c.state as string)) bad.push('state');

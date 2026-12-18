@@ -57,8 +57,9 @@ function captureService(calls: string[], list: Capture[] = []): CaptureService {
     discard: rec('discard', undefined),
     list: rec('list', list),
     recent: rec('recent', []),
-    pick: rec('pick', { selector: '', url: '', title: '', preview: '' }),
+    pick: rec('pick', { selector: '', url: '', title: '', preview: '', label: '' }),
     selection: rec('selection', null),
+    stopPick: rec('stopPick', undefined),
   };
 }
 

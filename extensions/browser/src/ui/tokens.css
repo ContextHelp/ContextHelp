@@ -98,11 +98,9 @@
   /* No fade on the unpicked stances beside a pick: every one keeps 3:1. */
   --exo-rating-dim: 1;
 
-  /* Outlines drawn over web pages, at 3:1 on a white and on a black page
-     in either scheme. Ingest preview: amber, apart from every stance hue.
-     Element picker: the light focus ring's teal. */
+  /* Ingest preview outline, drawn over web pages: amber, apart from every
+     stance hue, at 3:1 on a white and on a black page in either scheme. */
   --ingest: #b07a00;
-  --picker-outline: #00839a;
 }
 
 /*

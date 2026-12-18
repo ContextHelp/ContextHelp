@@ -37,17 +37,24 @@ function senders(list: Partial<Capture>[] = []) {
 const invalidTransition = { name: 'InvalidTransition', message: 'capture: invalid transition sent -> queued' };
 
 describe('send: one user action', () => {
-  it.each(['page', 'selection', 'element'] as const)('%s: requests that kind for the tab, then submits exactly that capture', async (kind) => {
+  it.each(['page', 'selection'] as const)('%s: requests that kind for the tab, then submits exactly that capture', async (kind) => {
     const w = senders();
     await send(draft({ kind }), w.s);
     expect(w.calls).toEqual([`request ${kind}`, 'submit c1']);
     expect(w.requests[0]).toEqual({ kind, tabId: 5, meta: {} });
   });
 
-  it('element: names the picked element, so the worker reads it instead of starting the picker', async () => {
+  it('element: names the picked elements in order, so the worker reads them instead of starting the picker', async () => {
     const w = senders();
-    await send(draft({ kind: 'element', selector: 'main > table', note: 'n' }), w.s);
-    expect(w.requests[0]).toEqual({ kind: 'element', tabId: 5, selector: 'main > table', meta: { note: 'n' } });
+    await send(draft({ kind: 'element', selectors: ['main > table', 'figure'], note: 'n' }), w.s);
+    expect(w.calls).toEqual(['request element', 'submit c1']);
+    expect(w.requests[0]).toEqual({ kind: 'element', tabId: 5, selectors: ['main > table', 'figure'], meta: { note: 'n' } });
+  });
+
+  it('element with none picked: NothingToSend, nothing requested', async () => {
+    const w = senders();
+    await expect(send(draft({ kind: 'element', selectors: [] }), w.s)).rejects.toBeInstanceOf(NothingToSend);
+    expect(w.requests).toEqual([]);
   });
 
   it('carries hints, mentions, note and the picked stance; never a profile (the worker stamps it)', async () => {
@@ -63,7 +70,7 @@ describe('send: one user action', () => {
 
   it.each(['page', 'selection', 'element'] as const)('%s: no profile in what is sent', async (kind) => {
     const w = senders();
-    await send(draft({ kind, ...({ profile: 'work' } as object) }), w.s);
+    await send(draft({ kind, selectors: ['main'], ...({ profile: 'work' } as object) }), w.s);
     expect(JSON.stringify(w.requests)).not.toContain('profile');
   });
 

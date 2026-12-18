@@ -61,7 +61,7 @@ function world(defaultProfile: string) {
     jobs,
     tabs: { ensure: async () => undefined },
     tabInfo,
-    content: { extract: async () => PAGE, selection: async () => null },
+    content: { extract: async () => PAGE, selection: async () => null, stopPick: async () => undefined },
     settings,
     server: async () => {
       throw new Error('no server call expected');

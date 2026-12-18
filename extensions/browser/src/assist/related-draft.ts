@@ -2,8 +2,8 @@ import { useCallback, useState, useSyncExternalStore } from 'react';
 import type { Stance } from '../models/captures';
 import type { ExtractKind, PickedElement } from '../services/contracts';
 
-/** The Element tab's pick, held until it is sent or cleared, with the tab it was picked in. */
-export type StagedElement = PickedElement & { tabId: number };
+/** An Element tab pick, held until it is sent, removed or cleared, with the tab it was picked in (its place in a round's list is not kept). */
+export type StagedElement = Omit<PickedElement, 'stagedIndex'> & { tabId: number };
 
 /**
  * The capture form's draft. Held outside the form so opening a related
@@ -17,8 +17,8 @@ export interface FormDraft {
   pickedStance: Partial<Record<ExtractKind, Stance | null>>;
   hint: string;
   note: string;
-  /** The Element tab's picked element; null: none picked. A pick again replaces it. */
-  element: StagedElement | null;
+  /** The Element tab's staged elements, in the order picked; one capture holds them all. */
+  elements: StagedElement[];
 }
 
 export const EMPTY_DRAFT: Readonly<FormDraft> = Object.freeze({
@@ -26,7 +26,7 @@ export const EMPTY_DRAFT: Readonly<FormDraft> = Object.freeze({
   pickedStance: {},
   hint: '',
   note: '',
-  element: null,
+  elements: [],
 });
 
 export interface FormDraftStore {
