@@ -77,7 +77,7 @@ test('a page captured from the panel shows as captured before when the panel ope
   const captures = banner.getByRole('list', { name: 'Captures from this page' });
   await expect(captures).toContainText('page');
   await expect(captures).toContainText(site.article);
-  await expect(banner.getByRole('button', { name: '@person/ada' })).toBeVisible();
+  await expect(banner.getByRole('button', { name: '@person.ada' })).toBeVisible();
   await picture(panel, info, 'Page-tab-seen-before-detail-expanded-captures-mentions-related');
 
   // Update sends the page again under the same key: still one object.

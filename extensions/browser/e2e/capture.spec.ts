@@ -98,7 +98,7 @@ async function clipWithMention(panel: Page, server: Server, article: string) {
   await expect.poll(async () => (await searchBySource(server, article)).data?.length ?? 0).toBe(1);
   const banner = panel.getByRole('region', { name: 'Captured before' });
   await banner.getByRole('button', { name: 'Details' }).click();
-  await expect(banner.getByRole('button', { name: '@person/ada' })).toBeVisible();
+  await expect(banner.getByRole('button', { name: '@person.ada' })).toBeVisible();
   await expect(panel.getByRole('status').filter({ hasText: 'Captured.' })).toBeVisible();
   await expect(panel.getByRole('tablist', { name: 'Views' }).getByRole('tab', { name: 'Recent' })).toBeVisible();
   await expect(panel.getByRole('alert')).toHaveCount(0);
