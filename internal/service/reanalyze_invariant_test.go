@@ -201,7 +201,7 @@ func invIngest(t *testing.T, e *realEnv, name string, fx invFixture) string {
 	if fx.binary != nil {
 		// The original is stored, and the file stays where it was read.
 		require.NoError(t, os.WriteFile(fx.source, fx.binary, 0o600))
-		_, err := blob.PutOriginal(ownerCtx(), e.driver.Blobs(), string(fx.binary), fx.contentType, filepath.Base(fx.source))
+		_, err := blob.PutOriginal(ownerCtx(), e.driver.Blobs(), nil, string(fx.binary), fx.contentType, filepath.Base(fx.source))
 		require.NoError(t, err)
 		obj = e.ingestJob(t, name, fx.source, base64.StdEncoding.EncodeToString(fx.binary), true)
 	} else {

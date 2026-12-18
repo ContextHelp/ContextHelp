@@ -2,9 +2,11 @@ package blob
 
 import (
 	"context"
+	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"hash"
 	"maps"
 	"slices"
 	"strings"
@@ -29,7 +31,9 @@ const (
 
 // Original describes a stored original: the bytes a capture arrived as,
 // kept before any step runs. Key is the blob key, the SHA-256 of the
-// exact bytes, so identical originals share one blob.
+// exact bytes, so identical originals share one blob; for content to be
+// sealed it is the keyed hash (SealedOriginalKey) and SHA256 is empty:
+// no plain digest of sealed content is stored.
 type Original struct {
 	Key         string
 	SHA256      string
@@ -44,9 +48,29 @@ const hashChunk = 64 << 10
 // OriginalKey is the blob key of content: the hex SHA-256 of its exact
 // bytes.
 func OriginalKey(content string) string {
-	// io.WriteString and []byte(content) both copy the whole string:
-	// hash in chunks so the copy stays small.
-	h := sha256.New()
+	return hashChunked(sha256.New(), content)
+}
+
+// SealedOriginalKey is the blob key of content that is to be sealed: the
+// hex HMAC-SHA256 of its exact bytes under hashKey (the instance's
+// content hash key), so the key says nothing of the content to whoever
+// lacks hashKey, and identical sealed content still shares one blob.
+func SealedOriginalKey(hashKey []byte, content string) string {
+	return hashChunked(hmac.New(sha256.New, hashKey), content)
+}
+
+// OriginalKeyUnder is SealedOriginalKey under hashKey, or OriginalKey
+// when hashKey is nil (content that is not to be sealed).
+func OriginalKeyUnder(hashKey []byte, content string) string {
+	if hashKey != nil {
+		return SealedOriginalKey(hashKey, content)
+	}
+	return OriginalKey(content)
+}
+
+// hashChunked writes content to h in chunks and returns its hex sum:
+// io.WriteString and []byte(content) both copy the whole string.
+func hashChunked(h hash.Hash, content string) string {
 	buf := make([]byte, min(hashChunk, len(content)))
 	for i := 0; i < len(content); i += hashChunk {
 		n := copy(buf, content[i:])
@@ -55,21 +79,30 @@ func OriginalKey(content string) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
-// PutOriginal stores content in store under OriginalKey(content). There
-// is no size cap. Putting the same bytes again rewrites the same blob.
-func PutOriginal(ctx context.Context, store storage.BlobStore, content, contentType, fileName string) (Original, error) {
+// DescribeOriginal is the Original of content under hashKey (nil: not to
+// be sealed), as PutOriginal would store it.
+func DescribeOriginal(hashKey []byte, content, contentType, fileName string) Original {
+	key := OriginalKeyUnder(hashKey, content)
+	o := Original{Key: key, ContentType: contentType, FileName: fileName, Size: int64(len(content))}
+	if hashKey == nil {
+		o.SHA256 = key
+	}
+	return o
+}
+
+// PutOriginal stores content in store under its blob key: OriginalKey,
+// or SealedOriginalKey when hashKey is not nil (content to be sealed).
+// There is no size cap. Putting the same bytes again rewrites the same
+// blob.
+func PutOriginal(ctx context.Context, store storage.BlobStore, hashKey []byte, content, contentType, fileName string) (Original, error) {
 	if store == nil {
 		return Original{}, ErrNoStore
 	}
-	key := OriginalKey(content)
-	o := Original{
-		Key: key, SHA256: key, ContentType: contentType,
-		FileName: fileName, Size: int64(len(content)),
-	}
-	err := store.Put(ctx, key, strings.NewReader(content), storage.BlobMeta{
+	o := DescribeOriginal(hashKey, content, contentType, fileName)
+	err := store.Put(ctx, o.Key, strings.NewReader(content), storage.BlobMeta{
 		ContentType: contentType,
 		Size:        o.Size,
-		ContentHash: key,
+		ContentHash: o.Key,
 	})
 	if err != nil {
 		return Original{}, fmt.Errorf("put original: %w", err)

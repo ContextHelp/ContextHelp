@@ -834,9 +834,11 @@ func (s *Service) analyzeRaw(ctx context.Context, req AnalyzeRequest, detectedTy
 	obj.ContentHash = storageutil.ContentHash(req.Content, jobSource)
 	if seal {
 		// Everything the capture hashes is keyed, as on the worker path:
-		// the content hash and the key of what it externalizes. Without
-		// the key the request fails; it never falls back to a plain hash
-		// of the plaintext.
+		// the content hash, and the blob key of the content it
+		// externalizes, binary bytes included (ExternalizeBinary takes the
+		// keyed hash from ctx; metadata.blob_key and the ref name it).
+		// Without the key the request fails; it never falls back to a
+		// plain hash of the plaintext.
 		key, err := s.sealHashKey(ctx)
 		if err != nil {
 			return "", fmt.Errorf("analyze raw: encrypt capture: %w", err)
