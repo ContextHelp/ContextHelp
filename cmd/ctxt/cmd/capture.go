@@ -411,13 +411,16 @@ func captureOnce(ctx context.Context, cmd *cobra.Command, args []string) error {
 	if err := client.Do(ctx, dpkmsclient.Request{Method: http.MethodPost, Path: "/api/v1/analyze", Body: reqBody, Resend: resend}, &result); err != nil {
 		return err
 	}
-	if result.Status == string(storage.JobFailed) {
-		return keptFailed(ctx, client, result.JobID)
+	if endedStatus(result.Status) {
+		return keptFailed(ctx, client, keptAnswer{JobID: result.JobID, Status: result.Status, Dedup: result.Deduplicated != "", Bypass: true})
 	}
 	// A raw capture is stored before the answer: no job to report or poll.
 	if result.JobID == "" {
 		printSettledObject(result.ObjectID, rawMode)
 		return nil
+	}
+	if result.Deduplicated != "" {
+		printDedupNote(cmd.ErrOrStderr(), result.JobID, result.DuplicateAgeS, true)
 	}
 	fmt.Printf("Job ID: %s\n", result.JobID)
 

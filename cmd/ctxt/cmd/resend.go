@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
 	"hop.top/kit/go/console/output"
 
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // maxRetriesUsage is the --max-retries help text.
@@ -57,13 +60,47 @@ func noReplayBody(body any) (map[string]any, error) {
 	return m, nil
 }
 
-// keptFailed is the error of a resend the server answered with the
-// submission's failed job, not re-run: terminal, as a failed job is.
-// The reason is the job's error when the caller may read it.
-func keptFailed(ctx context.Context, client *dpkmsclient.Client, jobID string) error {
-	reason := ""
-	if job, err := client.GetJob(ctx, jobID); err == nil && job.Error != "" {
-		reason = ": " + job.Error
+// keptAnswer is a submission answer naming an earlier job that ended
+// without a result (failed, or cancelled) and was not re-run.
+type keptAnswer struct {
+	JobID  string
+	Status string
+	// Dedup is set when the server matched an identical request's
+	// content (not the idempotency key); Bypass when the command has
+	// --no-dedup to send the content anyway.
+	Dedup, Bypass bool
+}
+
+// endedStatus reports whether an answer's status names a job that ended
+// without a result.
+func endedStatus(status string) bool {
+	return status == string(storage.JobFailed) || status == string(storage.JobCancelled)
+}
+
+// keptFailed is the error of a submission the server answered with an
+// earlier job that failed or was cancelled, not re-run: terminal, as
+// such a job is. It says how to run the content again: a failed job is
+// retried; a dedup answer is bypassed with --no-dedup or, without it,
+// sent again once the dedup window has passed. The reason is the job's
+// error when the caller may read it.
+func keptFailed(ctx context.Context, client *dpkmsclient.Client, a keptAnswer) error {
+	ended := "was cancelled"
+	var how []string
+	if a.Status != string(storage.JobCancelled) {
+		ended = "failed"
+		if job, err := client.GetJob(ctx, a.JobID); err == nil && job.Error != "" {
+			ended += ": " + job.Error
+		}
+		how = append(how, fmt.Sprintf("run %q", "ctxt job retry "+a.JobID))
 	}
-	return fmt.Errorf("job %s failed%s; not re-run automatically (run \"ctxt job retry %s\")", jobID, reason, jobID)
+	what := "not re-run automatically"
+	if a.Dedup {
+		what = "same content as this request; not run again"
+		if a.Bypass {
+			how = append(how, "send it with --no-dedup")
+		} else {
+			how = append(how, fmt.Sprintf("send it again after %dm", int(service.DedupWindow.Minutes())))
+		}
+	}
+	return fmt.Errorf("job %s %s; %s (%s)", a.JobID, ended, what, strings.Join(how, ", or "))
 }

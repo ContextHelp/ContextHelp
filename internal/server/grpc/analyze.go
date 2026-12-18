@@ -36,5 +36,10 @@ func (h *analyzeHandler) Analyze(ctx context.Context, req *pb.AnalyzeRequest) (*
 		return nil, toStatus(ctx, "analyze", err)
 	}
 
-	return &pb.AnalyzeResponse{JobId: res.ID()}, nil
+	return &pb.AnalyzeResponse{
+		JobId:         res.ID(),
+		Deduplicated:  res.Deduplicated,
+		DuplicateAgeS: int32(res.DuplicateAgeS), // #nosec G115 -- at most the dedup window in seconds
+		Status:        res.Status,
+	}, nil
 }

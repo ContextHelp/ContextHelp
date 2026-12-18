@@ -340,8 +340,8 @@ func RunAnalyze(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if res.Status == string(storage.JobFailed) {
-		return keptFailed(ctx, client, res.JobID)
+	if endedStatus(res.Status) {
+		return keptFailed(ctx, client, keptAnswer{JobID: res.JobID, Status: res.Status, Dedup: res.Deduplicated != "", Bypass: true})
 	}
 
 	// A raw submission (or a duplicate the policy drops) settles on an

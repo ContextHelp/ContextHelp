@@ -75,7 +75,8 @@ func (a *admitter) lockDedupKey(principal, stored string) func() {
 
 // contentDedup checks plain (the request's dedup key, "" for none) for
 // the caller: hit is the earlier job's answer when one was created in
-// the window, in any status; a failed one is answered as is, not re-run.
+// the window, in any status; a failed or cancelled one is answered with
+// its status, not re-run (dedupAnswer).
 // On a miss it returns the value to store on the new job and the lock
 // to hold until the job is enqueued. An unresolved caller gets no D1:
 // such callers share one recorded principal.
@@ -100,10 +101,23 @@ func (s *Service) contentDedup(ctx context.Context, plain string, now time.Time)
 		if age := now.Sub(prev.CreatedAt); age < DedupWindow {
 			release()
 			s.noteDedupHit(ctx, principal, stored, prev.ID)
-			return "", func() {}, &AnalyzeResult{JobID: prev.ID, Deduplicated: DeduplicatedContent, DuplicateAgeS: int(max(age, 0).Seconds())}, nil
+			return "", func() {}, dedupAnswer(prev, age), nil
 		}
 	}
 	return stored, release, nil, nil
+}
+
+// dedupAnswer is the answer to a request D1 matched to prev, age old.
+// A failed or cancelled job is answered with its status and not re-run
+// (Rerun false), as a no_replay resend of a failed job is: the caller
+// learns its request ended without a result.
+func dedupAnswer(prev *storage.Job, age time.Duration) *AnalyzeResult {
+	res := &AnalyzeResult{JobID: prev.ID, Deduplicated: DeduplicatedContent, DuplicateAgeS: int(max(age, 0).Seconds())}
+	if prev.Status == storage.JobFailed || prev.Status == storage.JobCancelled {
+		rerun := false
+		res.Status, res.Rerun = string(prev.Status), &rerun
+	}
+	return res
 }
 
 // maybeSweepDedupKeys clears expired keys at most once per sweep
