@@ -221,7 +221,10 @@ Profiles are defined on the instance; ctxt reads them (owner only):
 ```bash
 # Create a profile on the instance (run as the owner of dpkms.yaml;
 # a running instance reloads it, else it applies at next start)
-./bin/dpkms profile create myproject
+./bin/dpkms profile create myproject --description "My project" --tag myproject --default
+
+# Change its description, tags or default later
+./bin/dpkms profile edit myproject --tag notes
 
 # List profiles
 ./bin/ctxt profile list

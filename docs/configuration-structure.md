@@ -297,7 +297,7 @@ CTXT_CONFIG=~/.config/contexthelp/dpkms.yaml ctxt config doctor
 Config files carry no schema version and are never migrated or rewritten
 on load. Only commands that change configuration on request (`ctxt setup`,
 `ctxt profile set|unset`, `ctxt registry delete`, `ctxt watch enable|disable`,
-`dpkms profile create|rm`, `dpkms profile schema add-*|remove-*`) write a
+`dpkms profile create|edit|rm`, `dpkms profile schema add-*|remove-*`) write a
 file, and each changes only the keys it is about.
 
 `dpkms profile` writes the instance's config file (the last `-c <path>`,
