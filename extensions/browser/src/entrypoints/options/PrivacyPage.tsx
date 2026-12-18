@@ -266,10 +266,7 @@ export function PrivacyPage({ view, onSaved, onBack }: { view: SettingsView; onS
         />
         {f.fieldError('domainAllow')}
         {f.unreadable('domainAllow', LABELS.domainAllow)}
-        <FieldHelp id="domainAllow-help">
-          example.com for that site only, *.example.com for its subdomains only (not example.com itself). Leave empty
-          to allow every domain.
-        </FieldHelp>
+        <FieldHelp id="domainAllow-help">Empty allows all. *.example.com means subdomains only.</FieldHelp>
       </Field>
       <Field>
         <FieldLabel htmlFor="domainDeny">{LABELS.domainDeny}</FieldLabel>
@@ -287,10 +284,7 @@ export function PrivacyPage({ view, onSaved, onBack }: { view: SettingsView; onS
         />
         {f.fieldError('domainDeny')}
         {f.unreadable('domainDeny', LABELS.domainDeny)}
-        <FieldHelp id="domainDeny-help">
-          Same form, but *.example.com also blocks example.com itself. A domain on both lists is never captured.
-          Checked before anything about the page is sent.
-        </FieldHelp>
+        <FieldHelp id="domainDeny-help">This list wins. *.example.com also blocks example.com.</FieldHelp>
       </Field>
       <div className="flex min-w-0 flex-col gap-1.5">
         <SwitchRow
