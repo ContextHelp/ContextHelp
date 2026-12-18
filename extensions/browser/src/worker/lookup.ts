@@ -606,7 +606,8 @@ export class LookupWorker implements LookupService {
    * Every object a URL lookup found, the first answer's and the rest read
    * page by page after it (search has no order to ask the earliest of),
    * up to LOOKUP_DATES_MAX. Null when a page comes back without the
-   * history opt-out. Stops before a page once the kept answers changed
+   * history opt-out. A later page that fails ends the read with what was
+   * read so far. Stops before a page once the kept answers changed
    * since `epoch` (lookups turned off): the URL is not sent again, and the
    * caller drops what was read.
    */
@@ -621,7 +622,13 @@ export class LookupWorker implements LookupService {
     const end = Math.min(first.total, LOOKUP_DATES_MAX);
     while (all.length < end) {
       if (epoch !== this.epoch) break;
-      const page = await ctx.api.lookup(lookupQuery(url), { limit: LOOKUP_PAGE, offset: all.length, ...(profile ? { profile } : {}) });
+      let page: LookupResponse;
+      try {
+        page = await ctx.api.lookup(lookupQuery(url), { limit: LOOKUP_PAGE, offset: all.length, ...(profile ? { profile } : {}) });
+      } catch {
+        // A later page failing keeps the first answer and what was read.
+        break;
+      }
       if (!page.historyOff) return null;
       if (page.data.length === 0) break;
       all.push(...page.data);
