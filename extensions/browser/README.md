@@ -18,8 +18,9 @@ only.
   options page opens in a tab of its own on every browser; the side panel's
   "Open options" shows the same options in the panel, in place of the
   capture form (see Where ctxt opens).
-- Keyboard commands: `clip-page` (Alt+Shift+C), `clip-selection`
-  (Alt+Shift+S) and `switch-profile` (Alt+Shift+P); Option+Shift on macOS.
+- Keyboard commands: "Capture the current page" (`clip-page`, Alt+Shift+C),
+  "Capture the selected text" (`clip-selection`, Alt+Shift+S) and "Switch
+  profile" (`switch-profile`, Alt+Shift+P); Option+Shift on macOS.
   Ctrl/Command+Shift+C is taken by DevTools inspect and Ctrl/Command+Shift+P
   opens a private window in Firefox. Chrome allows at most four suggested
   keys; three are used. The clip commands open the side panel and ask the
@@ -27,10 +28,12 @@ only.
   `switch-profile` opens the side panel on its profile list. Change them at
   `chrome://extensions/shortcuts` (Firefox: `about:addons` → gear →
   Manage Extension Shortcuts).
-- Context menus: "Clip page to ctxt" (page), "Clip selection to ctxt"
-  (selection), "Clip element to ctxt" (everywhere), "Quick note to inbox"
-  (toolbar button), "Open sidebar" (toolbar button and page). Each opens the
-  side panel; the clip items also ask for a capture, not built yet.
+- Context menus: on a page "Capture page to ctxt", "Capture element to
+  ctxt", "Open ctxt side panel"; on selected text "Capture selection to
+  ctxt", "Capture page to ctxt", "Capture element to ctxt" (element capture
+  also on links, images, media and fields); on the toolbar button "Open side
+  panel". Each opens the side panel; the capture items also ask for a
+  capture.
 - Only `http` and `https` pages can be captured. `utm_*` parameters and the
   URL fragment are removed before sending.
 
@@ -83,7 +86,7 @@ src/worker/          worker-only: API token store, settings, api and capture ser
                      sections
 src/services/        service contracts pages call (contracts.ts: capture, lookup, settings, api; knowledge.ts;
                      navigate.ts; page.ts), pipeline routing by host
-src/badge/           known-page badge on the toolbar button
+src/badge/           toolbar badge: error, queued, page count, lookups-off dash
 src/permissions/     content script registration (runtime, granted origins)
 src/                 shared modules (api, env, hint, url, redact, settings, commands, menus, gestures)
 tests/fixtures/      HTML pages the extraction tests run on
@@ -162,7 +165,7 @@ App code stays bundler-portable: `@exo/cli` is imported only by
 | `sidePanel` | install, Chrome only | the side panel (Firefox's sidebar needs no permission) |
 | `activeTab` | install | the page under a toolbar click or shortcut |
 | `alarms` | install | retry captures across worker restarts; ask the server about sent captures while no extension page is open |
-| `contextMenus` | install | the five menu items above: clip page, selection and element; quick note; open sidebar |
+| `contextMenus` | install | the five menu items above: capture page, selection and element; open ctxt side panel; open side panel |
 | `tabs` | runtime, when page lookups are turned on; given back when they are turned off | read the active tab URL for lookups |
 | `scripting` + page hosts (`<all_urls>`) | runtime, first clip on each origin, asked by the side panel's Clip button | run the capture script on granted sites, never the server |
 | server origin (`<all_urls>`) | runtime, when the user saves or tests the connection | send captures |
@@ -796,13 +799,25 @@ tab, and a search box above it.
 
 ### Toolbar badge
 
-The number on the toolbar button is the known-page count: how many objects
-the server holds for the active tab's URL (the `total` of the URL lookup,
-the same read This page makes). It is shown only while lookups are on, under
-the URL lookup's rules; it is empty for a page not captured yet, not looked
-up, or with a total of 0. It never counts pending, queued or failed
-captures (see Capture status). So right after the first capture of a page
-the badge reads `1`.
+The toolbar button shows one state at a time, highest first:
+
+| State | Badge | Tooltip |
+|---|---|---|
+| A capture failed, was refused, or its token was rejected | red `!` | `ctxt` |
+| Captures waiting to send (queued, held for another server, or parked on a rejected token), across all servers | amber count | "2 captures queued" |
+| The active tab's page is on the server | green count | "Captured 1 time" |
+| Page lookups are off (or the `tabs` grant is not held) | grey `–` | `ctxt` |
+| Otherwise | none | `ctxt` |
+
+The green count is the known-page count: how many objects the server holds
+for the tab's URL (the `total` of the URL lookup, the same read This page
+makes), under the URL lookup's rules. When a capture's server job settles
+(done or failed) the worker drops that page's kept lookup and looks up the
+tabs showing it again, so the count moves without a reload. Any capture
+change repaints the badge on every tab; a worker start repaints the error,
+queued and dash states without looking pages up again. The colours are
+constants beside the tokens (`src/ui/badge-colors.ts`): the worker paints
+the badge and reads no CSS.
 
 ### When a view fails
 
@@ -973,7 +988,8 @@ fixtures and the options, side panel and badge helpers.
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
 | `capture` | Clip page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; Esc during Pick element: no error, no element POST; Pick element stages without a POST, Clip element sends exactly one element POST carrying the element, note and tag; Pick again replaces, Clear removes; ctxt in a popup window follows the last focused normal window and takes a route handed for it; Clip page with a mention, in a tab and in a popup window: the panel keeps "Captured.", Recent captures and This page with the mention, no alert | runs |
-| `badge` | badge `1` within 1.5 s of revisiting a captured page | runs |
+| `badge` | badge `1` within 1.5 s of revisiting a captured page, green with "Captured 1 time"; lookups off: grey dash; a page captured here counted once its job settles, no reload; captured while dpkms is down: amber "1 capture queued" over the count; wrong token: red `!` | runs |
+| `menus` | the five context menu items exist and the quick note is gone (titles are pinned in unit tests: no browser API reads them); the keyboard commands say "Capture the current page" / "Capture the selected text" | runs |
 | `sidepanel` | This page shows the captured object (named by its source URL, profile `work`) and the page's Related section | runs |
 | `offline` | a clip made while dpkms is down is delivered once it is back | runs |
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
@@ -988,8 +1004,8 @@ prompt to answer, so a fresh request never settles. The scenarios set
 `exoGrants` (`@exo/e2e`) with `test.use({ exoGrants: grants(...) })` from
 `e2e/fixtures.ts`: the server's host grant, narrowed to the proxy's origin
 (`http://127.0.0.1:<port>/*`, not the declared `<all_urls>`), plus the
-optional permissions the scenario names (`tabs` for `auth`, `badge` and
-`sidepanel`). `capture` and `offline` use `captureGrants('tabs', 'scripting')`,
+optional permissions the scenario names (`tabs` for `auth` and
+`sidepanel`). `badge`, `capture` and `offline` use `captureGrants('tabs', 'scripting')`,
 which adds the test site's origin (`http://127.0.0.1:<site port>/*`): the
 grants the first clip of a site asks for. Exo grants
 them in a first launch over a staged copy of the build and relaunches the
