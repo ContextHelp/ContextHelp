@@ -842,7 +842,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 	// Fan out per-item jobs if the pipeline staged items for enqueueing.
 	// An item that could not be enqueued fails the container job: it
 	// must not complete with items silently missing.
-	if err := p.fanOutItems(ctx, staged); err != nil {
+	if err := p.fanOutItems(ctx, job.AdmissionScope, staged); err != nil {
 		p.markFailed(ctx, job.ID, err.Error(), draft.ID)
 		return
 	}
@@ -1450,11 +1450,13 @@ func (p *WorkerPool) markFailed(ctx context.Context, jobID, reason string, objec
 	p.emitFailed(ctx, jobID, reason, objectID...)
 }
 
-// fanOutItems enqueues one per-item job for each staged item.
-// An item that cannot be enqueued is not dropped: the rest are still
-// enqueued, and the error says how many were lost so the caller fails
-// the job instead of completing it.
-func (p *WorkerPool) fanOutItems(ctx context.Context, items []map[string]any) error {
+// fanOutItems enqueues one per-item job for each staged item, each
+// recorded under scope, the admission scope of the job that staged them,
+// so the items count toward that caller's pending share. An item that
+// cannot be enqueued is not dropped: the rest are still enqueued, and the
+// error says how many were lost so the caller fails the job instead of
+// completing it.
+func (p *WorkerPool) fanOutItems(ctx context.Context, scope string, items []map[string]any) error {
 	if len(items) == 0 {
 		return nil
 	}
@@ -1487,6 +1489,7 @@ func (p *WorkerPool) fanOutItems(ctx context.Context, items []map[string]any) er
 			MaxRetries:      p.maxRetries,
 			CreatedAt:       now,
 			UpdatedAt:       now,
+			AdmissionScope:  scope,
 		}
 		if err := p.queue.Enqueue(ctx, job); err != nil {
 			slog.Warn("jobs: fanOut enqueue failed", "source", source, "err", err)
