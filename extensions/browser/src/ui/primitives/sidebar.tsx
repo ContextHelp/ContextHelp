@@ -4,7 +4,7 @@ import { PanelLeftIcon } from 'lucide-react';
 import { Slot } from 'radix-ui';
 
 import { useIsMobile } from '../lib/use-mobile';
-import { Button } from './button';
+import { IconButton, type IconButtonProps } from '../composites/IconButton';
 import { Input } from './input';
 import { Separator } from './separator';
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from './sheet';
@@ -230,25 +230,21 @@ function Sidebar({
   );
 }
 
-function SidebarTrigger({ className, onClick, ...props }: React.ComponentProps<typeof Button>) {
+function SidebarTrigger({ onClick, ...props }: Omit<IconButtonProps, 'icon' | 'label'>) {
   const { toggleSidebar } = useSidebar();
 
   return (
-    <Button
+    <IconButton
       data-sidebar="trigger"
       data-slot="sidebar-trigger"
-      variant="ghost"
-      size="icon"
-      className={cn('size-7', className)}
+      {...props}
+      icon={PanelLeftIcon}
+      label="Toggle Sidebar"
       onClick={(event) => {
         onClick?.(event);
         toggleSidebar();
       }}
-      {...props}
-    >
-      <PanelLeftIcon />
-      <span className="sr-only">Toggle Sidebar</span>
-    </Button>
+    />
   );
 }
 

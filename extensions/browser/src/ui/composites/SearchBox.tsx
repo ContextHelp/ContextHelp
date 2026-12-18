@@ -1,7 +1,7 @@
 import { Search } from 'lucide-react';
 import { cn } from '../lib/cn';
-import { Button } from '../primitives/button';
 import { Input } from '../primitives/input';
+import { IconButton } from './IconButton';
 
 export interface SearchBoxProps {
   value: string;
@@ -9,6 +9,7 @@ export interface SearchBoxProps {
   /** Called with the trimmed query on submit; never with an empty one. */
   onSubmit: (query: string) => void;
   placeholder?: string;
+  /** A search is running: nothing submits, by the button or by Enter in the field. */
   busy?: boolean;
   label?: string;
   /** Longest query the field takes. */
@@ -33,6 +34,7 @@ export function SearchBox({
       className={cn('flex w-full min-w-0 items-center gap-2', className)}
       onSubmit={(e) => {
         e.preventDefault();
+        if (busy) return;
         const q = value.trim();
         if (q) onSubmit(q);
       }}
@@ -46,9 +48,7 @@ export function SearchBox({
         onChange={(e) => onChange(e.target.value)}
         className="min-w-0 flex-1 font-mono"
       />
-      <Button type="submit" size="icon" variant="outline" aria-label={label} disabled={busy}>
-        <Search aria-hidden />
-      </Button>
+      <IconButton type="submit" icon={Search} label={label} disabled={busy} />
     </form>
   );
 }

@@ -530,6 +530,31 @@ describe('SearchBox', () => {
     fireEvent.submit(screen.getByRole('search'));
     expect(sent).toEqual(['tag==go']);
   });
+
+  it('submits from an icon button named by the label, its name also shown as a tooltip on focus', async () => {
+    const sent: string[] = [];
+    render(<SearchBox value="tag==go" onChange={() => {}} onSubmit={(q) => sent.push(q)} label="Find" />);
+    const button = screen.getByRole('button', { name: 'Find' });
+    expect(button.textContent).toBe('');
+    act(() => button.focus());
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Find');
+    fireEvent.click(button);
+    expect(sent).toEqual(['tag==go']);
+  });
+
+  it('busy: the button stays focusable with its tooltip, and nothing submits, by the button or by the form', async () => {
+    const sent: string[] = [];
+    render(<SearchBox value="tag==go" onChange={() => {}} onSubmit={(q) => sent.push(q)} busy />);
+    const button = screen.getByRole('button', { name: 'Search' }) as HTMLButtonElement;
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(button.disabled).toBe(false);
+    act(() => button.focus());
+    expect((await screen.findByRole('tooltip')).textContent).toBe('Search');
+    fireEvent.click(button);
+    // Enter in the field submits the form without the button's click (implicit submission).
+    fireEvent.submit(screen.getByRole('search'));
+    expect(sent).toEqual([]);
+  });
 });
 
 describe('TagChips', () => {
