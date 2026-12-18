@@ -12,7 +12,6 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
-	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/taglabel"
 	uri "hop.top/cite/scheme"
@@ -240,16 +239,18 @@ func (s *Service) rowDriver(ctx context.Context) storage.StorageDriver {
 }
 
 // refuseRestrictedOwnerFields fails with an *OwnerOnlyFieldError
-// (ErrOwnerOnlyField) naming the field when the caller of ctx is a
-// restricted principal and sets the note or the highlight colour, or
-// conditions its write on the version: all three are the owner's. A
-// condition on the version reads it (a refusal or not tells it), so
-// the refusal names no version, whichever the caller sent.
+// (ErrOwnerOnlyField) naming the field when the caller of ctx is not
+// the owner (ownerOf: a restricted principal, or a context no viewer
+// was attached to, as the scoped store sees it) and sets the note or
+// the highlight colour, or conditions its write on the version: all
+// three are the owner's. A condition on the version reads it (a
+// refusal or not tells it), so the refusal names no version, whichever
+// the caller sent.
 func refuseRestrictedOwnerFields(ctx context.Context, note, color, version bool) error {
 	if !note && !color && !version {
 		return nil
 	}
-	if v, ok := sharing.FromContext(ctx); !ok || v.IsUnrestricted() {
+	if ownerOf(ctx) {
 		return nil
 	}
 	switch {

@@ -23,8 +23,9 @@ var captureHighlightsCmd = &cobra.Command{
 	Long: `List the selections captured from a page with a text-quote anchor
 (GET /api/v1/captures), oldest first, as the browser extension repaints
 them. The owner also gets each highlight's note, stance, stance history
-and colour; anyone else gets the highlights its shares show, without
-them.
+and colour, and the page's set note (the one note on all its
+highlights; ctxt edit --page sets it); anyone else gets the highlights
+its shares show, without them.
 
 One page holds at most 500 highlights; "Next cursor" names the next
 page for --cursor, and --all reads every page. --format json prints the
@@ -154,14 +155,16 @@ func runCaptureHighlights(cmd *cobra.Command, args []string) error {
 		return raw, page.NextCursor, nil
 	}
 	var first json.RawMessage
-	res := service.PageHighlightsResult{Data: []service.PageHighlight{}}
+	var res service.PageHighlightsResult
 	next, err := readPages(cmd.Context(), cursor, all, read, func(raw json.RawMessage) error {
-		if first == nil {
-			first = raw
-		}
 		var page service.PageHighlightsResult
 		if err := json.Unmarshal(raw, &page); err != nil {
 			return fmt.Errorf("decode highlights: %w", err)
+		}
+		if first == nil {
+			// The first page carries the owner's set note, if any.
+			first, res = raw, page
+			return nil
 		}
 		res.Data = append(res.Data, page.Data...)
 		return nil
@@ -183,8 +186,17 @@ func runCaptureHighlights(cmd *cobra.Command, args []string) error {
 
 // printHighlights renders highlights as a table: the quote and when it
 // was captured, and the stance, colour and note only on rows the owner
-// got.
+// got. The owner's set note of the page, when there is one, comes
+// first with its version (edit --page --if-version takes it), or why it
+// could not be read.
 func printHighlights(w io.Writer, res service.PageHighlightsResult) {
+	switch {
+	case !res.Owner():
+	case res.SetNoteUnavailable != "":
+		fmt.Fprintf(w, "Set note: unavailable: %s\n\n", oneLine(res.SetNoteUnavailable))
+	case res.SetNote != "":
+		fmt.Fprintf(w, "Set note (version %d): %s\n\n", res.SetNoteVersion, oneLine(res.SetNote))
+	}
 	if len(res.Data) == 0 {
 		fmt.Fprintln(w, "No highlights on this page.")
 		return

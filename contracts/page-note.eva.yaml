@@ -1,0 +1,46 @@
+# `PATCH /api/v1/captures/note` response contract — Tier-1 deterministic.
+#
+# A page's set note after the owner wrote it: the one note on the
+# highlights of a page (mirrors internal/server/http.SetPageNote). The
+# request is {"source": <the page's canonical URL>, "note": <text>};
+# "" clears the note, and note is required.
+#
+#   - source   the page, as the request named it
+#   - note     the set note as stored; "" once cleared
+#   - version  the note's version, also the ETag: each write (a clear
+#              included) the next; an If-Match naming another one is
+#              412 PRECONDITION_FAILED and nothing is written
+#
+# The set note is owner-only (ADR-092 rule 17): a restricted principal
+# is answered 403 OWNER_ONLY_FIELD, details.field "note", before
+# anything is read or written, and its GET /api/v1/captures carries no
+# set_note key. A page with no highlight is 404 NOT_FOUND; a sealed set
+# note (the page has an encrypted highlight, or its note was sealed
+# before: it stays sealed) while the key is unavailable, a clear
+# included, 503 KEY_UNAVAILABLE, nothing written. Error answers (400, 403, 404, 412, 503) use the
+# shared error envelope and are not covered here.
+#
+# Fixtures: page-note-{set,cleared}.json are recorded by
+# TestEvaStanceFixtures from the handler through the router dpkms serve
+# builds: a page's set note set, then cleared. Re-record with
+# EVA_RECORD=1 go test -tags fts5 ./internal/server/http/ -run
+# TestEvaStanceFixtures; without the flag that test fails when a
+# committed fixture differs from what the handler answers now.
+name: ctxt-page-note-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: object
+      required: [source, note, version]
+      additionalProperties: false
+      properties:
+        source:
+          type: string
+          minLength: 1
+        note:
+          type: string
+        version:
+          type: integer
+          minimum: 0

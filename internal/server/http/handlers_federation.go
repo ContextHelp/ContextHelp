@@ -8,6 +8,7 @@ import (
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/federation"
+	"github.com/ideacrafterslabs/ctxt/internal/keys"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -27,6 +28,10 @@ import (
 // A body over federation.max_request_bytes is 413 PAYLOAD_TOO_LARGE,
 // read no further: the pusher sends an object over its own request cap
 // alone, and fails that object, not the target, on a 413.
+//
+// An encrypted capture landing on a page that holds a plain set note,
+// on an instance whose key is unavailable, is 503 KEY_UNAVAILABLE and
+// nothing is stored (service.SealPageNotesFor).
 //
 // Response: 200 OK {"accepted": N} where N = count of newly inserted objects.
 func FederationPush(svc *service.Service, requirePeer bool) http.HandlerFunc {
@@ -53,6 +58,14 @@ func FederationPush(svc *service.Service, requirePeer bool) http.HandlerFunc {
 		}
 
 		n, err := svc.FederationAccept(r.Context(), req.Objects, req.Edges, req.Entities)
+		if errors.Is(err, keys.ErrUnavailable) {
+			// A plain set note on the page of an incoming encrypted
+			// capture could not be sealed: nothing was stored. The
+			// answer names no page.
+			WriteError(w, http.StatusServiceUnavailable, "KEY_UNAVAILABLE",
+				"an encrypted capture's page holds a plain set note and the key is unavailable to seal it: nothing was stored; push again once the key is back")
+			return
+		}
 		if err != nil {
 			WriteError(w, http.StatusInternalServerError, "INTERNAL_ERROR", err.Error())
 			return

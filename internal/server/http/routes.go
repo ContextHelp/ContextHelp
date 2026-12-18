@@ -252,6 +252,7 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: post, Pattern: "/capture/preview", Scope: authn.ScopeWriteObjects, CLI: "capture preview", Handler: CapturePreview(svc)},
 		{Method: get, Pattern: "/capture/recent", Scope: authn.ScopeReadJobs, CLI: "capture recent", Handler: ListRecentCaptures(svc)},
 		{Method: get, Pattern: "/captures", Scope: authn.ScopeReadObjects, CLI: "capture highlights", Handler: PageCaptures(svc)},
+		{Method: patch, Pattern: "/captures/note", Scope: authn.ScopeWriteObjects, CLI: "edit", Handler: SetPageNote(svc)},
 		// Items of a list object (item captures)
 		{Method: get, Pattern: "/lists/{id}/items", Scope: authn.ScopeReadObjects, CLI: "items", Handler: ListItems(svc)},
 

@@ -24,9 +24,21 @@ const (
 
 // encAnchorEnv is a service over drv whose submissions are sealed by a
 // memory key, and a run function that settles a job through a worker
-// wired as dpkms serve wires it (key provider, job scope, body
-// replacement when replace).
+// wired as dpkms serve wires it (key provider, job scope, set note
+// sealer, body replacement when replace).
 func encAnchorEnv(t *testing.T, drv storage.StorageDriver) (*Service, func(jobID string, replace bool) *storage.Job) {
+	t.Helper()
+	return encAnchorEnvSealing(t, drv, true)
+}
+
+// encAnchorEnvNoSealer is encAnchorEnv with a worker given no set note
+// sealer.
+func encAnchorEnvNoSealer(t *testing.T, drv storage.StorageDriver) (*Service, func(jobID string, replace bool) *storage.Job) {
+	t.Helper()
+	return encAnchorEnvSealing(t, drv, false)
+}
+
+func encAnchorEnvSealing(t *testing.T, drv storage.StorageDriver, sealer bool) (*Service, func(jobID string, replace bool) *storage.Job) {
 	t.Helper()
 	kp, err := keys.NewMemory("k1")
 	require.NoError(t, err)
@@ -42,6 +54,9 @@ func encAnchorEnv(t *testing.T, drv storage.StorageDriver) (*Service, func(jobID
 		})
 		pool.SetKeyProvider(kp, nil)
 		pool.SetJobScope(svc.JobScope(asSystemCtx))
+		if sealer {
+			pool.SetPageNoteSealer(svc.SealPageNotesFor)
+		}
 		if replace {
 			pool.SetReplaceBody(svc.ReplaceBodyHook(asSystemCtx))
 		}

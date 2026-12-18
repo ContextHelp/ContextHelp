@@ -20,8 +20,8 @@ func (s *pageNoteStore) Get(ctx context.Context, key string) (*storage.PageNote,
 		updated int64
 	)
 	err := conn(ctx, s.db).QueryRowContext(ctx,
-		`SELECT page_key, note, sealed, updated_at FROM page_notes WHERE page_key = ?`, key,
-	).Scan(&n.Key, &n.Note, &n.Sealed, &updated)
+		`SELECT page_key, note, sealed, version, updated_at FROM page_notes WHERE page_key = ?`, key,
+	).Scan(&n.Key, &n.Note, &n.Sealed, &n.Version, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("page note: %w", storage.ErrNotFound)
 	}
@@ -36,6 +36,9 @@ func (s *pageNoteStore) Put(ctx context.Context, n storage.PageNote, drop string
 	if n.Key == "" {
 		return errors.New("put page note: key is required")
 	}
+	if n.Version < 1 {
+		return fmt.Errorf("put page note: version %d: want 1 or more", n.Version)
+	}
 	return inTx(ctx, s.db, func(ctx context.Context) error {
 		q := conn(ctx, s.db)
 		if drop != "" && drop != n.Key {
@@ -43,9 +46,9 @@ func (s *pageNoteStore) Put(ctx context.Context, n storage.PageNote, drop string
 				return fmt.Errorf("put page note: drop: %w", err)
 			}
 		}
-		if _, err := q.ExecContext(ctx, `INSERT INTO page_notes (page_key, note, sealed, updated_at) VALUES (?, ?, ?, ?)
-			ON CONFLICT(page_key) DO UPDATE SET note = excluded.note, sealed = excluded.sealed, updated_at = excluded.updated_at`,
-			n.Key, n.Note, n.Sealed, toMillis(n.UpdatedAt)); err != nil {
+		if _, err := q.ExecContext(ctx, `INSERT INTO page_notes (page_key, note, sealed, version, updated_at) VALUES (?, ?, ?, ?, ?)
+			ON CONFLICT(page_key) DO UPDATE SET note = excluded.note, sealed = excluded.sealed, version = excluded.version, updated_at = excluded.updated_at`,
+			n.Key, n.Note, n.Sealed, n.Version, toMillis(n.UpdatedAt)); err != nil {
 			return fmt.Errorf("put page note: %w", err)
 		}
 		return nil

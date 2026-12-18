@@ -223,6 +223,12 @@ func (p *LocalPusher) Watermark(ctx context.Context) (int64, error) {
 // upserted by slug (UpsertThin) so a 'full' record at the target is never
 // clobbered by a thin federation row — see ADR-049 + EntityStore.UpsertThin.
 //
+// A batch with an encrypted capture whose page holds a plain set note
+// at the target is refused whole (storage.ErrPlainPageNote): the pusher
+// holds no key of the target's to seal the note with, so it never
+// leaves one in clear beside sealed content. Push through the target's
+// daemon (a URL entry), which seals it.
+//
 // On a successful non-empty batch, the federation_watermarks row at the
 // target moves to the ChangeSeq of the last object (US-0319 AC #3).
 // Empty batches are a no-op: no writes, no watermark advance (US-0319 AC #7).
@@ -248,6 +254,12 @@ func (p *LocalPusher) Push(
 	defer func() { _ = h.Close(ctx) }()
 	drv, targetBlobs := h.Driver, h.Driver.Blobs()
 	objs, edgeStore := drv.Objects(), drv.Edges()
+	// No key of the target's is here to seal a plain set note with: an
+	// encrypted capture whose page holds one at the target is refused
+	// before anything of the batch is written.
+	if err := storage.RefusePlainPageNotes(ctx, drv.PageNotes(), objects); err != nil {
+		return fmt.Errorf("federation local push: %w", err)
+	}
 
 	// Upsert entities first so mention edges (object→entity) have valid
 	// targets when ListFrom queries traverse them at the receiver.

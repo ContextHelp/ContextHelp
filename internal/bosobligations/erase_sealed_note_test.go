@@ -1,0 +1,110 @@
+package bosobligations_test
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ideacrafterslabs/ctxt/internal/bosobligations"
+	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/keys"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
+)
+
+// unreachableKeys is a key provider that is configured but down: every
+// key operation fails with keys.ErrUnavailable.
+type unreachableKeys struct{ keys.Provider }
+
+func (unreachableKeys) Current(context.Context) (string, error) { return "", keys.ErrUnavailable }
+func (unreachableKeys) Wrap(context.Context, string, []byte, []byte) ([]byte, string, error) {
+	return nil, "", keys.ErrUnavailable
+}
+func (unreachableKeys) Unwrap(context.Context, string, []byte, []byte) ([]byte, error) {
+	return nil, keys.ErrUnavailable
+}
+
+func keyedReceiver(drv storage.StorageDriver, kp keys.Provider) (*bosobligations.Receiver, *service.Service) {
+	svc := service.NewWithOptions(drv, nil, nil, nil, "", nil, []service.Option{service.WithKeyProvider(kp)}, config.Config{})
+	return bosobligations.NewReceiver(svc), svc
+}
+
+// The owner's erase is complete or not done: an erase obligation that
+// meets a sealed set note while the key is down stays pending (accepted,
+// no receipt), its subject left whole for the retry to find, and the
+// same obligation sent again once the key is back erases the subject
+// and the sealed note and only then says applied.
+func TestEraseObligation_SealedNoteKeyDownStaysPending(t *testing.T) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	drv := storageutil.NewTestDriver(t)
+	kp, err := keys.NewMemory("k1")
+	require.NoError(t, err)
+	keyed, keyedSvc := keyedReceiver(drv, kp)
+	down, _ := keyedReceiver(drv, unreachableKeys{kp})
+
+	const page = "https://example.com/erase-sealed-note"
+	subj := page + storage.SelectionKeyMark + "h1"
+	now := time.Now().UTC().Truncate(time.Second)
+	hl := storage.KnowledgeObject{
+		ID: "o-sealed-hl", Type: "note", RawContent: "quote h1", Source: page, SourceKey: subj,
+		Status: storage.ObjectStatusActive, CreatedAt: now, UpdatedAt: now,
+	}
+	storage.QuoteAnchor{Exact: "quote h1"}.SetOn(&hl.Metadata)
+	require.NoError(t, service.EncryptObject(ctx, kp, &hl, "", nil))
+	require.NoError(t, drv.Objects().Create(ctx, &hl))
+	_, err = keyedSvc.SetPageNote(ctx, page, "SEALED-NOTE-CANARY", 0)
+	require.NoError(t, err)
+	has, err := drv.PageNotes().HasSealed(ctx)
+	require.NoError(t, err)
+	require.True(t, has, "fixture: the note is sealed")
+
+	req := bosobligations.Request{ID: "ob-erase-sealed", Kind: "erase", Subjects: []string{subj}, EffectiveAt: now.Format(time.RFC3339)}
+
+	st, code, err := down.Apply(ctx, req)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusAccepted, code)
+	assert.Equal(t, bosobligations.StateAccepted, st.State, "pending, not done")
+	assert.Nil(t, st.Receipt, "no receipt while the note cannot be erased")
+	assert.NotContains(t, st.Message, page)
+	_, err = drv.Objects().Get(ctx, hl.ID)
+	require.NoError(t, err, "the subject is left whole for the retry to find its page")
+	got, err := down.Status(ctx, req.ID)
+	require.NoError(t, err)
+	assert.Equal(t, bosobligations.StateAccepted, got.State)
+	assert.Nil(t, got.Receipt)
+
+	again, code, err := down.Apply(ctx, req)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusAccepted, code, "still pending while the key is down")
+	assert.Equal(t, bosobligations.StateAccepted, again.State)
+
+	st, code, err = keyed.Apply(ctx, req)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, bosobligations.StateApplied, st.State)
+	require.NotNil(t, st.Receipt)
+	assert.Equal(t, int64(1), st.Receipt.Counts.Objects)
+	_, err = drv.Objects().Get(ctx, hl.ID)
+	assert.True(t, errors.Is(err, storage.ErrNotFound), "the subject is erased")
+	has, err = drv.PageNotes().HasSealed(ctx)
+	require.NoError(t, err)
+	assert.False(t, has, "the sealed note is erased")
+	got, err = keyed.Status(ctx, req.ID)
+	require.NoError(t, err)
+	assert.Equal(t, bosobligations.StateApplied, got.State)
+
+	replay, code, err := keyed.Apply(ctx, req)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, code)
+	assert.Equal(t, bosobligations.StateApplied, replay.State)
+	require.NotNil(t, replay.Receipt, "an applied obligation replays its receipt")
+	assert.Equal(t, st.Receipt.CompletedAt, replay.Receipt.CompletedAt, "replayed, not run again")
+	assert.Equal(t, st.Receipt.Digest, replay.Receipt.Digest)
+}

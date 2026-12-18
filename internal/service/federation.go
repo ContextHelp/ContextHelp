@@ -17,6 +17,13 @@ import (
 // and stored with no content hash (the pusher's is keyed under its own
 // hash key).
 //
+// The plain set note of the page of an incoming encrypted capture is
+// sealed before anything is stored (SealPageNotesFor): without the key
+// a page holding a plain note with text fails the accept with
+// keys.ErrUnavailable and nothing is stored, so no plain note lies
+// beside the sealed content; the next push of the same objects, with
+// the key, seals it.
+//
 // Returns count of newly created objects (skipped dupes not counted).
 //
 // entities are upserted thin so a 'full' record at the receiver
@@ -28,6 +35,9 @@ func (s *Service) FederationAccept(
 	edges []storage.Edge,
 	entities []storage.Entity,
 ) (int, error) {
+	if err := s.SealPageNotesFor(ctx, objects); err != nil {
+		return 0, fmt.Errorf("federation accept: %w", err)
+	}
 	objs := s.Store(ctx).Objects()
 	edgeStore := s.Store(ctx).Edges()
 	entityStore := s.Store(ctx).Entities()
@@ -101,10 +111,21 @@ func (s *Service) FederationAccept(
 			insertedEdges[e.ID] = true
 		}
 	}
-	if len(dropErrs) > 0 {
-		return created, fmt.Errorf("federation accept: %w", errors.Join(dropErrs...))
+	return created, s.finishAccept(ctx, objects, dropErrs)
+}
+
+// finishAccept seals again, once the batch is stored, the plain set note
+// a concurrent writer stored on the page of an encrypted capture in
+// objects, and reports it with the objects the accept dropped (nil when
+// neither).
+func (s *Service) finishAccept(ctx context.Context, objects []storage.KnowledgeObject, dropErrs []error) error {
+	if err := s.SealPageNotesFor(ctx, objects); err != nil {
+		dropErrs = append(dropErrs, err)
 	}
-	return created, nil
+	if len(dropErrs) > 0 {
+		return fmt.Errorf("federation accept: %w", errors.Join(dropErrs...))
+	}
+	return nil
 }
 
 // acceptSealed prepares obj, a pushed encrypted object, and reports

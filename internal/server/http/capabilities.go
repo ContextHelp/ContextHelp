@@ -202,6 +202,10 @@ var routeAccessTable = map[string]routeAccess{
 	"GET /capture/recent":   routeOwnerOnly,
 	// A page's highlights: the viewer's visible ones, no stance.
 	"GET /captures": routeObjects,
+	// A page's set note: open like PATCH /objects/{id}; the service
+	// refuses a restricted caller (OWNER_ONLY_FIELD), the answer carries
+	// no object.
+	"PATCH /captures/note": routeNone,
 	// A list's items: the viewer's visible ones; a hidden list is 404.
 	"GET /lists/{id}/items": routeObjects,
 

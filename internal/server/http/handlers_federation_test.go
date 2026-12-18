@@ -2,6 +2,7 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -359,4 +360,35 @@ func TestFederationPush_DropsStance(t *testing.T) {
 	hist, err := ts.svc.Store(ownerCtx()).Objects().StanceHistory(ownerCtx(), "o-st")
 	require.NoError(t, err)
 	assert.Empty(t, hist)
+}
+
+// A push of an encrypted highlight onto a page holding a plain set note,
+// to an instance without the key, is refused before anything is stored:
+// 503 KEY_UNAVAILABLE naming neither the page nor the note.
+func TestFederationPush_EncryptedHighlightOnPlainNoteWithoutKey(t *testing.T) {
+	driver := storageutil.NewTestDriver(t)
+	svc := service.New(driver, jobs.NewQueue(driver.Jobs()), builtins.Registry(), search.NewEngine(driver), "", nil, config.Config{})
+	ts := httptest.NewServer(NewRouter(svc, false, nil))
+	defer ts.Close()
+	const page = "https://example.com/fed-plain-note"
+	require.NoError(t, driver.PageNotes().Put(context.Background(), storage.PageNote{
+		Key: page, Note: "FED-PLAIN-NOTE-CANARY", Version: 1, UpdatedAt: time.Now().UTC(),
+	}, ""))
+	enc := makeKO("fed-enc", "")
+	enc.Source, enc.SourceKey, enc.Encrypted = page, page+storage.SelectionKeyMark+"fed-enc", true
+	enc.RawContent = "ctxt:enc:v1:AAAA"
+	storage.QuoteAnchor{Exact: "sealed quote"}.SetOn(&enc.Metadata)
+
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/federation/push", makePushBody(t, []storage.KnowledgeObject{enc}, nil))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode, string(body))
+	assert.Contains(t, string(body), "KEY_UNAVAILABLE")
+	assert.NotContains(t, string(body), "example.com")
+	assert.NotContains(t, string(body), "CANARY")
+	_, err = driver.Objects().Get(context.Background(), "fed-enc")
+	require.ErrorIs(t, err, storage.ErrNotFound, "nothing is stored")
 }

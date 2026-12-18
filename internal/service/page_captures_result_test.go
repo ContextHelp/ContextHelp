@@ -94,8 +94,10 @@ func keysOf(m map[string]json.RawMessage) []string {
 	return out
 }
 
-// PageHighlights answers the served body: data ([] when none), total and
-// next_cursor (null on the last page, the cursor while more follow).
+// PageHighlights answers the served body: data ([] when none), total,
+// next_cursor (null on the last page, the cursor while more follow) and
+// for the owner the page's set note ("" when none) and its version (0
+// when none).
 func TestPageHighlights_ResultBody(t *testing.T) {
 	svc, _ := pcEnv(t)
 	res, err := svc.PageHighlights(ownerCtx(), pcPage, "")
@@ -104,7 +106,7 @@ func TestPageHighlights_ResultBody(t *testing.T) {
 	b, err := json.Marshal(res)
 	require.NoError(t, err)
 	m := jsonKeys(t, b)
-	assert.ElementsMatch(t, []string{"data", "total", "next_cursor"}, keysOf(m))
+	assert.ElementsMatch(t, []string{"data", "total", "next_cursor", "set_note", "set_note_version"}, keysOf(m))
 	assert.JSONEq(t, `null`, string(m["next_cursor"]))
 	assert.Contains(t, string(m["data"]), `"stance_history"`, "the owner's rows")
 
@@ -112,7 +114,7 @@ func TestPageHighlights_ResultBody(t *testing.T) {
 	require.NoError(t, err)
 	b, err = json.Marshal(res)
 	require.NoError(t, err)
-	assert.JSONEq(t, `{"data":[],"total":0,"next_cursor":null}`, string(b))
+	assert.JSONEq(t, `{"data":[],"total":0,"next_cursor":null,"set_note":"","set_note_version":0}`, string(b))
 }
 
 // A missing source and one over MaxPageSourceBytes are refused before

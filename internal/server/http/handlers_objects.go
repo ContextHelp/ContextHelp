@@ -36,8 +36,8 @@ func setVersionETag(w http.ResponseWriter, version int64) {
 	}
 }
 
-// parseIfMatch reads the If-Match header as an object version: a
-// version, quoted as the ETag carries it or bare. Absent or "*" is no
+// parseIfMatch reads the If-Match header as a version (an object's, a
+// page set note's): quoted as the ETag carries it or bare. Absent or "*" is no
 // condition (0); anything else is an error.
 func parseIfMatch(r *http.Request) (int64, error) {
 	h := strings.TrimSpace(r.Header.Get("If-Match"))
@@ -49,7 +49,7 @@ func parseIfMatch(r *http.Request) (int64, error) {
 	}
 	v, err := strconv.ParseInt(h, 10, 64)
 	if err != nil || v <= 0 {
-		return 0, errors.New(`If-Match: want an object version, as the ETag carries it ("3") or bare (3)`)
+		return 0, errors.New(`If-Match: want a version, as the ETag carries it ("3") or bare (3)`)
 	}
 	return v, nil
 }

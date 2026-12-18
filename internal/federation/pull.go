@@ -72,7 +72,23 @@ type PullSyncer struct {
 	pageSize int
 	dst      storage.StorageDriver
 	client   *http.Client
+	// sealNotes seals the plain set note of the page of an encrypted
+	// highlight (service.SealPageNotesFor); nil when the puller runs
+	// with no service, which then refuses such a highlight instead.
+	sealNotes PageNoteSealer
 }
+
+// PageNoteSealer seals the plain set note of every page an encrypted
+// highlight in objs lands on, failing closed without the key
+// (service.SealPageNotesFor). A writer calls it before it stores the
+// highlights, and again once they are stored.
+type PageNoteSealer func(ctx context.Context, objs []storage.KnowledgeObject) error
+
+// SetPageNoteSealer makes the puller seal the plain set note of the
+// page of each encrypted capture it pulls, with f, before it stores
+// the highlight. Without one, such a highlight on a page holding a plain
+// note with text is refused (storage.RefusePlainPageNotes).
+func (p *PullSyncer) SetPageNoteSealer(f PageNoteSealer) { p.sealNotes = f }
 
 // NewPullSyncer returns a PullSyncer for entry that stores into dst.
 func NewPullSyncer(entry config.FederationPullEntry, dst storage.StorageDriver) *PullSyncer {
@@ -171,8 +187,36 @@ func (p *PullSyncer) fetch(ctx context.Context, cursor int64) ([]storage.Knowled
 // store writes one pulled object and reports whether it changed the
 // store. An object this instance already holds from elsewhere (a local
 // capture, another source) is left alone: only a row this pull wrote
-// is updated.
+// is updated. An encrypted capture's page keeps no plain set note
+// (sealPageNotes): the note is sealed first, or the object refused.
 func (p *PullSyncer) store(ctx context.Context, obj *storage.KnowledgeObject) (bool, error) {
+	changed, err := p.storeObject(ctx, obj)
+	if err != nil || !changed {
+		return changed, err
+	}
+	if p.sealNotes != nil {
+		// Again once stored: a note a concurrent writer stored plain
+		// before the highlight landed.
+		if err := p.sealNotes(ctx, []storage.KnowledgeObject{*obj}); err != nil {
+			return true, err
+		}
+	}
+	return true, nil
+}
+
+// sealPageNotes runs before obj is stored: with the instance's sealer
+// it seals the plain set note of each page obj, an encrypted capture,
+// lands on; with none it refuses obj when such a page holds a plain
+// note with text (storage.RefusePlainPageNotes).
+func (p *PullSyncer) sealPageNotes(ctx context.Context, obj *storage.KnowledgeObject) error {
+	objs := []storage.KnowledgeObject{*obj}
+	if p.sealNotes != nil {
+		return p.sealNotes(ctx, objs)
+	}
+	return storage.RefusePlainPageNotes(ctx, p.dst.PageNotes(), objs)
+}
+
+func (p *PullSyncer) storeObject(ctx context.Context, obj *storage.KnowledgeObject) (bool, error) {
 	objs := p.dst.Objects()
 	// A publisher's stance is never taken (a private publisher answers
 	// it to its owner): the stance is owner-private to each store.
@@ -204,6 +248,12 @@ func (p *PullSyncer) store(ctx context.Context, obj *storage.KnowledgeObject) (b
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return false, err
 	}
+	if existing != nil && !p.wrote(existing) {
+		return false, nil
+	}
+	if err := p.sealPageNotes(ctx, obj); err != nil {
+		return false, err
+	}
 	if existing == nil || errors.Is(err, storage.ErrNotFound) {
 		if err := objs.Create(ctx, obj); err != nil {
 			if errors.Is(err, storage.ErrAlreadyExists) {
@@ -212,9 +262,6 @@ func (p *PullSyncer) store(ctx context.Context, obj *storage.KnowledgeObject) (b
 			return false, err
 		}
 		return true, nil
-	}
-	if !p.wrote(existing) {
-		return false, nil
 	}
 	obj.CreatedAt = existing.CreatedAt
 	if err := objs.Update(ctx, obj); err != nil {

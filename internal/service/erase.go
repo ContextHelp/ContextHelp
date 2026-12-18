@@ -42,12 +42,21 @@ type EraseResult struct {
 	DeletedPages       int      `json:"deleted_pages"`
 	ScrubbedTopicIndex bool     `json:"scrubbed_topic_index"`
 	TombstoneWritten   bool     `json:"tombstone_written"`
+	// PageNotesDeleted counts the set note rows deleted with the pages
+	// the erased objects were highlights of (plain and sealed).
+	PageNotesDeleted int `json:"page_notes_deleted"`
+	// SealedPageNotesUnavailable says a sealed set note may be left: the
+	// key provider could not name it, so it was neither found nor
+	// deleted. The erasure does not cover it.
+	SealedPageNotesUnavailable bool `json:"sealed_page_notes_unavailable,omitempty"`
 }
 
 // EraseBySourceKey erases every object matching opts.SourceKey across all
 // statuses, plus all transitively derived objects (derives_from,
 // discovered_by), scrubs or deletes affected entity pages and topic_index
-// entries, deletes unreferenced blobs immediately (grace=0), optionally
+// entries, deletes the set notes of the pages the erased objects were
+// highlights of (erasePageNotes), deletes unreferenced blobs immediately
+// (grace=0), optionally
 // records an erasure tombstone, and writes a content-free audit log entry.
 //
 // Hold enforcement is all-or-nothing: if any matched object, derived object,
@@ -95,6 +104,7 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 	if err := checkClosureHolds(ctx, drv.Holds(), closureOrder, affectedPages); err != nil {
 		return nil, err
 	}
+	notePages := erasedPages(ctx, drv.Objects(), closureOrder, sourceKey)
 
 	// Delete in reverse BFS order (derived objects first, roots last) with Immediate: true.
 	for i := len(closureOrder) - 1; i >= 0; i-- {
@@ -132,6 +142,10 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		res.ScrubbedTopicIndex = scrubbedIdx
 	}
 
+	if res.PageNotesDeleted, res.SealedPageNotesUnavailable, err = s.erasePageNotes(ctx, notePages); err != nil {
+		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
+	}
+
 	if opts.Tombstone && drv.Tombstones() != nil {
 		src := opts.Source
 		if src == "" {
@@ -155,6 +169,30 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 
 	s.logErasureAudit(ctx, opts, res)
 	return res, nil
+}
+
+// erasedPages names the pages whose set notes an erasure deletes: the
+// pages (pagesOf) of every object about to be erased, read before the
+// deletion, and the page extra names (an erased source key), if any.
+// An object already gone names none.
+func erasedPages(ctx context.Context, objects storage.ObjectStore, ids []string, extra string) []string {
+	seen := map[string]bool{}
+	var pages []string
+	add := func(o *storage.KnowledgeObject) {
+		for _, p := range pagesOf(o) {
+			if !seen[p] {
+				seen[p] = true
+				pages = append(pages, p)
+			}
+		}
+	}
+	add(&storage.KnowledgeObject{SourceKey: extra})
+	for _, id := range ids {
+		if o, err := objects.Get(ctx, id); err == nil && o != nil {
+			add(o)
+		}
+	}
+	return pages
 }
 
 func collectDerivedClosure(ctx context.Context, edges storage.EdgeStore, seeds []string) ([]string, map[string]bool, error) {
@@ -380,15 +418,17 @@ func (s *Service) logErasureAudit(ctx context.Context, opts EraseBySourceOptions
 		ObjectID:  res.SourceKey,
 		Actor:     actor,
 		Payload: map[string]any{
-			"source_key":           res.SourceKey,
-			"matched_count":        len(res.MatchedIDs),
-			"deleted_count":        len(res.DeletedIDs),
-			"derived_deleted":      len(res.DerivedDeletedIDs),
-			"scrubbed_pages":       res.ScrubbedPages,
-			"deleted_pages":        res.DeletedPages,
-			"scrubbed_topic_index": res.ScrubbedTopicIndex,
-			"tombstone":            res.TombstoneWritten,
-			"obligation_id":        opts.ObligationID,
+			"source_key":                    res.SourceKey,
+			"matched_count":                 len(res.MatchedIDs),
+			"deleted_count":                 len(res.DeletedIDs),
+			"derived_deleted":               len(res.DerivedDeletedIDs),
+			"scrubbed_pages":                res.ScrubbedPages,
+			"deleted_pages":                 res.DeletedPages,
+			"scrubbed_topic_index":          res.ScrubbedTopicIndex,
+			"tombstone":                     res.TombstoneWritten,
+			"page_notes_deleted":            res.PageNotesDeleted,
+			"sealed_page_notes_unavailable": res.SealedPageNotesUnavailable,
+			"obligation_id":                 opts.ObligationID,
 		},
 		CreatedAt: time.Now().UTC(),
 	}
