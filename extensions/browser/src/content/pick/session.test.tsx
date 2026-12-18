@@ -62,6 +62,7 @@ describe('pickStaged', () => {
     expect(c(bar())).toContain('shadow-elevation-bar');
     for (const span of Array.from(bar().querySelectorAll(':scope > span')).slice(1)) expect(c(span)).toContain('leading-4');
     expect(c(button('Clear'))).toEqual(expect.arrayContaining(['h-7', 'text-small', 'border-picker-clear-edge']));
+    expect(c(bar().querySelector('[aria-live]')!)).toContain('text-picker-count');
     expect(c(button('Done (Esc)'))).toEqual(expect.arrayContaining(['h-7', 'text-small', 'font-semibold']));
   });
 

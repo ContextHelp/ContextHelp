@@ -116,6 +116,7 @@ const PAIRS: Pair[] = [
   { what: 'unset stance', fg: '--stance-none', bg: '--background', min: MARK },
   // The picker bar is drawn in --foreground; Clear's edge is its only boundary.
   { what: 'picker bar Clear edge', fg: '--picker-clear-edge', bg: '--foreground', min: MARK },
+  { what: 'picker bar count', fg: '--picker-count', bg: '--foreground', min: TEXT },
   // The ingest outline, drawn over any web page, light or dark, whatever the scheme.
   ...PAGES.map((bg) => ({ what: 'ingest outline', fg: '--ingest', bg, min: MARK })),
 ];

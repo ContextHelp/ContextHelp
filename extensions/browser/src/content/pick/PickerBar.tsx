@@ -68,7 +68,7 @@ export function PickerLayer({ staged, count, onClear, onDone }: PickerLayerProps
       >
         <span aria-hidden className="size-2 shrink-0 rounded-full bg-primary" />
         <span className="text-small leading-4 font-semibold text-background">Picking</span>
-        <span aria-live="polite" className="min-w-0 flex-1 text-small leading-4 text-background/75">
+        <span aria-live="polite" className="min-w-0 flex-1 text-small leading-4 text-picker-count">
           {pickingText(count)}
         </span>
         <Button

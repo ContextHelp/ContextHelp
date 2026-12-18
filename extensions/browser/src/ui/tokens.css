@@ -115,6 +115,8 @@
   /* The element picker's bar is drawn in --foreground: Clear's edge, its
      only boundary (--background at 50% over the bar, written out; 4.81:1). */
   --picker-clear-edge: #8b8f93;
+  /* The bar's count line ("2 staged · ..."), quieter than "Picking": 8.53:1. */
+  --picker-count: #b8c0cc;
 
   /* Ingest preview outline, drawn over web pages: amber, apart from every
      stance hue, at 3:1 on a white and on a black page in either scheme. */
@@ -166,6 +168,7 @@
     --border-stronger: #5a6574;
     --border-dashed: #5a6574;
     --picker-clear-edge: #7e8288;
+    --picker-count: #494d54;
     --disabled: #232932;
     --disabled-foreground: #6b7684;
     --stance-agree: #5bd38a;

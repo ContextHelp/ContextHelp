@@ -39,6 +39,7 @@
   --color-border-stronger: var(--border-stronger);
   --color-border-dashed: var(--border-dashed);
   --color-picker-clear-edge: var(--picker-clear-edge);
+  --color-picker-count: var(--picker-count);
   --color-input: var(--input);
   --color-ring: var(--ring);
   --color-disabled: var(--disabled);

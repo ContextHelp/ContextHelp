@@ -61,6 +61,11 @@ describe('tokens', () => {
     expect(darkVars(TOKENS).get('--picker-clear-edge')).toBe('#7e8288');
   });
 
+  it("the picker bar's count text: the design's #b8c0cc light; in dark the bar's text at 75% written out", () => {
+    expect(schemeVars(TOKENS, 'light').get('--picker-count')).toBe('#b8c0cc');
+    expect(darkVars(TOKENS).get('--picker-count')).toBe('#494d54');
+  });
+
   it('dark overrides only tokens the light theme declares', () => {
     const light = new Set(schemeVars(TOKENS, 'light').keys());
     const dark = [...darkVars(TOKENS).keys()];
