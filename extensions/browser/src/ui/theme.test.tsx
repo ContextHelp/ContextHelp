@@ -186,6 +186,7 @@ describe('type', () => {
     ['text-label', '12px', '16px'],
     ['text-small', '13px', '19px'],
     ['text-body', '14px', '21px'],
+    ['text-heading', '15px', '18px'],
     ['text-title', '16px', '20px'],
     ['text-h1', '20px', '24px'],
   ])('%s is its size and leading', async (cls, size, leading) => {

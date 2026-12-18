@@ -246,6 +246,8 @@ describe('Settings root', () => {
     await rootShown();
 
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Settings');
+    // The title 15/18 semibold, from the type scale.
+    expect(screen.getByRole('heading', { level: 1 }).className.split(/\s+/)).toEqual(expect.arrayContaining(['text-heading', 'font-semibold']));
     expect(within(screen.getByRole('navigation', { name: 'Settings pages' })).getAllByRole('button').map((b) => b.getAttribute('aria-labelledby') && document.getElementById(b.getAttribute('aria-labelledby')!)!.textContent)).toEqual([
       'Servers',
       'Defaults',
@@ -1415,7 +1417,7 @@ describe('settings pages, design values', () => {
     const back = screen.getByRole('button', { name: /Back/ });
     expect(c(back)).toEqual(expect.arrayContaining(['h-[30px]', 'gap-1', 'pl-1.5', 'pr-2.5', 'text-body/[18px]']));
     expect(c(back)).not.toContain('-ml-1.5');
-    expect(c(screen.getByRole('heading', { level: 1, name: 'Privacy' }))).toContain('leading-[18px]');
+    expect(c(screen.getByRole('heading', { level: 1, name: 'Privacy' }))).toContain('text-heading');
   });
 
   it('save bar: status 13/16; Save 38 tall', async () => {

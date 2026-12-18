@@ -91,6 +91,9 @@
   --text-small--line-height: 19px;
   --text-body: 14px;
   --text-body--line-height: 21px;
+  /* Prompt and page titles: an empty place's title, a settings page's. */
+  --text-heading: 15px;
+  --text-heading--line-height: 18px;
   --text-title: 16px;
   --text-title--line-height: 20px;
   --text-h1: 20px;

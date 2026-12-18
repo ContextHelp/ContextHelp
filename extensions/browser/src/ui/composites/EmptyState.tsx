@@ -42,7 +42,7 @@ export function EmptyState({ icon: Icon, title, headingLevel = 2, children, acti
       )}
     >
       {Icon && <Icon aria-hidden className="size-8 text-foreground" strokeWidth={1.6} />}
-      <Heading id={id} className={cn('font-semibold text-foreground', framed ? 'text-title' : 'text-body')}>
+      <Heading id={id} className={cn('font-semibold text-foreground', framed ? 'text-heading' : 'text-body')}>
         {title}
       </Heading>
       {children && <div className="text-small text-muted-foreground">{children}</div>}
