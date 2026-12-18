@@ -870,6 +870,17 @@ var pgMigrations = []pgMigration{
 	// projection version is bumped with it (indexsig.ProjectionVersion
 	// v6); the re-projection then only stamps the rows.
 	{Version: 71, Name: "masked index pii columns", fn: migrateMaskedPII},
+	// Migration 72 (mirrors SQLite 091): page_notes, the owner's note on
+	// each page's highlights, one row per page key (the canonical URL,
+	// or a keyed hash of it for a sealed note).
+	{Version: 72, Name: "page notes", Statements: []string{
+		`CREATE TABLE IF NOT EXISTS page_notes (
+			page_key   TEXT PRIMARY KEY,
+			note       TEXT NOT NULL,
+			sealed     BOOLEAN NOT NULL DEFAULT FALSE,
+			updated_at TIMESTAMPTZ NOT NULL
+		)`,
+	}},
 }
 
 // dropMaskedPIIVectors deletes every vector of an object whose stored

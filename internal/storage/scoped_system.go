@@ -473,3 +473,30 @@ func (v restrictedObligations) Get(_ context.Context, _ string) (*ObligationReco
 func (v restrictedObligations) Save(_ context.Context, _ *ObligationRecord) error {
 	return restrictedWrite("Obligations", "Save")
 }
+
+// restrictedPageNotes is a restricted or nil viewer's page note store:
+// the notes are the owner's, so every read and write refuses without
+// reaching the driver.
+type restrictedPageNotes struct{}
+
+var _ PageNoteStore = restrictedPageNotes{}
+
+func (restrictedPageNotes) Get(_ context.Context, _ string) (*PageNote, error) {
+	return nil, restrictedRead("PageNotes", "Get")
+}
+
+func (restrictedPageNotes) Put(_ context.Context, _ PageNote, _ string) error {
+	return restrictedWrite("PageNotes", "Put")
+}
+
+func (restrictedPageNotes) Delete(_ context.Context, _ string) error {
+	return restrictedWrite("PageNotes", "Delete")
+}
+
+func (restrictedPageNotes) HasSealed(_ context.Context) (bool, error) {
+	return false, restrictedRead("PageNotes", "HasSealed")
+}
+
+func (restrictedPageNotes) Locked(_ context.Context, _ string, _ func(context.Context) error) error {
+	return restrictedWrite("PageNotes", "Locked")
+}
