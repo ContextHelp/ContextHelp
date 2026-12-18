@@ -927,10 +927,14 @@ func (p *WorkerPool) reinforceExisting(ctx context.Context, job *storage.Job, dr
 }
 
 // settleCreateRace settles job after its create lost to a concurrent
-// insert of the same content hash or source key.
+// insert of the same content hash or source key. A winner the submitter
+// cannot see is neither reinforced nor the answer (raceWinnerHidden).
 func (p *WorkerPool) settleCreateRace(ctx context.Context, job *storage.Job, draft *storage.KnowledgeObject, durationMs int64) {
 	// Another worker stored this source key first: this is its update.
 	if p.updateBySourceKey(ctx, job, draft, durationMs) {
+		return
+	}
+	if p.raceWinnerHidden(ctx, job, draft) {
 		return
 	}
 	existingID, rerr := p.reinforceAfterRace(ctx, draft)
@@ -940,6 +944,31 @@ func (p *WorkerPool) settleCreateRace(ctx context.Context, job *storage.Job, dra
 	}
 	p.putVectors(ctx, existingID, draft)
 	p.markCompleted(ctx, job, existingID, durationMs)
+}
+
+// raceWinnerHidden settles job as a retry, and reports true, when the
+// object that won draft's content hash is hidden from the submitter, as
+// reinforceByContentHash would have found it had it been stored then:
+// the job's next run follows the held-hash chain past it. The retry's
+// error names no object, so the submitter learns nothing of the winner.
+// A winner the submitter sees, or one not found (reinforceAfterRace waits
+// for it), is left to the reinforce.
+func (p *WorkerPool) raceWinnerHidden(ctx context.Context, job *storage.Job, draft *storage.KnowledgeObject) bool {
+	if draft.ContentHash == "" {
+		return false
+	}
+	winner, err := p.store.Objects().GetByContentHash(ctx, draft.ContentHash, draft.ProfileID)
+	if err != nil || winner == nil {
+		return false
+	}
+	hidden, settled := p.hiddenFromSubmitter(ctx, job, winner.ID)
+	if settled {
+		return true
+	}
+	if hidden {
+		p.retryOrFail(ctx, job, "store: a concurrent capture stored the same content first")
+	}
+	return hidden
 }
 
 // submission is what the job's caller attached to the capture.
