@@ -694,6 +694,14 @@ describe('ObjectRow and RelatedList', () => {
     expect(title).not.toContain('focus-visible:outline-none');
   });
 
+  it('the type chip: the surface with its 1px line, mono 11/14, as the captured-before chip', () => {
+    render(<ObjectRow object={OBJ} onOpen={() => {}} />);
+    const chip = (screen.getByText('article').getAttribute('class') ?? '').split(/\s+/);
+    expect(chip).toEqual(expect.arrayContaining(['bg-card', 'border', 'border-border', 'font-mono', 'text-caption', 'font-medium']));
+    expect(chip).not.toContain('bg-secondary');
+    expect(chip).not.toContain('border-transparent');
+  });
+
   it('shows loading, then the empty state', () => {
     const { rerender } = render(<RelatedList label="Related" items={[]} loading />);
     const status = screen.getByRole('status', { name: 'Loading' });
