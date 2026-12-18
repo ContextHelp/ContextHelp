@@ -260,6 +260,29 @@ describe('9: install seeding', () => {
     expect(await set.stores.serverUrl.read()).toEqual({ ok: true, value: 'https://kept.example' });
   });
 
+  it('a read or write while seeding runs waits for it: never lost, never overwritten', async () => {
+    const adapter = createMemoryStorageAdapter();
+    const set = createSettingsStores({ adapter });
+    const seeding = seedSettings(set, DEFAULTS);
+    const reads = Object.values(set.stores).map((s) => s.read());
+    const meta = set.meta.read();
+    const written = set.stores.defaultProfile.set('picked');
+    expect(await seeding).toBe(true);
+    for (const r of await Promise.all(reads)) expect(r).toMatchObject({ ok: true });
+    expect(await meta).toMatchObject({ ok: true });
+    await written;
+    expect(await set.stores.defaultProfile.read()).toEqual({ ok: true, value: 'picked' });
+  });
+
+  it('a failed seeding still lets reads through', async () => {
+    const { adapter, ctl } = controllableAdapter();
+    const set = createSettingsStores({ adapter });
+    ctl.failSet = true;
+    await expect(seedSettings(set, DEFAULTS)).rejects.toThrow();
+    ctl.failSet = false;
+    expect(await set.stores.serverUrl.read()).toMatchObject({ ok: false });
+  });
+
   it('leaves an invalid key invalid and does not write meta', async () => {
     const adapter = createMemoryStorageAdapter();
     await adapter.set('state:domainDeny', 'not a list');

@@ -147,6 +147,25 @@ export interface SettingsStoreSet {
   stanceStyle: StanceStyleStore;
 }
 
+/** The stores under a set's gates: seeding alone reads and writes them. */
+interface Ungated {
+  stores: SettingsStores;
+  meta: GuardedStore<SettingsMeta>;
+  /** Settles when the running seeding does; reads and writes wait for it. */
+  seeding: Promise<unknown>;
+}
+
+const ungated = new WeakMap<SettingsStoreSet, Ungated>();
+
+/** `s`, whose reads and writes first wait for the set's seeding to settle. */
+function gated<T>(s: GuardedStore<T>, u: Pick<Ungated, 'seeding'>): GuardedStore<T> {
+  return {
+    field: s.field,
+    read: () => u.seeding.then(() => s.read()),
+    set: (value: T) => u.seeding.then(() => s.set(value)),
+  };
+}
+
 /** The stored-value check for `field`: the same rules and caps as a page's patch. */
 export function storedSettingSchema<K extends keyof StoredSettings>(field: K) {
   return valueSchema<StoredSettings[K]>((v) => checkStoredSetting(field, v));
@@ -174,8 +193,8 @@ function store<K extends keyof StoredSettings>(field: K, o: SettingsStoreOptions
 
 /** Every setting, read through `guarded`, on the settings database. Worker only. */
 export function createSettingsStores(o: SettingsStoreOptions): SettingsStoreSet {
-  const stores = Object.fromEntries(SETTING_FIELDS.map((f) => [f, store(f, o)])) as unknown as SettingsStores;
-  const meta = guarded(
+  const rawStores = Object.fromEntries(SETTING_FIELDS.map((f) => [f, store(f, o)])) as unknown as SettingsStores;
+  const rawMeta = guarded(
     (onEvent) =>
       persisted<SettingsMeta>('meta', undefined as unknown as SettingsMeta, { adapter: o.adapter, schema: metaSchema, onEvent }),
     { field: 'meta', retryMs: o.retryMs, now: o.now, log: () => undefined },
@@ -188,7 +207,16 @@ export function createSettingsStores(o: SettingsStoreOptions): SettingsStoreSet 
     default: STANCE_STYLE_DEFAULT,
     adapter: o.adapter,
   });
-  return { stores, meta, stanceStyle };
+  // A read while install seeding writes would answer `lost` for a field
+  // not written yet, and a page would show it as failed: every read and
+  // write of the set waits for a running seeding.
+  const u: Ungated = { stores: rawStores, meta: rawMeta, seeding: Promise.resolve() };
+  const stores = Object.fromEntries(
+    SETTING_FIELDS.map((f) => [f, gated(rawStores[f] as GuardedStore<unknown>, u)]),
+  ) as unknown as SettingsStores;
+  const set: SettingsStoreSet = { stores, meta: gated(rawMeta, u), stanceStyle };
+  ungated.set(set, u);
+  return set;
 }
 
 /** Whether every setting reads `ok`. */
@@ -209,14 +237,23 @@ export async function stampMeta({ stores, meta }: SettingsStoreSet): Promise<boo
  * Install seeding: with `meta` absent, write `defaults` into every field
  * that reads `lost` (a present field, valid or not, is kept), then `meta`
  * once every field reads `ok`. Answers whether `meta` was written now.
+ * Until it settles, every read and write of `set` waits for it.
  */
-export async function seedSettings(set: SettingsStoreSet, defaults: StoredSettings): Promise<boolean> {
-  if ((await set.meta.read()).ok) return false;
+export function seedSettings(set: SettingsStoreSet, defaults: StoredSettings): Promise<boolean> {
+  const u = ungated.get(set);
+  if (!u) return Promise.reject(new Error('settings: seeding: not a settings store set'));
+  const run = u.seeding.then(() => seed(u, defaults));
+  u.seeding = run.catch(() => undefined);
+  return run;
+}
+
+async function seed({ stores, meta }: Ungated, defaults: StoredSettings): Promise<boolean> {
+  if ((await meta.read()).ok) return false;
   for (const f of SETTING_FIELDS) {
-    const r = await set.stores[f].read();
-    if (!r.ok && r.cause === 'lost') await (set.stores[f] as GuardedStore<unknown>).set(defaults[f]);
+    const r = await stores[f].read();
+    if (!r.ok && r.cause === 'lost') await (stores[f] as GuardedStore<unknown>).set(defaults[f]);
   }
-  if (!(await allReadable(set.stores))) return false;
-  await set.meta.set({ seeded: true });
+  if (!(await allReadable(stores))) return false;
+  await meta.set({ seeded: true });
   return true;
 }
