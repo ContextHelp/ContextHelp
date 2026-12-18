@@ -205,3 +205,29 @@ func TestSubmission_ElementsDroppedOnEncrypted(t *testing.T) {
 	_, has := obj.Metadata[storage.MetadataElements]
 	assert.False(t, has, "metadata %v", obj.Metadata)
 }
+
+// A submission changing every part reports each field once, in a fixed
+// order: note, metadata (data, sitting, anchor and elements together),
+// tags, mentions.
+func TestSubmissionApplyEveryPartNamesEachFieldOnceInOrder(t *testing.T) {
+	obj := &storage.KnowledgeObject{InboxNote: "old"}
+	sub := Submission{
+		Note:      "new",
+		Data:      map[string]any{"k": "v"},
+		SittingID: "s-1",
+		Anchor:    storage.QuoteAnchor{Exact: "quote"},
+		Elements:  storage.ElementRefs{{Selector: "#a"}},
+		Hints:     []storage.Tag{{Label: "go", Source: "user"}},
+		Mentions:  mentions.ParseSlice([]string{"@creator.fireship"}),
+	}
+	assert.Equal(t, []string{"inbox_note", "metadata", "tags", "mentions"}, sub.Apply(obj))
+	assert.Equal(t, map[string]any{"k": "v"}, obj.Metadata[MetadataDataKey])
+	assert.Equal(t, "s-1", obj.Metadata[storage.MetadataSittingID])
+	_, hasAnchor := storage.AnchorOf(obj.Metadata)
+	_, hasElements := storage.ElementsOf(obj.Metadata)
+	assert.True(t, hasAnchor && hasElements, "metadata %v", obj.Metadata)
+
+	// Data alone, then sitting alone, each still names metadata.
+	assert.Equal(t, []string{"metadata"}, Submission{Data: map[string]any{"k": "w"}}.Apply(obj))
+	assert.Equal(t, []string{"metadata"}, Submission{SittingID: "s-2", Data: map[string]any{"k": "w"}}.Apply(obj))
+}

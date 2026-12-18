@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"reflect"
-	"slices"
 	"strings"
 	"time"
 
@@ -74,45 +73,11 @@ func (s Submission) ApplyStance(ctx context.Context, objs storage.ObjectStore, i
 // a shared label, labels compared by taglabel.MatchKey: case-insensitively). Empty parts leave the stored value alone.
 func (s Submission) Apply(obj *storage.KnowledgeObject) []string {
 	var fields []string
-	switch {
-	case s.Note == "" || s.Note == obj.InboxNote:
-	case obj.Encrypted:
-		slog.Warn("submission: note not stored: the object is encrypted", "object", obj.ID)
-	default:
-		obj.InboxNote = s.Note
+	if s.applyNote(obj) {
 		fields = append(fields, "inbox_note")
 	}
-	if len(s.Data) > 0 && !reflect.DeepEqual(obj.Metadata[MetadataDataKey], s.Data) {
-		if obj.Metadata == nil {
-			obj.Metadata = map[string]any{}
-		}
-		obj.Metadata[MetadataDataKey] = s.Data
+	if s.applyMetadata(obj) {
 		fields = append(fields, "metadata")
-	}
-	if s.SittingID != "" && obj.Metadata[storage.MetadataSittingID] != s.SittingID {
-		if obj.Metadata == nil {
-			obj.Metadata = map[string]any{}
-		}
-		obj.Metadata[storage.MetadataSittingID] = s.SittingID
-		if !slices.Contains(fields, "metadata") {
-			fields = append(fields, "metadata")
-		}
-	}
-	if !s.Anchor.IsZero() {
-		switch {
-		case obj.Encrypted:
-			slog.Warn("submission: anchor not stored: the object is encrypted", "object", obj.ID)
-		case s.Anchor.SetOn(&obj.Metadata) && !slices.Contains(fields, "metadata"):
-			fields = append(fields, "metadata")
-		}
-	}
-	if len(s.Elements) > 0 {
-		switch {
-		case obj.Encrypted:
-			slog.Warn("submission: elements not stored: the object is encrypted", "object", obj.ID)
-		case s.Elements.SetOn(&obj.Metadata) && !slices.Contains(fields, "metadata"):
-			fields = append(fields, "metadata")
-		}
 	}
 	if tags, grew := unionTags(obj.Tags, s.Hints); grew {
 		obj.Tags = tags
@@ -123,6 +88,59 @@ func (s Submission) Apply(obj *storage.KnowledgeObject) []string {
 		fields = append(fields, "mentions")
 	}
 	return fields
+}
+
+// applyNote replaces obj's note with a non-empty, different s.Note and
+// reports whether it did; an encrypted object keeps its note, with a
+// warning.
+func (s Submission) applyNote(obj *storage.KnowledgeObject) bool {
+	switch {
+	case s.Note == "" || s.Note == obj.InboxNote:
+		return false
+	case obj.Encrypted:
+		slog.Warn("submission: note not stored: the object is encrypted", "object", obj.ID)
+		return false
+	default:
+		obj.InboxNote = s.Note
+		return true
+	}
+}
+
+// applyMetadata writes s's data, sitting, anchor and elements into
+// obj.Metadata (as Apply describes) and reports whether any changed.
+func (s Submission) applyMetadata(obj *storage.KnowledgeObject) bool {
+	changed := false
+	if len(s.Data) > 0 && !reflect.DeepEqual(obj.Metadata[MetadataDataKey], s.Data) {
+		setMetadata(obj, MetadataDataKey, s.Data)
+		changed = true
+	}
+	if s.SittingID != "" && obj.Metadata[storage.MetadataSittingID] != s.SittingID {
+		setMetadata(obj, storage.MetadataSittingID, s.SittingID)
+		changed = true
+	}
+	if !s.Anchor.IsZero() {
+		if obj.Encrypted {
+			slog.Warn("submission: anchor not stored: the object is encrypted", "object", obj.ID)
+		} else if s.Anchor.SetOn(&obj.Metadata) {
+			changed = true
+		}
+	}
+	if len(s.Elements) > 0 {
+		if obj.Encrypted {
+			slog.Warn("submission: elements not stored: the object is encrypted", "object", obj.ID)
+		} else if s.Elements.SetOn(&obj.Metadata) {
+			changed = true
+		}
+	}
+	return changed
+}
+
+// setMetadata sets obj.Metadata[key], making the map when obj has none.
+func setMetadata(obj *storage.KnowledgeObject, key string, v any) {
+	if obj.Metadata == nil {
+		obj.Metadata = map[string]any{}
+	}
+	obj.Metadata[key] = v
 }
 
 // AppendNoteBlocks appends each block, trimmed, to note after a blank
