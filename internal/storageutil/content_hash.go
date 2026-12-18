@@ -85,6 +85,11 @@ func HeldContentHash(hash string) string {
 	return hex.EncodeToString(h[:])
 }
 
+// HeldHashHops bounds how many derived hashes (HeldContentHash) a lookup
+// follows past objects its caller cannot see; past it the content takes
+// no hash.
+const HeldHashHops = 8
+
 type sealHashKeyCtx struct{}
 
 // WithSealHashKey marks ctx as the run of a capture that is to be
