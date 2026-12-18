@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/keys"
@@ -16,6 +17,8 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
 	"github.com/ideacrafterslabs/ctxt/internal/search"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing/sharingtest"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
@@ -194,4 +197,106 @@ func RunSealedContentHash(t *testing.T, newDriver func(*testing.T) storage.Stora
 
 func TestSealedContentHash_SQLite(t *testing.T) {
 	RunSealedContentHash(t, storageutil.NewTestDriver)
+}
+
+// sealedRaw is an encrypted raw capture of sealedText from sealedSource.
+func sealedRaw() AnalyzeRequest {
+	return AnalyzeRequest{Content: sealedText, Encrypt: true, Raw: true, Type: "text", Source: sealedSource, SuppliedContent: true}
+}
+
+// rawCapture stores req as a raw capture under ctx and returns its
+// object.
+func (e *sealedEnv) rawCapture(ctx context.Context, t *testing.T, req AnalyzeRequest) string {
+	t.Helper()
+	res, err := e.svc.AnalyzeSubmission(ctx, req)
+	require.NoError(t, err)
+	require.NotEmpty(t, res.ObjectID)
+	return res.ObjectID
+}
+
+// RunSealedRawContentHash pins the content hash of an encrypted raw
+// capture (stored at once, no job) on drv's backend, as
+// RunSealedContentHash pins a job's: the keyed hash of its plaintext,
+// never the plain one; no key fails the request with nothing stored. A
+// hash another object holds is not taken, so neither a plaintext twin,
+// an encrypted twin nor an object the caller cannot see makes the
+// capture fail, and a hidden one is not named.
+func RunSealedRawContentHash(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	plain := storageutil.ContentHash(sealedText, sealedSource)
+
+	t.Run("keyed hash stored", func(t *testing.T) {
+		e := newSealedEnv(t, newDriver(t), config.Config{})
+		obj := e.object(t, e.rawCapture(ownerCtx(), t, sealedRaw()))
+		require.True(t, obj.Encrypted, "fixture: the object is encrypted")
+		assert.NotEqual(t, plain, obj.ContentHash, "an encrypted raw capture stores the plain hash of its plaintext")
+		assert.Equal(t, storageutil.KeyedContentHash(e.hashKey(t), sealedText, sealedSource), obj.ContentHash)
+	})
+
+	t.Run("no hash key: refused, nothing stored", func(t *testing.T) {
+		e := newSealedEnv(t, newDriver(t), config.Config{})
+		ks := e.drv.(storage.InstanceKeysProvider).InstanceKeys()
+		now := time.Now().UTC()
+		require.NoError(t, ks.Create(context.Background(), storage.InstanceKey{Name: hashkey.Name, KeyID: "retired", Wrapped: []byte("wrapped"), CreatedAt: now, UpdatedAt: now}))
+		_, err := e.svc.AnalyzeSubmission(ownerCtx(), sealedRaw())
+		require.Error(t, err, "the raw capture was stored without its hash key")
+		objs, _, err := e.drv.Objects().List(ownerCtx(), storage.ObjectFilter{Status: storage.ObjectStatusAll})
+		require.NoError(t, err)
+		assert.Empty(t, objs, "an object was stored without its hash key")
+	})
+
+	t.Run("plaintext twin", func(t *testing.T) {
+		e := newSealedEnv(t, newDriver(t), config.Config{})
+		openReq := sealedRaw()
+		openReq.Encrypt = false
+		open := e.rawCapture(ownerCtx(), t, openReq)
+		sealed := e.rawCapture(ownerCtx(), t, sealedRaw())
+		require.NotEqual(t, open, sealed)
+		assert.Equal(t, plain, e.object(t, open).ContentHash)
+		got := e.object(t, sealed)
+		assert.True(t, got.Encrypted)
+		assert.Equal(t, storageutil.KeyedContentHash(e.hashKey(t), sealedText, sealedSource), got.ContentHash)
+	})
+
+	t.Run("encrypted twin", func(t *testing.T) {
+		e := newSealedEnv(t, newDriver(t), config.Config{})
+		first := e.rawCapture(ownerCtx(), t, sealedRaw())
+		second := e.rawCapture(ownerCtx(), t, sealedRaw())
+		require.NotEqual(t, first, second)
+		assert.Equal(t, storageutil.KeyedContentHash(e.hashKey(t), sealedText, sealedSource), e.object(t, first).ContentHash)
+		got := e.object(t, second)
+		assert.True(t, got.Encrypted)
+		assert.NotEqual(t, plain, got.ContentHash)
+		assert.Empty(t, got.ContentHash, "a hash the twin holds is not taken")
+		assert.Equal(t, first, got.Metadata[metaDuplicateOf], "the visible twin is recorded")
+	})
+
+	t.Run("hidden holder", func(t *testing.T) {
+		e := newSealedEnv(t, newDriver(t), config.Config{})
+		const writer = "prn_sealed_writer"
+		sharingtest.EnsurePrincipal(t, e.drv, writer, storage.PrincipalKindPerson, authn.RoleWriter)
+		sharingtest.Grant(t, e.drv, sharing.Policy{Name: "sealed-text", Data: "type==text", Fields: map[string][]string{"text": {sharing.FieldAll}}}, writer)
+		v, err := sharing.CompileFor(context.Background(), e.drv.Sharing(), writer, "", time.Now())
+		require.NoError(t, err)
+		ctx := sharing.WithViewer(context.Background(), v)
+		now := time.Now().UTC()
+		keyed := storageutil.KeyedContentHash(e.hashKey(t), sealedText, sealedSource)
+		require.NoError(t, e.drv.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+			ID: "sealed-hidden", Type: "contact", RawContent: "sealed", ContentHash: keyed, Encrypted: true,
+			Status: storage.ObjectStatusActive, CreatedAt: now, UpdatedAt: now,
+		}))
+		before := e.object(t, "sealed-hidden")
+
+		id := e.rawCapture(ctx, t, sealedRaw())
+		require.NotEqual(t, "sealed-hidden", id)
+		got := e.object(t, id)
+		assert.True(t, got.Encrypted)
+		assert.Empty(t, got.ContentHash, "a hash the hidden object holds is not taken")
+		assert.NotContains(t, got.Metadata, metaDuplicateOf, "the hidden object is named")
+		after := e.object(t, "sealed-hidden")
+		assert.Equal(t, before.ChangeSeq, after.ChangeSeq, "the hidden object was written")
+	})
+}
+
+func TestSealedRawContentHash_SQLite(t *testing.T) {
+	RunSealedRawContentHash(t, storageutil.NewTestDriver)
 }

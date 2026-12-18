@@ -6,13 +6,34 @@ import (
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/keys"
+	"github.com/ideacrafterslabs/ctxt/internal/keys/hashkey"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // WithKeyProvider attaches a storage KEK provider to Service for per-capture
 // and selective natural-language content encryption/decryption.
 func WithKeyProvider(p keys.Provider) Option {
-	return func(s *Service) { s.keyProvider = p }
+	return func(s *Service) {
+		s.keyProvider = p
+		s.hashKeys = nil
+		if p != nil {
+			s.hashKeys = hashkey.New(s.store, p)
+		}
+	}
+}
+
+// sealHashKey is the content hash key of encrypted captures, unwrapped
+// (or created, on the instance's first use) by the key provider;
+// keys.ErrUnavailable without one. A failure is never a plain hash.
+func (s *Service) sealHashKey(ctx context.Context) ([]byte, error) {
+	if s.hashKeys == nil {
+		return nil, fmt.Errorf("content hash key: %w", keys.ErrUnavailable)
+	}
+	key, err := s.hashKeys.Key(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("content hash key: %w", err)
+	}
+	return key, nil
 }
 
 // SetEncryptSpanLocator installs an optional LLM-backed SpanLocator used for

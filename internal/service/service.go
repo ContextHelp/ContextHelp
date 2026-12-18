@@ -33,6 +33,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/expiry"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/keys"
+	"github.com/ideacrafterslabs/ctxt/internal/keys/hashkey"
 	"github.com/ideacrafterslabs/ctxt/internal/mentions"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	pipesteps "github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
@@ -104,6 +105,9 @@ type Service struct {
 	// encryption (whole content or natural-language scope).
 	keyProvider    keys.Provider
 	encryptLocator keys.SpanLocator
+	// hashKeys hands out the content hash key an encrypted raw capture's
+	// hash is keyed with (sealHashKey); nil without a key provider.
+	hashKeys *hashkey.Keyer
 	// contentProvider is the model `ctxt content` generates with; the
 	// zero value has none (named types then list, prompts fail).
 	contentProvider providers.ContentProvider
@@ -778,16 +782,15 @@ func (s *Service) resolveAnalyzeEncryption(req AnalyzeRequest) (bool, string, er
 // pipeline, and returns the object ID.
 func (s *Service) analyzeRaw(ctx context.Context, req AnalyzeRequest, detectedType, jobSource string, now time.Time) (string, error) {
 	obj := &storage.KnowledgeObject{
-		ID:          uuid.New().String(),
-		Type:        detectedType,
-		RawContent:  req.Content,
-		Source:      jobSource,
-		SourceKey:   req.SourceKey,
-		ContentHash: storageutil.ContentHash(req.Content, jobSource),
-		Status:      "raw",
-		CreatedAt:   now,
-		UpdatedAt:   now,
-		Mentions:    mentions.ParseSlice(req.Mentions),
+		ID:         uuid.New().String(),
+		Type:       detectedType,
+		RawContent: req.Content,
+		Source:     jobSource,
+		SourceKey:  req.SourceKey,
+		Status:     "raw",
+		CreatedAt:  now,
+		UpdatedAt:  now,
+		Mentions:   mentions.ParseSlice(req.Mentions),
 		// caller-asserted hints become Tag{Source:"user"} on the
 		// raw path too, so capture-with-hints partitioning works without
 		// the pipeline running.
@@ -815,13 +818,32 @@ func (s *Service) analyzeRaw(ctx context.Context, req AnalyzeRequest, detectedTy
 			return s.updateRawBySourceKey(ctx, stored, req)
 		}
 	}
+	encryptScope := strings.TrimSpace(req.EncryptScope)
+	seal := req.Encrypt || encryptScope != ""
+	obj.ContentHash = storageutil.ContentHash(req.Content, jobSource)
+	if seal {
+		// Everything the capture hashes is keyed, as on the worker path:
+		// the content hash and the key of what it externalizes. Without
+		// the key the request fails; it never falls back to a plain hash
+		// of the plaintext.
+		key, err := s.sealHashKey(ctx)
+		if err != nil {
+			return "", fmt.Errorf("analyze raw: encrypt capture: %w", err)
+		}
+		ctx = storageutil.WithSealHashKey(ctx, key)
+		// A keyed hash another object of the profile holds (an encrypted
+		// twin, one the caller cannot see, which is not named) is not
+		// taken: the unique index would refuse the capture.
+		if err := s.assignContentHash(ctx, obj, storageutil.KeyedContentHash(key, req.Content, jobSource)); err != nil {
+			return "", fmt.Errorf("analyze raw: %w", err)
+		}
+	}
 	// Binary content cannot live in the row (a TEXT column): it goes to
 	// the blob store whatever its size, the row keeps the ref.
 	if _, err := pipesteps.ExternalizeBinary(ctx, s.Store(ctx).Blobs(), obj); err != nil {
 		return "", fmt.Errorf("analyze raw: %w", err)
 	}
-	encryptScope := strings.TrimSpace(req.EncryptScope)
-	if req.Encrypt || encryptScope != "" {
+	if seal {
 		if err := EncryptObject(ctx, s.keyProvider, obj, encryptScope, s.encryptLocator); err != nil {
 			return "", fmt.Errorf("analyze raw: %w", err)
 		}
