@@ -61,7 +61,7 @@ var (
 		"sitting_id":           "which drafting sitting the capture came from; the earlier job carries its own",
 		"suggestions_feedback": "drafting telemetry; not recorded again on a dedup answer, as on an idempotent replay",
 		"title":                "cosmetic and often dynamic (unread counters); the earlier job's title stands",
-		"auth_state":           "a credential: only its presence is keyed (part auth), never its value",
+		"auth_state":           "the client's report of the session state, not a credential: only its presence is keyed (part auth), never its value",
 	}
 )
 
@@ -120,7 +120,7 @@ var dedupFieldLists = map[string]dedupFields{
 			"idempotency_key":  "the other dedup path, checked first",
 			"no_replay":        "how the request is sent (an automatic resend), not what it asks for",
 			"source_title":     "cosmetic and often dynamic (unread counters); the earlier job's title stands",
-			"auth_state":       "a credential: only its presence is keyed (part auth), never its value",
+			"auth_state":       "the client's report of the session state, not a credential: only its presence is keyed (part auth), never its value",
 			"content_encoding": "transport only: the key is over the decoded bytes",
 		},
 		Off: map[string]string{
