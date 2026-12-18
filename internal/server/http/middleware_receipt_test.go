@@ -165,6 +165,24 @@ func TestReceiptHTTPUnscopedRouteIsNotApplicable(t *testing.T) {
 	}, checkTrail(es[0]))
 }
 
+// A route any principal reaches records that it needed no scope, not
+// that one was held: the caller here holds none.
+func TestReceiptHTTPScopeNotRequired(t *testing.T) {
+	rig := newReceiptRig(t, true, apiRoute{Method: http.MethodGet, Pattern: "/whoami", Scope: ScopeAnyPrincipal,
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			WriteJSON(w, http.StatusOK, map[string]any{"principal": "prn_vis"})
+		})})
+	noScope := &authn.Principal{ID: "prn_vis", Provider: authn.MethodAPIKey}
+	require.Equal(t, http.StatusOK, rig.do(restrictedViewer(t), noScope, http.MethodGet, "/whoami").Code)
+	es := rig.entries()
+	require.Len(t, es, 1)
+	assert.Equal(t, storage.AccessDecisionAllowed, es[0].Decision)
+	assert.Equal(t, []string{
+		"authn.api_key=PASS:authenticated", "scope=PASS:scope_not_required", "route_access=PASS:route_open",
+		"share_policy=NOT_APPLICABLE:no_scoped_read", "deny_class=NOT_APPLICABLE:no_scoped_read", "backstop=PASS:clean",
+	}, checkTrail(es[0]))
+}
+
 // A scope refusal is an entry that ends at the scope check.
 func TestReceiptHTTPScopeDenied(t *testing.T) {
 	rig := newReceiptRig(t, true, objectsRoute(releasing("a")))

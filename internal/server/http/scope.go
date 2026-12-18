@@ -17,8 +17,15 @@ import (
 // scope. It names RFC 6750's insufficient_scope error.
 const CodeInsufficientScope = "INSUFFICIENT_SCOPE"
 
+// ScopeAnyPrincipal is the scope of a route every authenticated
+// principal reaches, whatever scopes it holds: the caller's own
+// identity (GET /whoami), which tells a key nothing beyond itself. The
+// route still needs a credential.
+const ScopeAnyPrincipal authn.Scope = ""
+
 // RequireScope returns middleware that lets a request through only when
-// the principal RequireAuth attached holds scope. A missing principal
+// the principal RequireAuth attached holds scope, or, for
+// ScopeAnyPrincipal, when any principal is attached. A missing principal
 // fails closed with 401: the middleware must sit behind RequireAuth.
 // A principal without the scope gets 403 INSUFFICIENT_SCOPE naming the
 // missing scope, plus an RFC 6750 WWW-Authenticate challenge, and the
@@ -33,6 +40,11 @@ func RequireScope(scope authn.Scope, sec *security.Emitter) func(http.Handler) h
 				return
 			}
 			rcpt := sharing.ReceiptFrom(r.Context())
+			if scope == ScopeAnyPrincipal {
+				rcpt.Pass(sharing.CheckScope, sharing.ReasonScopeNotRequired)
+				next.ServeHTTP(w, r)
+				return
+			}
 			if !p.HasScope(scope) {
 				rcpt.Refuse(sharing.CheckScope, sharing.ReasonScopeMissing)
 				if sec != nil {

@@ -67,9 +67,14 @@ func tableEntry(table []apiRoute, walked string) (apiRoute, bool) {
 
 var urlParam = regexp.MustCompile(`\{[^}]+\}`)
 
+// anyPrincipalRouteSet is every route any authenticated principal
+// reaches whatever scopes it holds: the caller's own identity. Pinned
+// so a route cannot drop its scope unnoticed.
+var anyPrincipalRouteSet = []string{"GET /api/v1/whoami"}
+
 // Every route the router serves under /api/v1 must come from the
-// route-to-scope table and declare a known scope. The only exception is
-// the federation push, which keeps its own credential rule.
+// route-to-scope table and declare a known scope, or be one of the
+// pinned routes any authenticated principal reaches.
 func TestRouteCoverageEveryRouteDeclaresAScope(t *testing.T) {
 	svc := newScopeTestService(t)
 	rc := RouterConfig{Auth: authtest.Fixed(&authn.Principal{ID: "none"})}
@@ -81,14 +86,19 @@ func TestRouteCoverageEveryRouteDeclaresAScope(t *testing.T) {
 		if !assert.True(t, ok, "%s is served but missing from the route-to-scope table", w) {
 			continue
 		}
+		if rt.Scope == ScopeAnyPrincipal {
+			assert.Contains(t, anyPrincipalRouteSet, w, "%s needs no scope but is not pinned", w)
+			continue
+		}
 		assert.True(t, slices.Contains(authn.AllScopes, rt.Scope), "%s declares unknown scope %q", w, rt.Scope)
 	}
 }
 
 // Behavioral half of the coverage check: a principal holding no scope is
 // refused by every route with 403 naming the route's scope, so every
-// route is really mounted behind RequireScope. Handlers never run.
-// Steward access is on, so its routes exist and are checked too.
+// route is really mounted behind RequireScope, and answered 200 by the
+// pinned routes any principal reaches. Handlers of refused routes never
+// run. Steward access is on, so its routes exist and are checked too.
 func TestRouteCoverageScopelessPrincipalDeniedEverywhere(t *testing.T) {
 	svc := newScopeTestService(t)
 	rc := stewardsOn(t, svc, RouterConfig{Auth: authtest.Fixed(&authn.Principal{ID: "none"})})
@@ -108,6 +118,10 @@ func TestRouteCoverageScopelessPrincipalDeniedEverywhere(t *testing.T) {
 		router.ServeHTTP(rec, req)
 		cancel()
 
+		if slices.Contains(anyPrincipalRouteSet, w) {
+			assert.Equal(t, http.StatusOK, rec.Code, "%s: scopeless principal refused: %s", w, rec.Body.String())
+			continue
+		}
 		if !assert.Equal(t, http.StatusForbidden, rec.Code, "%s: scopeless principal got through", w) {
 			continue
 		}
@@ -275,6 +289,47 @@ func TestWhoamiReportsPrincipalRolesScopes(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
 }
 
+// whoami answers any authenticated principal, whatever scopes its key
+// holds, with the same body as before: its own identity and nothing
+// more. A key narrowed to read:objects, or holding no scope at all,
+// learns who it is; a caller without a credential still gets 401.
+func TestWhoamiAnswersAnyAuthenticatedPrincipal(t *testing.T) {
+	svc := newScopeTestService(t)
+	for name, scopes := range map[string][]authn.Scope{
+		"read:objects only": {authn.ScopeReadObjects},
+		"no scope":          {},
+	} {
+		p := &authn.Principal{ID: "phone", Name: "Phone", Provider: authn.MethodAPIKey, Roles: []string{authn.RoleReader}, Scopes: scopes}
+		router := NewRouterWithConfig(svc, RouterConfig{Auth: authtest.Fixed(p)})
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/whoami", nil)
+		req.Header.Set("Authorization", "Bearer any")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+
+		require.Equal(t, http.StatusOK, rec.Code, "%s: %s", name, rec.Body.String())
+		want, err := json.Marshal(scopes)
+		require.NoError(t, err)
+		assert.JSONEq(t, `{"principal":"phone","name":"Phone","provider":"api_key","roles":["reader"],"scopes":`+string(want)+`,"via":"token"}`,
+			rec.Body.String(), name)
+		assert.Equal(t, "no-store", rec.Header().Get("Cache-Control"), name)
+	}
+
+	// The same key is still refused the routes its scopes do not open.
+	p := &authn.Principal{ID: "phone", Roles: []string{authn.RoleReader}, Scopes: []authn.Scope{authn.ScopeReadObjects}}
+	router := NewRouterWithConfig(svc, RouterConfig{Auth: authtest.Fixed(p)})
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/system/reminders", nil)
+	req.Header.Set("Authorization", "Bearer any")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+
+	ts := roleServer(t)
+	resp, body := roleDo(t, http.MethodGet, ts.URL+"/api/v1/whoami", "", nil)
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, string(body))
+	resp, body = roleDo(t, http.MethodGet, ts.URL+"/api/v1/whoami", "tok-nope", nil)
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, string(body))
+}
+
 // Federation push needs write:objects on top of its peer rule: a
 // reader principal is refused before the handler runs; a writer reaches
 // the handler (which then checks the principal is a peer).
@@ -410,7 +465,7 @@ func TestUISessionRouteSetPinned(t *testing.T) {
 	for _, w := range walkAPIRoutes(t, NewRouterWithConfig(svc, rc)) {
 		rt, ok := tableEntry(table, w)
 		require.True(t, ok, "%s missing from the table", w)
-		if slices.Contains(authn.UISessionScopes, rt.Scope) {
+		if rt.Scope == ScopeAnyPrincipal || slices.Contains(authn.UISessionScopes, rt.Scope) {
 			got = append(got, w)
 		}
 	}
