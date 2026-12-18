@@ -109,8 +109,10 @@ type ProviderBreaker struct {
 	openedAt time.Time
 	probing  bool
 	// reserved is the run the half-open probe is kept for, from its
-	// start check until its first call or its end; nil when none.
-	reserved *RunGuard
+	// start check (reservedAt) until its first call or its end; nil when
+	// none. Past probeReservationTTL it no longer holds other runs back.
+	reserved   *RunGuard
+	reservedAt time.Time
 	// waitUntil is the latest time the provider asked callers to wait
 	// for (its Retry-After, capped): the breaker, once open, stays open
 	// at least until then.
@@ -122,6 +124,13 @@ type ProviderBreaker struct {
 // providerCooldown is kit's default circuit delay, which the breakers
 // keep (breaker-v1: 5 / 1 / 30 s).
 const providerCooldown = 30 * time.Second
+
+// probeReservationTTL bounds how long a run keeps the half-open probe
+// without calling the provider: one providerCooldown. Runs that need the
+// provider already waited that long for the probe; a run slow to call
+// (or that never does) holds them back at most as long again, then the
+// next run to start may take the probe.
+const probeReservationTTL = providerCooldown
 
 // MaxProviderRetryAfter caps how long a provider's Retry-After holds its
 // breaker open and the job's retry back: a provider asking for an hour
@@ -188,8 +197,9 @@ func (pb *ProviderBreaker) Snapshot() BreakerState {
 
 // Ready reports whether a job that needs this provider may start now.
 // It may not while the breaker is open (until is when it half-opens) or
-// half-open with its one probe already out or kept for a run (until is
-// a second from now: the probe settles it).
+// half-open with its one probe already out or kept for a run, for at
+// most probeReservationTTL (until is a second from now: the probe
+// settles it).
 func (pb *ProviderBreaker) Ready() (until time.Time, ok bool) {
 	st := pb.b.State()
 	pb.mu.Lock()
@@ -215,11 +225,20 @@ func (pb *ProviderBreaker) openUntilLocked(st breaker.State) (until time.Time, h
 	return until, true
 }
 
+// heldForLocked is the run the probe is kept for now: nil when none, or
+// when the reservation is older than probeReservationTTL.
+func (pb *ProviderBreaker) heldForLocked() *RunGuard {
+	if pb.reserved == nil || !pb.clock.Now().Before(pb.reservedAt.Add(probeReservationTTL)) {
+		return nil
+	}
+	return pb.reserved
+}
+
 func (pb *ProviderBreaker) readyLocked(st breaker.State) (time.Time, bool) {
 	if until, held := pb.openUntilLocked(st); held {
 		return until, false
 	}
-	if st == breaker.HalfOpen && (pb.probing || pb.reserved != nil) {
+	if st == breaker.HalfOpen && (pb.probing || pb.heldForLocked() != nil) {
 		return pb.clock.Now().Add(time.Second), false
 	}
 	return time.Time{}, true
@@ -228,7 +247,8 @@ func (pb *ProviderBreaker) readyLocked(st breaker.State) (time.Time, bool) {
 // reserve is Ready for a run about to start under g: when the breaker
 // is half-open and its probe free, the probe is kept for g, so runs
 // starting alongside wait for it instead of starting and having their
-// calls refused. A breaker g already holds is ready for g.
+// calls refused, for at most probeReservationTTL. A breaker g already
+// holds is ready for g.
 func (pb *ProviderBreaker) reserve(g *RunGuard) (until time.Time, ok bool) {
 	st := pb.b.State()
 	pb.mu.Lock()
@@ -240,7 +260,7 @@ func (pb *ProviderBreaker) reserve(g *RunGuard) (until time.Time, ok bool) {
 		return until, false
 	}
 	if st == breaker.HalfOpen {
-		pb.reserved = g
+		pb.reserved, pb.reservedAt = g, pb.clock.Now()
 	}
 	return time.Time{}, true
 }
@@ -261,7 +281,7 @@ func (pb *ProviderBreaker) allow(g *RunGuard) bool {
 	pb.mu.Lock()
 	defer pb.mu.Unlock()
 	before := pb.b.State()
-	if before == breaker.HalfOpen && pb.reserved != nil && pb.reserved != g {
+	if held := pb.heldForLocked(); before == breaker.HalfOpen && held != nil && held != g {
 		return false
 	}
 	if _, held := pb.openUntilLocked(before); held {

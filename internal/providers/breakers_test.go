@@ -203,6 +203,94 @@ func TestBreakerHalfOpenProbeTakenWaits(t *testing.T) {
 	}
 }
 
+// TestBreakerProbeReservationExpires: a run that keeps the half-open
+// probe and has not called the provider one cooldown later loses it:
+// the next run may take the probe, the first run's late call is refused
+// without leaving the process, and its Release leaves the new holder's
+// reservation alone.
+func TestBreakerProbeReservationExpires(t *testing.T) {
+	b, clk := newTestBreakers(t)
+	for i := 0; i < 5; i++ {
+		_ = GuardEmbed(WithRunGuard(context.Background(), b.NewRun()), func(context.Context) error { return errors.New("down") })
+	}
+	clk.Advance(providerCooldown)
+	pb := b.Embedder()
+	slow, next := b.NewRun(), b.NewRun()
+	if _, ok := slow.Reserve(pb); !ok {
+		t.Fatal("first run could not reserve the probe")
+	}
+
+	clk.Advance(providerCooldown - time.Second)
+	if _, ok := next.Reserve(pb); ok {
+		t.Fatal("probe taken while still reserved")
+	}
+	if _, ok := pb.Ready(); ok {
+		t.Fatal("Ready while the probe is reserved")
+	}
+
+	clk.Advance(time.Second)
+	if _, ok := pb.Ready(); !ok {
+		t.Fatal("not ready once the reservation expired")
+	}
+	if _, ok := next.Reserve(pb); !ok {
+		t.Fatal("next run could not take the expired reservation")
+	}
+	slow.Release()
+	if _, ok := b.NewRun().Reserve(pb); ok {
+		t.Fatal("expired holder's Release dropped the new reservation")
+	}
+
+	calls := 0
+	err := GuardEmbed(WithRunGuard(context.Background(), slow), func(context.Context) error { calls++; return nil })
+	if !errors.Is(err, ErrProviderUnavailable) || calls != 0 {
+		t.Fatalf("late call of the expired holder = %v (calls %d), want refused without calling", err, calls)
+	}
+	if err := GuardEmbed(WithRunGuard(context.Background(), next), func(context.Context) error { calls++; return nil }); err != nil || calls != 1 {
+		t.Fatalf("new holder's probe = %v (calls %d), want it to run", err, calls)
+	}
+	if st := pb.Snapshot().State; st != BreakerClosed {
+		t.Fatalf("breaker %s after a good probe, want closed", st)
+	}
+}
+
+// An expired reservation nobody took is still the holder's to use.
+func TestBreakerExpiredReservationStillServesItsRun(t *testing.T) {
+	b, clk := newTestBreakers(t)
+	for i := 0; i < 5; i++ {
+		_ = GuardEmbed(WithRunGuard(context.Background(), b.NewRun()), func(context.Context) error { return errors.New("down") })
+	}
+	clk.Advance(providerCooldown)
+	slow := b.NewRun()
+	if _, ok := slow.Reserve(b.Embedder()); !ok {
+		t.Fatal("could not reserve the probe")
+	}
+	clk.Advance(2 * probeReservationTTL)
+	if err := GuardEmbed(WithRunGuard(context.Background(), slow), func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("probe of the expired holder = %v, want it to run", err)
+	}
+}
+
+// Once the reservation expired, a run already under way (it started
+// before the breaker half-opened, so it reserved nothing) may probe.
+func TestBreakerExpiredReservationLetsAnotherRunProbe(t *testing.T) {
+	b, clk := newTestBreakers(t)
+	for i := 0; i < 5; i++ {
+		_ = GuardEmbed(WithRunGuard(context.Background(), b.NewRun()), func(context.Context) error { return errors.New("down") })
+	}
+	clk.Advance(providerCooldown)
+	running := b.NewRun()
+	if _, ok := b.NewRun().Reserve(b.Embedder()); !ok {
+		t.Fatal("could not reserve the probe")
+	}
+	if err := GuardEmbed(WithRunGuard(context.Background(), running), func(context.Context) error { return nil }); !errors.Is(err, ErrProviderUnavailable) {
+		t.Fatalf("call while the probe is reserved for another run = %v, want refused", err)
+	}
+	clk.Advance(probeReservationTTL)
+	if err := GuardEmbed(WithRunGuard(context.Background(), running), func(context.Context) error { return nil }); err != nil {
+		t.Fatalf("call after the reservation expired = %v, want it to probe", err)
+	}
+}
+
 // TestBreakerHonoursProviderRetryAfter: a provider that asks to wait
 // (429 with Retry-After) keeps its breaker open at least that long,
 // capped at MaxProviderRetryAfter; a shorter wait leaves the cooldown.
