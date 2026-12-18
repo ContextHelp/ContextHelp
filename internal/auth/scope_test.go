@@ -320,3 +320,17 @@ func TestIsOwner(t *testing.T) {
 		}
 	}
 }
+
+func TestScopeIsRead(t *testing.T) {
+	for s, want := range map[Scope]bool{
+		ScopeReadObjects:  true,
+		ScopeWriteObjects: false,
+		Scope("read"):     true,
+		Scope(""):         false,
+		Scope("reader:x"): false,
+	} {
+		if got := s.IsRead(); got != want {
+			t.Errorf("%q.IsRead() = %v, want %v", s, got, want)
+		}
+	}
+}

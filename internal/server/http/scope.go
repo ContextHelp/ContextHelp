@@ -168,7 +168,7 @@ func whoamiFor(r *http.Request, p *authn.Principal, via string, sessions *authn.
 // the owner and the policies in force: a key that may read nothing is
 // not told them.
 func mayRead(p *authn.Principal) bool {
-	return slices.ContainsFunc(p.Scopes, func(s authn.Scope) bool { return s.Verb() == "read" })
+	return slices.ContainsFunc(p.Scopes, authn.Scope.IsRead)
 }
 
 // sharedWith describes the grants in force for p: nil for the owner,
