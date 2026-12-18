@@ -572,7 +572,7 @@ export class LookupWorker implements LookupService {
     // More found than the first answer holds: the rest, read for the earliest date and the page object.
     // (A first answer short of the limit holds all there is.)
     const more = res.data.length >= LOOKUP_LIMIT && res.total > res.data.length;
-    const all = more ? await this.rest(again.ctx, url, scope.profile, res) : res.data;
+    const all = more ? await this.rest(again.ctx, url, scope.profile, res, epoch) : res.data;
     if (all === null) {
       this.refuse(scope.serverOrigin);
       return { blocked: 'history-recorded' };
@@ -606,12 +606,21 @@ export class LookupWorker implements LookupService {
    * Every object a URL lookup found, the first answer's and the rest read
    * page by page after it (search has no order to ask the earliest of),
    * up to LOOKUP_DATES_MAX. Null when a page comes back without the
-   * history opt-out.
+   * history opt-out. Stops before a page once the kept answers changed
+   * since `epoch` (lookups turned off): the URL is not sent again, and the
+   * caller drops what was read.
    */
-  private async rest(ctx: LookupContext, url: string, profile: string, first: LookupResponse): Promise<LookupResponse['data'] | null> {
+  private async rest(
+    ctx: LookupContext,
+    url: string,
+    profile: string,
+    first: LookupResponse,
+    epoch: number,
+  ): Promise<LookupResponse['data'] | null> {
     const all = [...first.data];
     const end = Math.min(first.total, LOOKUP_DATES_MAX);
     while (all.length < end) {
+      if (epoch !== this.epoch) break;
       const page = await ctx.api.lookup(lookupQuery(url), { limit: LOOKUP_PAGE, offset: all.length, ...(profile ? { profile } : {}) });
       if (!page.historyOff) return null;
       if (page.data.length === 0) break;
