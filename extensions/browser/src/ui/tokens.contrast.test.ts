@@ -10,10 +10,10 @@
  *
  * Disabled text is not held to a floor (WCAG 1.4.3 exempts inactive
  * controls); it stays apart from its fill so the label is still there.
- * Lines that only shape something already named (a chip's dashed border,
- * a field's outline beside its label) are not measured. The switch's off
- * track is --border-strong: below 3:1 on the page in both themes, an
- * open question, so it is not listed here.
+ * A field's, checkbox's or radio's edge is its only boundary and is held
+ * to 3:1. Lines that only shape something already named (a chip's dashed
+ * border, a card's outline) are not measured. The switch's off track is
+ * --border-strong; its edge is --input, the field edge, held here.
  */
 import { contrast, cssColor, over, ratio, rgb, type RGB } from './testing/contrast';
 import { schemeVars } from './testing/tailwind';
@@ -71,6 +71,9 @@ const PAIRS: Pair[] = [
   { what: 'secondary text on a hovered row', fg: '--muted-foreground', bg: '--accent', min: TEXT },
   { what: 'text on a pressed row', fg: '--accent-foreground', bg: '--accent-pressed', min: TEXT },
   { what: 'selected segment', fg: '--foreground', bg: '--raised', min: TEXT },
+  // The selected kind tab's underline, on its raised fill and on the list beside it.
+  { what: 'selected segment underline', fg: '--primary-strong', bg: '--raised', min: MARK },
+  { what: 'selected segment underline', fg: '--primary-strong', bg: '--muted', min: MARK },
   { what: 'unselected segment', fg: '--muted-foreground', bg: '--muted', min: TEXT },
   // Buttons: rest, hover, pressed, destroy, disabled.
   { what: 'primary', fg: '--primary-foreground', bg: '--primary', min: TEXT },
@@ -92,6 +95,11 @@ const PAIRS: Pair[] = [
   { what: 'info box', fg: '--foreground', bg: '--info-bg', min: TEXT },
   { what: 'status dot', fg: '--success', bg: '--background', min: MARK },
   { what: 'status dot', fg: '--warning', bg: '--background', min: MARK },
+  // Field, checkbox and radio edges, and a checked box's edge and a radio's dot.
+  ...TEXT_GROUNDS.flatMap((bg) => [
+    { what: 'field edge', fg: '--input', bg, min: MARK },
+    { what: 'checked edge', fg: '--primary-strong', bg, min: MARK },
+  ]),
   // Stances: the face icon on its tile and on its picked tint; a swatch's icon on its fill.
   ...STANCE_TOKENS.flatMap((s) => [
     { what: 'stance face', fg: s, bg: '--background', min: MARK },

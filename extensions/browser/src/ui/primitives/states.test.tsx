@@ -220,6 +220,68 @@ describe('kind tabs', () => {
     expect(await restingOn(off, container, 'color')).toBe('var(--muted-foreground)');
     expect(classesOf(off)).toContain('group-data-[variant=default]/tabs-list:hover:bg-accent');
   });
+
+  // A border, not a shadow: forced colours keep a border (as the system
+  // text colour) and drop shadows and fills.
+  it('the selected tab is underlined in the link colour, not only filled', async () => {
+    const { container } = render(
+      <Tabs defaultValue="a">
+        <TabsList>
+          <TabsTrigger value="a">Page</TabsTrigger>
+          <TabsTrigger value="b">Selection</TabsTrigger>
+        </TabsList>
+      </Tabs>,
+    );
+    const [on, off] = screen.getAllByRole('tab');
+    expect(await restingOn(on, container, 'border-bottom-width')).toBe('2px');
+    expect(await restingOn(on, container, 'border-bottom-color')).toBe('var(--primary-strong)');
+    expect(await restingOn(off, container, 'border-bottom-color')).toBeNull();
+    expect(await restingOn(off, container, 'border-color')).toBe('transparent');
+  });
+});
+
+describe('checkbox and radio', () => {
+  it('unchecked: the field edge', async () => {
+    const { container } = render(
+      <div>
+        <Checkbox aria-label="c" />
+        <RadioGroup aria-label="r">
+          <RadioGroupItem value="a" aria-label="a" />
+        </RadioGroup>
+      </div>,
+    );
+    expect(await restingOn(screen.getByRole('checkbox'), container, 'border-color')).toBe('var(--input)');
+    expect(await restingOn(screen.getByRole('radio'), container, 'border-color')).toBe('var(--input)');
+  });
+
+  it('a checked box: the accent fill inside an edge in the link colour', async () => {
+    const { container } = render(<Checkbox aria-label="c" defaultChecked />);
+    const c = screen.getByRole('checkbox');
+    expect(await restingOn(c, container, 'border-color')).toBe('var(--primary-strong)');
+    expect(await restingOn(c, container, ['background', 'background-color'])).toBe('var(--primary)');
+  });
+
+  it('a checked radio: edge and dot in the link colour', async () => {
+    const { container } = render(
+      <RadioGroup aria-label="r" defaultValue="a">
+        <RadioGroupItem value="a" aria-label="a" />
+      </RadioGroup>,
+    );
+    const r = screen.getByRole('radio');
+    expect(await restingOn(r, container, 'border-color')).toBe('var(--primary-strong)');
+    expect(await restingOn(r.querySelector('svg')!, container, 'fill')).toBe('var(--primary-strong)');
+  });
+
+  it('a checked radio, disabled: the disabled pair, not the link colour', async () => {
+    const { container } = render(
+      <RadioGroup aria-label="r" defaultValue="a" disabled>
+        <RadioGroupItem value="a" aria-label="a" />
+      </RadioGroup>,
+    );
+    const r = screen.getByRole('radio');
+    expect(await restingOn(r, container, 'border-color')).toBe('var(--disabled)');
+    expect(await restingOn(r.querySelector('svg')!, container, 'fill')).toBe('var(--disabled-foreground)');
+  });
 });
 
 describe('switch', () => {

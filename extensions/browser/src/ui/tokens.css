@@ -55,7 +55,9 @@
   --info-bg: #e0f6fb;
 
   --border: #dedcd3;
-  --input: #dedcd3;
+  /* Field, checkbox and radio edges, and the switch's off edge: a
+     control's only boundary, so 3:1 on every surface. */
+  --input: #8a8779;
   /* Hovered secondary edge, the switch's off track. */
   --border-strong: #c9c6b9;
   /* The suggested chip's dashed edge. */
@@ -134,7 +136,7 @@
     --warning-bg: #322e25;
     --info-bg: #122d37;
     --border: #2e3642;
-    --input: #2e3642;
+    --input: #6b7684;
     --border-strong: #3b4552;
     --border-stronger: #5a6574;
     --disabled: #2a323e;

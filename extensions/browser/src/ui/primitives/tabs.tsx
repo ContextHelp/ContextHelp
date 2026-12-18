@@ -56,8 +56,11 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
       className={cn(
         "relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start hover:text-foreground focus-visible:focus-ring disabled:pointer-events-none disabled:text-disabled-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         // Kind tabs (segmented, the default): hover on the surface hover
-        // fill, the selected one on the raised fill.
+        // fill, the selected one on the raised fill and underlined in the
+        // link colour (the fill alone is too close to the list's). The
+        // underline is a border, so forced colours keep it.
         'group-data-[variant=default]/tabs-list:hover:bg-accent group-data-[variant=default]/tabs-list:data-[state=active]:bg-raised',
+        'group-data-[variant=default]/tabs-list:border-b-2 group-data-[variant=default]/tabs-list:data-[state=active]:border-b-primary-strong',
         // Nav tabs (line): no fill, the selected one underlined in ink.
         'group-data-[variant=line]/tabs-list:bg-transparent',
         'data-[state=active]:text-foreground',
