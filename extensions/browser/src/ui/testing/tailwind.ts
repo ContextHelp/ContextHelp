@@ -137,6 +137,11 @@ export function schemeVars(source: string, scheme: 'light' | 'dark'): Map<string
   return vars;
 }
 
+/** Only the custom properties the dark-scheme blocks of `source` set. */
+export function darkVars(source: string): Map<string, string> {
+  return rootVars(darkBlocks(source.replace(/\/\*[\s\S]*?\*\//g, '')));
+}
+
 /** Resolve var() references against `vars` until none are left. */
 export function resolveVars(value: string, vars: Map<string, string>, depth = 0): string {
   if (depth > 20) throw new Error(`var() cycle in ${value}`);

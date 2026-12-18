@@ -34,7 +34,7 @@ const ROOT_CLASS: Record<StancePickerSize, string> = { full: 'flex-wrap', compac
 /**
  * Utilities on the control's items per style. Icon and label: no tint
  * behind the icon, so each stance's icon keeps >= 3:1 against the surface
- * as a swatch does; the outline stays. Face (the states artboard): the
+ * as a swatch does; the outline stays. Face: the
  * picked face's ring and bar are drawn in its own stance colour over a
  * tint of it (--stance-tint), the others keep full contrast (no fade).
  */

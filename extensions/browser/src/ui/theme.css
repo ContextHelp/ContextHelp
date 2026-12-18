@@ -65,16 +65,17 @@
 }
 
 @theme {
-  /* Inter and JetBrains Mono are bundled (src/ui/styles.css imports their
+  /* Inter and JetBrains Mono are bundled (src/ui/fonts.css declares their
      faces; no remote font). Georgia is a system face: captured content
      only (page titles, quotes, passages), never a control. */
   --font-sans: 'Inter Variable', system-ui, sans-serif;
   --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
   --font-serif: Georgia, 'Times New Roman', serif;
 
-  /* The design's type scale, size with its leading. Spacing needs no
-     tokens: the design's 4, 6, 8, 12, 16, 24 are Tailwind's 1, 1.5, 2, 3,
-     4, 6. */
+  /* The type scale, each size with its leading (src/ui/lib/cn.ts lists
+     the names so class merging keeps a size beside a colour). Spacing
+     needs no tokens: the 4, 6, 8, 12, 16 and 24px steps are Tailwind's 1,
+     1.5, 2, 3, 4 and 6. */
   --text-caption: 11px;
   --text-caption--line-height: 14px;
   --text-label: 12px;
@@ -110,7 +111,7 @@
 
 /* Chrome injects `body { font-family: system-ui, sans-serif }` into
    extension pages, unlayered, so it outranks the base layer above: this
-   unlayered rule, one type selector more specific, keeps the design's face. */
+   unlayered rule, one type selector more specific, keeps the bundled face. */
 :root body {
   font-family: var(--font-sans);
 }

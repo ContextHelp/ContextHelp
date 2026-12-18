@@ -3,7 +3,7 @@ import { cn } from '../lib/cn';
 import { Switch as SwitchPrimitive } from 'radix-ui';
 
 /**
- * An on/off setting (role switch), as the states artboard draws it: a
+ * An on/off setting (role switch): a
  * 40×24 track, off on the strong line, on in ink, a 20px thumb on the
  * page colour; disabled in the disabled fill, never faded; keyboard focus
  * as the focus ring. Space and click flip it.

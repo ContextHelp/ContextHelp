@@ -228,11 +228,14 @@ describe('third-party notices', () => {
 export {};
 
 describe('stylesheet packages', () => {
-  /** Bare package names a stylesheet pulls in through `@import` or `@plugin` (relative paths skipped). */
+  /**
+   * Bare package names a stylesheet pulls in through `@import`, `@plugin`
+   * or a `url()` (a font file); relative paths and URLs skipped.
+   */
   function stylesheetPackages(css: string): string[] {
     const out = new Set<string>();
     const src = css.replace(/\/\*[\s\S]*?\*\//g, '');
-    for (const m of src.matchAll(/@(?:import|plugin)\s+(?:url\(\s*)?['"]([^'"]+)['"]/g)) {
+    for (const m of src.matchAll(/(?:@(?:import|plugin)\s+(?:url\(\s*)?|\burl\(\s*)['"]([^'"]+)['"]/g)) {
       const spec = m[1];
       if (/^(\.|\/|[a-z][a-z0-9+.-]*:)/i.test(spec)) continue;
       const parts = spec.split('/');
@@ -247,16 +250,18 @@ describe('stylesheet packages', () => {
 @import "./tokens.css";
 @import 'tw-animate-css/dist/x.css';
 @plugin '@tailwindcss/typography';
-@import url('https://example.test/x.css');`;
-    expect(stylesheetPackages(css)).toEqual(['@tailwindcss/typography', 'tailwindcss', 'tw-animate-css']);
+@import url('https://example.test/x.css');
+@font-face { src: url('@fontsource-variable/inter/files/a.woff2') format('woff2'); }
+@font-face { src: url('./files/b.woff2'); }`;
+    expect(stylesheetPackages(css)).toEqual(['@fontsource-variable/inter', '@tailwindcss/typography', 'tailwindcss', 'tw-animate-css']);
   });
 
-  it.each([['ui/styles.css'], ['ui/theme.css'], ['content/card/card.css']])(
+  it.each([['ui/styles.css'], ['ui/theme.css'], ['ui/fonts.css'], ['content/card/card.css']])(
     'every package src/%s inlines is listed for the notices',
     (sheet) => {
       const { INLINED_STYLESHEETS } = require(SCRIPT) as { INLINED_STYLESHEETS: string[] };
       const used = stylesheetPackages(fs.readFileSync(resolve(__dirname, sheet), 'utf8'));
-      if (sheet !== 'ui/theme.css') expect(used).toContain('tailwindcss');
+      if (sheet === 'ui/styles.css' || sheet === 'content/card/card.css') expect(used).toContain('tailwindcss');
       expect(used.filter((p) => !INLINED_STYLESHEETS.includes(p))).toEqual([]);
     },
   );

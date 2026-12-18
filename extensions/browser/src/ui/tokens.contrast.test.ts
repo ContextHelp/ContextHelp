@@ -1,5 +1,5 @@
 /**
- * Every pairing of the theme's tokens that the design draws meets its
+ * Every pairing of the theme's tokens that the UI paints meets its
  * floor in the light and the dark theme: 4.5:1 for text, 3:1 for a mark
  * (focus ring, stance icon or swatch, status dot, a border that is the
  * only edge of a control). Values are read from tokens.css, never restated
@@ -12,8 +12,8 @@
  * controls); it stays apart from its fill so the label is still there.
  * Lines that only shape something already named (a chip's dashed border,
  * a field's outline beside its label) are not measured. The switch's off
- * track is the design's --border-strong: below 3:1 on the page in both
- * themes, a question for the design, so it is not listed here.
+ * track is --border-strong: below 3:1 on the page in both themes, an
+ * open question, so it is not listed here.
  */
 import { contrast, cssColor, over, ratio, rgb, type RGB } from './testing/contrast';
 import { schemeVars } from './testing/tailwind';
@@ -72,7 +72,7 @@ const PAIRS: Pair[] = [
   { what: 'text on a pressed row', fg: '--accent-foreground', bg: '--accent-pressed', min: TEXT },
   { what: 'selected segment', fg: '--foreground', bg: '--raised', min: TEXT },
   { what: 'unselected segment', fg: '--muted-foreground', bg: '--muted', min: TEXT },
-  // Buttons, every state the states artboard draws.
+  // Buttons: rest, hover, pressed, destroy, disabled.
   { what: 'primary', fg: '--primary-foreground', bg: '--primary', min: TEXT },
   { what: 'primary hovered', fg: '--primary-foreground', bg: '--primary-hover', min: TEXT },
   { what: 'primary pressed', fg: '--primary-foreground', bg: '--primary-pressed', min: TEXT },
