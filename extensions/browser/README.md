@@ -709,6 +709,11 @@ later full-tab page) and in-page UI. They never import from
   `className` places that wrapper. `SearchBox`'s submit and
   `SidebarTrigger` are icon buttons too. Primary actions and destructive
   confirms stay text `Button`s.
+- `ProfileAvatar` (`src/ui/composites/ProfileAvatar.tsx`) is a profile's
+  initial (of its name after any `namespace:`) on a 20px neutral tile, the
+  same for every profile (`--muted` fill, `--foreground` ink, `--input`
+  edge; never the action colour), set beside the profile's name; hidden
+  from assistive tech, since the name says it. The in-page card's header uses it.
 - The control's stylesheet: the picker adopts it into the document or the
   shadow root it renders in, once per root (a `<style>` where sheets cannot
   be constructed). Its rules sit in `@layer exo-rating`; `styles.css` and
@@ -1108,9 +1113,10 @@ fixtures and the options, side panel and badge helpers.
 | `offline` | a clip made while dpkms is down is delivered once it is back | runs |
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
 | `recent` | Recent captures: Sent with Open in ctxt, Failed (the proxy refuses the send with a 422) with Retry and Discard, Queued (the proxy drops the send), a server job dated ten months back under Earlier, one status width on every row, a row action's tooltip on keyboard focus, Discard drops a row; no captures: "No captures yet" and no search field; a search with no match offers the server search, then Clear search by keyboard returns focus to the field; after a server change, two captures held for the first server in their own group with the note, Discard and Send, the new server's capture under "Active server", and nothing sent to either server (no attempt on the first server after the change, dropped ones included). With `SHOTS_DIR` set it writes each state as PNGs, light and dark | runs |
-| `stance` | side panel picker: picked by click, key and arrow, painted from the stance tokens, sent with the capture; settings Defaults: two pickers on one copy of the control stylesheet, faces by default; picker bar (closed shadow root): picked by click, key and arrow; options Stance style saved: the open side panel's picker redraws in it; the bar opened again after Done draws the style saved meanwhile, as does the card | runs |
+| `stance` | side panel picker: picked by click, key and arrow, painted from the stance tokens, sent with the capture; settings Defaults: two pickers on one copy of the control stylesheet, faces by default; picker bar (closed shadow root): picked by click, key and arrow; options Stance style saved: the open side panel's picker redraws in it; the bar opened again after Done draws the style saved meanwhile, as does the card; the card's Done (added state) is closed with Esc before the bar is used | runs |
 | `shell` | the panel at 380 px, light and dark: mark, server pill and gear; Capture / Recent nav (selected tab semibold, its underline on the bar's line; arrow keys walk it, focus staying on the tab); on Capture the footer at the panel's bottom with "Saving to {server} › {profile}" (40 px) and the form's submit, which submits it; Recent and settings without footer; Tab from the nav reaches a control in the view (main landmark, its tab panel no tab stop), the scroll padding is the footer's drawn height and the view's last control scrolls clear of the footer; the profile list opens from the footer, Esc back to it; the pill per state: online, connecting… (a server that never answers), token rejected, unreachable; long server and profile names cut with an ellipsis, the whole name on hover, nothing wider than the panel | runs |
 | `strict-redaction` | Strict: emails, both phone forms and IPv4, full and compressed IPv6 in page text reach dpkms as `<EMAIL>`, `<PHONE>`, `<IP>`, Default's secrets too; Default: secrets replaced, personal data as written; Off: everything as written; a postal address under Strict is a known gap: no rule exists for it, so that test is red by design, never skipped | runs; the postal-address test fails |
+| `in-page-card` | the card on a selection, light and dark: profile in the title, "Captured before, just now." for a page seeded in dpkms, owner's note label, Close, "Stance · keys 1 to 5", the URL line, picked face ringed, no face faded; keyboard focus on Capture: the keys line, a 2px solid ring, Tab wraps to Close, Esc closes; Capture: "Added to your capture", Done focused, nothing on the server, Enter closes, capture mode on; lookups off: no captured-before line; a script-made release opens no card, and the card sits in a closed root the page cannot read (empty host) or reach into with keys and clicks dispatched at the host (the trust check on events inside the card is unit-tested) | runs |
 
 `pnpm typecheck` also checks `e2e/` (`e2e/tsconfig.json`).
 
@@ -1444,7 +1450,14 @@ only once the user has reached into the card (pressed inside it, or moved
 focus into it, by click or Tab). So a page cannot open a card while the
 user types in the page and catch the user's next Enter. A card opened by
 the keyboard command or the menu item takes focus on the picked stance,
-and Enter captures at once: the gesture was the user's.
+and Enter captures at once: the gesture was the user's. When the user
+closes it (Close, Cancel, Done, Esc) while focus is still in it, focus goes
+back to where it was, without scrolling the page; a card replaced by a new
+one, or closed by capture mode's next selection, moves no focus. The dialog keeps the short name "Capture
+selection"; its visible title (with the profile) and the captured-before
+line describe it, and Capture is described by the URL line, which stays
+for assistive tech, as its own text, while the footer shows the keys line. While staging,
+Capture is `aria-disabled` and keeps focus.
 
 A card opened by a selection release appears under the pointer, so for
 its first 500 ms Capture does nothing, by click or by Enter
@@ -1472,31 +1485,56 @@ needs no stance ("none" is a choice). Whoever runs a ctxt server for other
 people should list the stance field, and the page-to-server path it takes,
 in their privacy assessment.
 
-- Stance: the full picker, drawn in the stance style from options, opening
-  on the highlight default from options
-  (`defaultHighlightStance`), which the user can change before capturing.
-  The card shows nothing about the profile: a staged selection goes into
-  the sidebar's active profile when it is staged, as a clip does (the
-  session pick on the server in effect, else the options default).
-  Keys 1-5 pick while the picker has focus. The selection is previewed in
+- Header: "Capture selection into {profile}" with the profile's initial
+  on a tile, and Close. The profile is the one a staged selection goes
+  into, as a clip does (the session pick on the server in effect, else
+  the options default); with none (the server's default) the title reads
+  "Capture selection" and no tile shows.
+- Captured before: "Captured before, {9 months ago}." (one unit) when the
+  page was captured before, from the earliest `created_at` among the
+  objects the page lookup finds (it asks for 5); the lookup cache keeps
+  that date with the answer, so no object is read for it. Only while
+  lookups are on: the worker asks through the lookup gate and cache, about
+  the tab's URL as the browser reports it, and passes on a date only; with
+  lookups off, nothing found in time, or a date before 2000-01-01 or more
+  than 5 minutes ahead of this computer's clock, no line shows.
+- Stance: the full picker, "Stance · keys 1 to 5", drawn in the stance
+  style from options (faces by default), opening on the highlight default
+  from options (`defaultHighlightStance`), which the user can change
+  before capturing. Keys 1-5 pick while the picker has focus. The picked
+  face is ringed in its colour; none fades. The selection is previewed in
   the active stance colour; gray while none is picked.
-- Note: a plain text field (`#`/`@` autocomplete comes later). Under it
-  the card says who can read the note: "notes are private to you" when
-  the worker says the caller is the server owner, and "the server owner
-  can read your notes; people they share with cannot. you won't see it
-  again" otherwise, including while that is unknown or the check failed.
-  The sidebar shows the same words (`src/ui/note-notice.ts`).
-- Capture stages the selection and closes the card; Cancel or Esc closes
-  it and removes the preview. Enter captures (see above), Shift+Enter is
-  a new line in the note. Tab stays inside the card. Keys and clicks
-  inside the card do not reach the page's bubbling handlers.
+- Note: a plain text field (`#`/`@` autocomplete comes later). For the
+  server owner it is labelled "Note (optional, private)". Anyone else
+  sees "Note (optional)" and under it "the server owner can read your
+  notes; people they share with cannot. you won't see it again", including
+  while it is unknown whether the caller is the owner or the check failed
+  (`src/ui/note-notice.ts`).
+- Footer: "Page URL is sent with the text"; once Tab moves through the
+  card, "Esc closes · Tab moves between controls" instead, until the next
+  press in the card. Then Cancel and Capture.
+- Capture stages the selection; the card stays and says so: "Added to your
+  capture", "Selection added. Nothing is sent until you capture from the
+  side panel.", and Done, which takes focus. Done, Close or Esc closes it;
+  capture mode starts, and its next selection closes the card. While
+  capture mode is on, a selection closes only a card that says it was
+  added: a card still being filled in (opened by the command or the menu
+  item) stays, its note kept. Cancel,
+  Close or Esc on the form closes it and removes the preview. Enter
+  captures (see above), Shift+Enter is a new line in the note. Tab stays
+  inside the card, from Close to the last button and round. Keys and
+  clicks inside the card do not reach the page's bubbling handlers, and
+  only events the browser marks as the user's act in it: a keydown, click
+  or pointerdown a script makes is stopped before any control sees it.
+  Focus and text input are not filtered (a script's `focus()` is trusted
+  anyway); neither stages nor closes anything.
 - The card sends the selected text, the page title (cut to 1024
   characters), the stance, the note, and the quote anchor when its quote
   fits the worker's limit (16 KiB); a longer quote is staged without an
   anchor. It sends no hints.
 - A selection inside a text field or an editable region opens no card.
-- A refusal from the worker when capturing shows in the card, which stays
-  open.
+- A refusal from the worker when capturing shows in the card, which keeps
+  the form.
 
 The content script reads no extension storage. Each time the card opens
 it asks the worker for its defaults (`defaults`, below), so a change in
@@ -1765,8 +1803,15 @@ Content scripts reach exactly one worker service: `capture.page`
 `allow: 'content-scripts'` (`src/worker/serve.ts`). It has eight methods:
 
 - `defaults` answers what the card opens with: `{ stance, owner,
-  stanceStyle }`, the highlight stance from options, whether the caller is
-  the server owner and the stance style from options, and nothing else.
+  stanceStyle, profile, capturedAt? }`, the highlight stance from options,
+  whether the caller is the server owner, the stance style from options,
+  the profile captures go into (empty for the server's default; a name
+  past the settings' bounds or with a control character is left out) and,
+  only when the page lookup finds the tab's page, the date it was first
+  captured (asked within the same 1 s as the owner; text a `Date` reads,
+  at most 40 characters, from 2000-01-01 to 5 minutes ahead of the
+  worker's clock, else left out), and nothing else. The content
+  script checks both again before showing them.
   `owner` comes from the worker's api service
   (`whoami` on the configured server), the source the sidebar's note hint
   uses: true only when the server says the stored token is the owner's
