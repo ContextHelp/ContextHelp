@@ -602,14 +602,9 @@ func (s *Service) analyzeAdmitted(ctx context.Context, t admitTicket, req Analyz
 
 	payload, encoding := jobs.Payload(req.Content)
 	principal, identity := submittingPrincipal(ctx)
-	jobType := "ingest:" + detectedType
-	if req.NoFanout {
-		jobType += ":nofanout"
-	}
-
 	job := &storage.Job{
 		ID:               uuid.New().String(),
-		Type:             jobType,
+		Type:             ingestJobType(detectedType, req.NoFanout),
 		Status:           storage.JobPending,
 		Payload:          payload,
 		PayloadEncoding:  encoding,
@@ -642,7 +637,23 @@ func (s *Service) analyzeAdmitted(ctx context.Context, t admitTicket, req Analyz
 		DedupKey:         dd.stored,
 		ResubmitKey:      dd.resubmit,
 	}
+	return s.enqueueAnalyzeJob(ctx, t, req, job)
+}
 
+// ingestJobType is the job type an analyze submission of detectedType
+// enqueues; noFanout marks a job whose result starts no follow-up work.
+func ingestJobType(detectedType string, noFanout bool) string {
+	if noFanout {
+		return "ingest:" + detectedType + ":nofanout"
+	}
+	return "ingest:" + detectedType
+}
+
+// enqueueAnalyzeJob enqueues job for req under t and announces it. A
+// refusal at the gate is returned as is; an insert that lost the race
+// against a concurrent replay of the same idempotency key answers with
+// the job that won.
+func (s *Service) enqueueAnalyzeJob(ctx context.Context, t admitTicket, req AnalyzeRequest, job *storage.Job) (AnalyzeResult, error) {
 	if err := s.enqueueAdmitted(ctx, t, job); err != nil {
 		if admission.Refused(err) {
 			return AnalyzeResult{}, fmt.Errorf("analyze: %w", err)
