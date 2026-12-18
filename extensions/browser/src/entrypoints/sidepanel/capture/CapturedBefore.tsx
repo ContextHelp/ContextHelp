@@ -13,6 +13,14 @@ import { relativeTime } from '../../../ui/relative-time';
 
 const plural = (n: number, one: string) => `${n} ${n === 1 ? one : `${one}s`}`;
 
+/**
+ * A mention as it reads: `@ns.name`. The server may send the slug as
+ * `ns/name`; only the text changes, the route keeps the slug.
+ */
+export function mentionLabel(slug: string): string {
+  return `@${slug.replace('/', '.')}`;
+}
+
 /** The mentions of `object` as `@ns.name` slugs, each once, in order. */
 function mentionsOf(object: KnowledgeObject): string[] {
   const slugs = (object.mentions ?? []).map(mentionSlug).filter((s): s is string => s !== null);
@@ -151,7 +159,7 @@ function Details({ id, object, keyed, mentions, now }: { id: string; object: Kno
                     className="h-auto min-h-6 rounded-full bg-info-bg px-2 py-[3px] text-label font-medium text-foreground hover:underline focus-visible:focus-ring"
                     onClick={() => navigate({ kind: 'entity', slug })}
                   >
-                    @{slug}
+                    {mentionLabel(slug)}
                   </Button>
                 </div>
               ))}

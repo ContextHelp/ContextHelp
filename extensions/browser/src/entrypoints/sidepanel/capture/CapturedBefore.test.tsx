@@ -113,6 +113,21 @@ describe('Captured before banner', () => {
     fireEvent.click(screen.getByRole('button', { name: '@person.mara' }));
     expect(history.location()).toBe('/entities/person.mara');
   });
+
+  it('a mention the server sends as ns/name reads @ns.name; it still opens by its slug', () => {
+    const page = object('p1', { summaries: ['Field notes on slow reading'], created_at: NINE_MONTHS, mentions: ['ctxt://entity/topic/slow-reading'] });
+    const history = createMemoryHistory('/');
+    render(
+      <DataProvider source={fakeSource({ objects: [page] })}>
+        <RouteRoot history={history} home={<CapturedBefore object={page} total={1} keyed now={NOW} />} />
+      </DataProvider>,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    const mentions = screen.getByRole('list', { name: 'Mentions' });
+    expect(within(mentions).getAllByRole('button').map((b) => b.textContent)).toEqual(['@topic.slow-reading']);
+    fireEvent.click(within(mentions).getByRole('button', { name: '@topic.slow-reading' }));
+    expect(history.location()).toBe(`/entities/${encodeURIComponent('topic/slow-reading')}`);
+  });
 });
 
 describe('Captured before banner, design values', () => {
