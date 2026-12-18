@@ -108,6 +108,9 @@ type ProviderBreaker struct {
 	mu       sync.Mutex
 	openedAt time.Time
 	probing  bool
+	// reserved is the run the half-open probe is kept for, from its
+	// start check until its first call or its end; nil when none.
+	reserved *RunGuard
 	trips    uint64
 	lastTrip time.Time
 }
@@ -165,32 +168,72 @@ func (pb *ProviderBreaker) Snapshot() BreakerState {
 
 // Ready reports whether a job that needs this provider may start now.
 // It may not while the breaker is open (until is when it half-opens) or
-// half-open with its one probe already out (until is a second from now:
-// the probe settles it).
+// half-open with its one probe already out or kept for a run (until is
+// a second from now: the probe settles it).
 func (pb *ProviderBreaker) Ready() (until time.Time, ok bool) {
 	st := pb.b.State()
 	pb.mu.Lock()
 	defer pb.mu.Unlock()
+	return pb.readyLocked(st)
+}
+
+func (pb *ProviderBreaker) readyLocked(st breaker.State) (time.Time, bool) {
 	switch {
 	case st == breaker.Open:
 		return pb.openedAt.Add(pb.cooldown), false
-	case st == breaker.HalfOpen && pb.probing:
+	case st == breaker.HalfOpen && (pb.probing || pb.reserved != nil):
 		return pb.clock.Now().Add(time.Second), false
 	}
 	return time.Time{}, true
 }
 
-// allow takes a call permit: false while open, or half-open with the
-// probe out.
-func (pb *ProviderBreaker) allow() bool {
+// reserve is Ready for a run about to start under g: when the breaker
+// is half-open and its probe free, the probe is kept for g, so runs
+// starting alongside wait for it instead of starting and having their
+// calls refused. A breaker g already holds is ready for g.
+func (pb *ProviderBreaker) reserve(g *RunGuard) (until time.Time, ok bool) {
+	st := pb.b.State()
+	pb.mu.Lock()
+	defer pb.mu.Unlock()
+	if st == breaker.HalfOpen && pb.reserved == g {
+		return time.Time{}, true
+	}
+	if until, ok := pb.readyLocked(st); !ok {
+		return until, false
+	}
+	if st == breaker.HalfOpen {
+		pb.reserved = g
+	}
+	return time.Time{}, true
+}
+
+// unreserve gives back the probe kept for g, if it still is.
+func (pb *ProviderBreaker) unreserve(g *RunGuard) {
+	pb.mu.Lock()
+	if pb.reserved == g {
+		pb.reserved = nil
+	}
+	pb.mu.Unlock()
+}
+
+// allow takes a call permit for a call under g (nil outside a run):
+// false while open, or half-open with the probe out or kept for
+// another run.
+func (pb *ProviderBreaker) allow(g *RunGuard) bool {
+	pb.mu.Lock()
+	defer pb.mu.Unlock()
 	before := pb.b.State()
+	if before == breaker.HalfOpen && pb.reserved != nil && pb.reserved != g {
+		return false
+	}
 	if pb.b.Allow() != nil {
 		return false
 	}
+	if pb.reserved == g {
+		pb.reserved = nil
+	}
 	if before == breaker.HalfOpen {
-		pb.mu.Lock()
 		pb.probing = true
-		pb.mu.Unlock()
 	}
 	return true
 }
@@ -268,6 +311,9 @@ type RunGuard struct {
 	paid       atomic.Bool
 	llmTrouble atomic.Int64
 	embedFail  atomic.Bool
+
+	mu       sync.Mutex
+	reserved []*ProviderBreaker
 }
 
 // NewRun starts a run guard over b.
@@ -289,6 +335,32 @@ func RunGuardFrom(ctx context.Context) *RunGuard {
 	return g
 }
 
+// Reserve is pb's Ready for this run, before it starts: when pb is
+// half-open with its probe free, the probe is kept for this run (its
+// first call to the provider is the probe) and other runs wait for it.
+// Release gives back a probe the run did not use.
+func (g *RunGuard) Reserve(pb *ProviderBreaker) (until time.Time, ok bool) {
+	until, ok = pb.reserve(g)
+	if ok {
+		g.mu.Lock()
+		g.reserved = append(g.reserved, pb)
+		g.mu.Unlock()
+	}
+	return until, ok
+}
+
+// Release gives back every probe kept for this run and not used: the
+// run was put off, or ended without calling the provider.
+func (g *RunGuard) Release() {
+	g.mu.Lock()
+	held := g.reserved
+	g.reserved = nil
+	g.mu.Unlock()
+	for _, pb := range held {
+		pb.unreserve(g)
+	}
+}
+
 // Paid reports whether any guarded call left the process in this run.
 func (g *RunGuard) Paid() bool { return g.paid.Load() }
 
@@ -304,7 +376,7 @@ func (g *RunGuard) EmbedderFailed() bool { return g.embedFail.Load() }
 // called for a refused call and for a failure that feeds the breaker as
 // one.
 func (g *RunGuard) guard(pb *ProviderBreaker, trouble func(), call func() error) error {
-	if !pb.allow() {
+	if !pb.allow(g) {
 		trouble()
 		return ErrProviderUnavailable
 	}

@@ -728,10 +728,12 @@ func (p *WorkerPool) reinforceByContentHash(ctx context.Context, job *storage.Jo
 
 func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 	if p.breakers != nil {
-		if p.deferForProviders(ctx, job) {
+		g := p.breakers.NewRun()
+		defer g.Release()
+		if p.deferForProviders(ctx, job, g) {
 			return
 		}
-		ctx = providers.WithRunGuard(ctx, p.breakers.NewRun())
+		ctx = providers.WithRunGuard(ctx, g)
 	}
 	start := time.Now()
 
@@ -1659,13 +1661,47 @@ func UnavailableProvider(ctx context.Context, pipes pipeline.Registry, b *provid
 	return provider, until, unavailable
 }
 
+// reserveProviders is UnavailableProvider for a run about to start under
+// g. When every provider the pipeline needs may be tried, the probe of
+// each half-open breaker among them is kept for g: one run probes, and
+// the runs starting alongside wait for its outcome instead of starting
+// and having their calls refused (they would complete degraded). When
+// any may not, nothing stays reserved and until is when all may.
+func reserveProviders(ctx context.Context, pipes pipeline.Registry, b *providers.Breakers, g *providers.RunGuard, pipelineName string) (until time.Time, unavailable bool) {
+	pipe, err := pipes.Get(pipelineName)
+	if err != nil {
+		return time.Time{}, false
+	}
+	needLLM, needEmbed := providerNeeds(ctx, pipe)
+	for _, n := range []struct {
+		need bool
+		pb   *providers.ProviderBreaker
+	}{{needLLM, b.LLM()}, {needEmbed, b.Embedder()}} {
+		if !n.need {
+			continue
+		}
+		if u, ok := g.Reserve(n.pb); !ok {
+			unavailable = true
+			if u.After(until) {
+				until = u
+			}
+		}
+	}
+	if unavailable {
+		g.Release()
+	}
+	return until, unavailable
+}
+
 // deferForProviders puts job back to pending, without spending a retry,
 // when a provider its pipeline needs is unavailable: its breaker is open
-// (the job waits for the cooldown) or half-open with its probe out. The
-// job has made no paid call yet, so waiting costs nothing. It reports
-// whether the job was put off.
-func (p *WorkerPool) deferForProviders(ctx context.Context, job *storage.Job) bool {
-	_, until, wait := UnavailableProvider(ctx, p.pipelines, p.breakers, job.Pipeline)
+// (the job waits for the cooldown) or half-open with its probe out or
+// kept for another run. The job has made no paid call yet, so waiting
+// costs nothing. A job that may start holds the probe of each half-open
+// breaker it needs (reserveProviders). It reports whether the job was
+// put off.
+func (p *WorkerPool) deferForProviders(ctx context.Context, job *storage.Job, g *providers.RunGuard) bool {
+	until, wait := reserveProviders(ctx, p.pipelines, p.breakers, g, job.Pipeline)
 	if !wait {
 		return false
 	}
