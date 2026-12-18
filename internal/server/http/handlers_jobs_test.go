@@ -159,7 +159,7 @@ func TestRetryJobMaxRetriesExceeded(t *testing.T) {
 	for i := 0; i < 3; i++ {
 		ts.svc.Store(ownerCtx()).Jobs().AcquireNext(ctx)
 		ts.svc.Store(ownerCtx()).Jobs().Fail(ctx, "job-maxretry", "error")
-		err := ts.svc.Store(ownerCtx()).Jobs().Retry(ctx, "job-maxretry")
+		err := ts.svc.Store(ownerCtx()).Jobs().Retry(ctx, "job-maxretry", "")
 		require.NoError(t, err, "retry %d should succeed", i+1)
 	}
 
@@ -345,7 +345,7 @@ func TestGetJobReplayCount(t *testing.T) {
 	_, err := jobs.AcquireNext(ctx)
 	require.NoError(t, err)
 	require.NoError(t, jobs.Fail(ctx, "job-r", "broke"))
-	moved, err := jobs.Replay(ctx, "job-r")
+	moved, err := jobs.Replay(ctx, "job-r", "")
 	require.NoError(t, err)
 	require.True(t, moved)
 	assert.JSONEq(t, "1", string(get()["replay_count"]))

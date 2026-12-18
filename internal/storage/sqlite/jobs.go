@@ -325,13 +325,14 @@ func (s *JobStore) FailClaimed(ctx context.Context, id, claim, errMsg string) er
 	return nil
 }
 
-func (s *JobStore) Retry(ctx context.Context, id string) error {
+func (s *JobStore) Retry(ctx context.Context, id, admissionScope string) error {
 	now := time.Now().Format(time.RFC3339)
 	result, err := s.db.ExecContext(ctx, `UPDATE jobs SET
 		status = 'pending', error = '', started_at = NULL, completed_at = NULL,
 		claim_token = '', lease_expires_at = NULL, run_after = NULL,
-		retry_count = retry_count + 1, updated_at = ?
-	WHERE id = ? AND status = 'failed' AND retry_count < max_retries`, now, id)
+		retry_count = retry_count + 1, updated_at = ?,
+		admission_scope = COALESCE(NULLIF(?, ''), admission_scope)
+	WHERE id = ? AND status = 'failed' AND retry_count < max_retries`, now, admissionScope, id)
 	if err != nil {
 		return fmt.Errorf("retry job: %w", err)
 	}
@@ -345,13 +346,14 @@ func (s *JobStore) Retry(ctx context.Context, id string) error {
 // Replay moves a failed job back to pending in one conditional update,
 // so of concurrent replays only one sees a row change; the same update
 // counts the replay.
-func (s *JobStore) Replay(ctx context.Context, id string) (bool, error) {
+func (s *JobStore) Replay(ctx context.Context, id, admissionScope string) (bool, error) {
 	now := time.Now().Format(time.RFC3339)
 	result, err := s.db.ExecContext(ctx, `UPDATE jobs SET
 		status = 'pending', error = '', started_at = NULL, completed_at = NULL,
 		claim_token = '', lease_expires_at = NULL, run_after = NULL,
-		retry_count = 0, replay_count = replay_count + 1, updated_at = ?
-	WHERE id = ? AND status = 'failed'`, now, id)
+		retry_count = 0, replay_count = replay_count + 1, updated_at = ?,
+		admission_scope = COALESCE(NULLIF(?, ''), admission_scope)
+	WHERE id = ? AND status = 'failed'`, now, admissionScope, id)
 	if err != nil {
 		return false, fmt.Errorf("replay job: %w", err)
 	}

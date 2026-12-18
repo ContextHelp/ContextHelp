@@ -446,7 +446,7 @@ func TestStanceCLIEvaFixtures(t *testing.T) {
 func TestStatsAndJobsShowReplays(t *testing.T) {
 	db := setupTestDB(t)
 	seedJob(t, db, "job_replayed", "analyze", "text.short", storage.JobFailed)
-	moved, err := db.Driver.Jobs().Replay(context.Background(), "job_replayed")
+	moved, err := db.Driver.Jobs().Replay(context.Background(), "job_replayed", "")
 	require.NoError(t, err)
 	require.True(t, moved)
 

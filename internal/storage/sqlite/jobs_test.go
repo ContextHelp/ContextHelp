@@ -137,7 +137,7 @@ func TestJobRetry(t *testing.T) {
 	d.Jobs().AcquireNext(ctx)
 	d.Jobs().Fail(ctx, "job-1", "error")
 
-	if err := d.Jobs().Retry(ctx, "job-1"); err != nil {
+	if err := d.Jobs().Retry(ctx, "job-1", ""); err != nil {
 		t.Fatalf("retry: %v", err)
 	}
 
@@ -364,11 +364,11 @@ func TestJobRetryRefusesNonFailed(t *testing.T) {
 	d.Jobs().AcquireNext(ctx)
 	d.Jobs().Complete(ctx, "job-done", "res")
 	d.Jobs().Create(ctx, makeJob("job-pending"))
-	err := d.Jobs().Retry(ctx, "job-pending")
+	err := d.Jobs().Retry(ctx, "job-pending", "")
 	if err == nil || !strings.Contains(err.Error(), "only failed jobs can be retried") {
 		t.Fatalf("pending retry: got %v", err)
 	}
-	err = d.Jobs().Retry(ctx, "job-done")
+	err = d.Jobs().Retry(ctx, "job-done", "")
 	if err == nil || !strings.Contains(err.Error(), "only failed jobs can be retried") {
 		t.Fatalf("completed retry: got %v", err)
 	}
@@ -377,7 +377,7 @@ func TestJobRetryRefusesNonFailed(t *testing.T) {
 		t.Errorf("completed job mutated: status=%q retry_count=%d", got.Status, got.RetryCount)
 	}
 
-	if err := d.Jobs().Retry(ctx, "nope"); err == nil || !strings.Contains(err.Error(), "not found") {
+	if err := d.Jobs().Retry(ctx, "nope", ""); err == nil || !strings.Contains(err.Error(), "not found") {
 		t.Errorf("missing retry: got %v", err)
 	}
 }

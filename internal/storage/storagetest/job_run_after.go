@@ -89,7 +89,7 @@ func runAfterRetryReplay(ctx context.Context, t *testing.T, h *jobRetryHarness, 
 	if got.Status != storage.JobFailed {
 		t.Fatalf("setup: %s", got.Status)
 	}
-	h.must(h.jobs.Retry(ctx, "ra-defer"))
+	h.must(h.jobs.Retry(ctx, "ra-defer", ""))
 	got, _ = h.jobs.Get(ctx, "ra-defer")
 	if got.RunAfter != nil {
 		t.Fatalf("Retry kept RunAfter %v", got.RunAfter)
@@ -101,7 +101,7 @@ func runAfterRetryReplay(ctx context.Context, t *testing.T, h *jobRetryHarness, 
 	h.must(h.jobs.RequeueAt(ctx, j.ID, j.Claim, base.Add(time.Hour)))
 	j, _ = h.jobs.AcquireNextAt(ctx, base.Add(time.Hour))
 	h.must(h.jobs.FailClaimed(ctx, j.ID, j.Claim, "boom"))
-	if moved, err := h.jobs.Replay(ctx, j.ID); err != nil || !moved {
+	if moved, err := h.jobs.Replay(ctx, j.ID, ""); err != nil || !moved {
 		t.Fatalf("Replay: %v %v", moved, err)
 	}
 	got, _ = h.jobs.Get(ctx, j.ID)

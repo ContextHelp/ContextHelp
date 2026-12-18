@@ -275,13 +275,13 @@ func (s *Service) rerunAdmitted(ctx context.Context, t admitTicket, id string, h
 	}
 	switch how {
 	case rerunReplay:
-		moved, err := s.store.Jobs().Replay(ctx, id)
+		moved, err := s.store.Jobs().Replay(ctx, id, t.scope.String())
 		if moved {
 			s.noteReplay(ctx, id)
 		}
 		return moved, err
 	case rerunRetry:
-		return true, s.Queue.Retry(ctx, id)
+		return true, s.Queue.Retry(ctx, id, t.scope.String())
 	}
 	return false, fmt.Errorf("admission: unknown rerun %d", how)
 }

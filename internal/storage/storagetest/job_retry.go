@@ -69,7 +69,7 @@ func (h *jobRetryHarness) must(err error) {
 
 func (h *jobRetryHarness) wantRetry(id, label string, want error) {
 	h.t.Helper()
-	if err := h.jobs.Retry(context.Background(), id); !errors.Is(err, want) {
+	if err := h.jobs.Retry(context.Background(), id, ""); !errors.Is(err, want) {
 		h.t.Errorf("%s: %v, want %v", label, err, want)
 	}
 }
@@ -106,7 +106,7 @@ func (h *jobRetryHarness) retryFailedUntilSpent(*testing.T) {
 	h.mk("jr-failed", 1)
 	h.acquire("jr-failed")
 	h.must(h.jobs.Fail(ctx, "jr-failed", "boom"))
-	h.must(h.jobs.Retry(ctx, "jr-failed"))
+	h.must(h.jobs.Retry(ctx, "jr-failed", ""))
 	h.acquire("jr-failed")
 	h.must(h.jobs.Fail(ctx, "jr-failed", "boom"))
 	h.wantRetry("jr-failed", "exhausted", storage.ErrJobNotRetryable)
