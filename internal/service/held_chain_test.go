@@ -22,7 +22,12 @@ const heldWriter = "prn_held_writer"
 // with the owner's contact (hidden from the writer) holding hash.
 func heldEnv(t *testing.T, cfg config.Config, hash string) (*sealedEnv, context.Context) {
 	t.Helper()
-	e := newSealedEnv(t, storageutil.NewTestDriver(t), cfg)
+	return heldEnvOn(t, newSealedEnv(t, storageutil.NewTestDriver(t), cfg), hash)
+}
+
+// heldEnvOn is heldEnv over e.
+func heldEnvOn(t *testing.T, e *sealedEnv, hash string) (*sealedEnv, context.Context) {
+	t.Helper()
 	sharingtest.EnsurePrincipal(t, e.drv, heldWriter, storage.PrincipalKindPerson, authn.RoleWriter)
 	sharingtest.Grant(t, e.drv, sharing.Policy{Name: "held-text", Data: "type==text", Fields: map[string][]string{"text": {sharing.FieldAll}}}, heldWriter)
 	v, err := sharing.CompileFor(context.Background(), e.drv.Sharing(), heldWriter, "", time.Now())
@@ -88,4 +93,28 @@ func TestRawCaptureFollowsTheHeldHashChain(t *testing.T) {
 	owner.Encrypt = false
 	_, err := e.svc.AnalyzeSubmission(ownerCtx(), owner)
 	require.ErrorIs(t, err, storage.ErrAlreadyExists, "a repeat of content a visible object holds is refused as before")
+}
+
+// An encrypted raw capture of content a hidden object holds takes the
+// derived hash of its keyed hash, as the worker would, never the hidden
+// object's; a repeat meeting the writer's own object on the chain is
+// recorded as its duplicate, exactly as a repeat of content no one else
+// holds is. The hidden object is never named nor written.
+func TestSealedRawCaptureFollowsTheHeldHashChain(t *testing.T) {
+	e := newSealedEnv(t, storageutil.NewTestDriver(t), config.Config{})
+	keyed := storageutil.KeyedContentHash(e.hashKey(t), sealedText, sealedSource)
+	e, ctx := heldEnvOn(t, e, keyed)
+	before := e.object(t, "held-hidden")
+
+	first := e.object(t, e.rawCapture(ctx, t, sealedRaw()))
+	assert.Equal(t, storageutil.HeldContentHash(keyed), first.ContentHash)
+	assert.NotContains(t, first.Metadata, metaDuplicateOf, "the hidden object is named")
+
+	// The writer's object becomes one it sees (raw captures are not).
+	first.Status = storage.ObjectStatusActive
+	require.NoError(t, e.drv.Objects().Update(ownerCtx(), first))
+	second := e.object(t, e.rawCapture(ctx, t, sealedRaw()))
+	assert.Empty(t, second.ContentHash, "a hash the writer's own object holds is not taken")
+	assert.Equal(t, first.ID, second.Metadata[metaDuplicateOf], "the writer's own object is recorded")
+	assert.Equal(t, before.ChangeSeq, e.object(t, "held-hidden").ChangeSeq, "the hidden object was written")
 }

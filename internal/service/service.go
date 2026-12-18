@@ -855,10 +855,12 @@ func (s *Service) analyzeRaw(ctx context.Context, req AnalyzeRequest, detectedTy
 			return "", fmt.Errorf("analyze raw: encrypt capture: %w", err)
 		}
 		ctx = storageutil.WithSealHashKey(ctx, key)
-		// A keyed hash another object of the profile holds (an encrypted
-		// twin, one the caller cannot see, which is not named) is not
-		// taken: the unique index would refuse the capture.
-		if err := s.assignContentHash(ctx, obj, storageutil.KeyedContentHash(key, req.Content, jobSource)); err != nil {
+		// A keyed hash another object of the profile holds is not taken:
+		// the unique index would refuse the capture. An encrypted twin the
+		// caller sees is recorded; past one it cannot see the capture
+		// takes the next hash of the held chain, naming nothing
+		// (assignCaptureHash).
+		if err := s.assignCaptureHash(ctx, obj, storageutil.KeyedContentHash(key, req.Content, jobSource)); err != nil {
 			return "", fmt.Errorf("analyze raw: %w", err)
 		}
 	}
