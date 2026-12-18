@@ -63,20 +63,3 @@ func TestReplaceBody_StoredVersionedNameResolvesFamily(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, storageutil.NotABody, out)
 }
-
-// A restricted principal re-submitting the exact content of an object it
-// cannot see is refused at once, and the hidden object is not reinforced.
-func TestHashJob_HiddenObjectRefused(t *testing.T) {
-	svc, driver := jpEnv(t)
-	first := jpRun(t, svc, driver, &storage.Job{ID: "j-own", Payload: rbBodyV3}, true)
-	require.Equal(t, storage.JobCompleted, first.Status, "job error: %s", first.Error)
-	before := regrGet(t, driver, first.ResultID)
-
-	got := jpRun(t, svc, driver, &storage.Job{ID: "j-hash", Payload: rbBodyV3, UserNote: "overwritten?", UserPrincipal: jpWriter}, true)
-	require.Equal(t, storage.JobFailed, got.Status, "job error: %s", got.Error)
-	assert.Contains(t, got.Error, "cannot see")
-	after := regrGet(t, driver, first.ResultID)
-	assert.Equal(t, before.ChangeSeq, after.ChangeSeq, "the hidden object was written")
-	assert.Equal(t, before.ReinforcementCount, after.ReinforcementCount)
-	assert.Empty(t, after.InboxNote)
-}

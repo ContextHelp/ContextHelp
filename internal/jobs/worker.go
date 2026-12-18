@@ -249,30 +249,25 @@ func (p *WorkerPool) keyedLookup(ctx context.Context, job *storage.Job, key, pro
 	return sctx, st, nil, false
 }
 
-// hiddenFromSubmitter settles job as failed, and reports true, when the
-// object id a content-hash match names is one the submitting principal
-// cannot see: a reinforce merges tags and mentions into it, replaces its
-// note and data and answers with its ID. Nothing is written. A job with
-// no restricted principal is never refused.
-func (p *WorkerPool) hiddenFromSubmitter(ctx context.Context, job *storage.Job, id string) bool {
+// hiddenFromSubmitter reports whether the object id a content-hash
+// match names is one the submitting principal cannot see. A job with no
+// restricted principal sees every object. A failed lookup settles the
+// job as a retry or failure and reports settled.
+func (p *WorkerPool) hiddenFromSubmitter(ctx context.Context, job *storage.Job, id string) (hidden, settled bool) {
 	if p.jobScope == nil || job.UserPrincipal == "" {
-		return false
+		return false, false
 	}
 	sctx, st, err := p.jobScope(ctx, job)
 	if err != nil {
 		p.retryOrFail(ctx, job, fmt.Sprintf("resolve submitting principal: %s", err))
-		return true
+		return false, true
 	}
 	visible, err := st.Objects().Get(sctx, id)
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		p.retryOrFail(ctx, job, fmt.Sprintf("content hash lookup: %s", err))
-		return true
+		return false, true
 	}
-	if err == nil && visible != nil {
-		return false
-	}
-	p.markFailed(ctx, job.ID, "content matches an object the submitting principal cannot see: refusing to update it")
-	return true
+	return err != nil || visible == nil, false
 }
 
 // staleScratchAge is how old a scratch dir must be before start-up
@@ -721,16 +716,24 @@ func (p *WorkerPool) failPanicked(ctx context.Context, job *storage.Job, reason 
 
 // reinforceByContentHash settles job against the object already stored
 // under draft's content hash (in draft's profile), and reports true when
-// one exists: the job fails when that object is hidden from the
-// submitter, otherwise the object is reinforced. It reports false, with
-// the job untouched, when no object holds the hash.
+// it reinforced that object (or a failed lookup settled the job). It
+// reports false, with the job untouched, when no object holds the hash.
+// An object the submitter cannot see is no match: the submission must
+// not reach it, nor may its outcome tell the submitter it exists, so the
+// job goes on to store an object of its own, without the hash, which
+// stays with the object that holds it, as a body replacement does.
 func (p *WorkerPool) reinforceByContentHash(ctx context.Context, job *storage.Job, draft *storage.KnowledgeObject, durationMs int64) bool {
 	existing, err := p.store.Objects().GetByContentHash(ctx, draft.ContentHash, draft.ProfileID)
 	if err != nil || existing == nil {
 		return false
 	}
-	if p.hiddenFromSubmitter(ctx, job, existing.ID) {
+	hidden, settled := p.hiddenFromSubmitter(ctx, job, existing.ID)
+	if settled {
 		return true
+	}
+	if hidden {
+		draft.ContentHash = ""
+		return false
 	}
 	p.reinforceExisting(ctx, job, draft, durationMs)
 	return true

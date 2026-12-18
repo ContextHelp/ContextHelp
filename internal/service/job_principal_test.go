@@ -220,3 +220,67 @@ func TestReplaceBodyHook_RunsUnderBoundViewer(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, storageutil.BodyReplaced, out)
 }
+
+// A restricted principal that submits, with no key, content an object it
+// cannot see already holds gets what fresh content gets: the job
+// completes with an object of its own, and nothing in the job or the
+// events names the hidden object, which is left as it was. The new
+// object stores no content hash, the hidden object keeps it.
+func TestHashJob_HiddenHolderLeavesOutcomeAsFresh(t *testing.T) {
+	const hiddenBody = "okapi browses in the rainforest"
+	for _, c := range []struct{ name, body string }{{"held by hidden object", hiddenBody}, {"fresh", rbBodyV2}} {
+		t.Run(c.name, func(t *testing.T) {
+			svc, driver := jpEnv(t)
+			hidden := &storage.KnowledgeObject{
+				ID: "jp-hid-hash", Type: "contact", RawContent: hiddenBody, TextContent: hiddenBody, Pipeline: "regr@v0",
+				Status: storage.ObjectStatusActive, CreatedAt: regrNow, UpdatedAt: regrNow, ReinforcementCount: 1,
+				ContentHash: storageutil.DraftContentHash(hiddenBody, "", nil),
+			}
+			require.NoError(t, driver.Objects().Create(ownerCtx(), hidden))
+			before := regrGet(t, driver, hidden.ID)
+
+			got := jpRun(t, svc, driver, &storage.Job{ID: "j-hash", Payload: c.body,
+				UserNote: "writer note", UserPrincipal: jpWriter}, true)
+
+			require.Equal(t, storage.JobCompleted, got.Status, "job error: %s", got.Error)
+			assert.Empty(t, got.Error)
+			assert.NotEmpty(t, got.ResultID)
+			assert.NotEqual(t, hidden.ID, got.ResultID)
+			own := regrGet(t, driver, got.ResultID)
+			assert.Equal(t, c.body, own.RawContent)
+			assert.Equal(t, "writer note", own.InboxNote)
+			if c.body == hiddenBody {
+				assert.Empty(t, own.ContentHash, "the hash stays with the object that holds it")
+			}
+
+			after := regrGet(t, driver, hidden.ID)
+			assert.Equal(t, before.ChangeSeq, after.ChangeSeq, "the hidden object was written")
+			assert.Equal(t, before.ReinforcementCount, after.ReinforcementCount)
+			assert.Equal(t, before.ContentHash, after.ContentHash)
+			assert.Empty(t, after.InboxNote)
+
+			rows, err := svc.Outbox().Since(context.Background(), 0, 0)
+			require.NoError(t, err)
+			for _, r := range rows {
+				assert.NotEqual(t, hidden.ID, r.ObjectID, "event %s names the hidden object", r.Topic)
+				assert.NotContains(t, string(r.Payload), hidden.ID, "event %s names the hidden object", r.Topic)
+			}
+		})
+	}
+}
+
+// The owner's submission of content an object holds still reinforces
+// that object.
+func TestHashJob_OwnerReinforcesHolder(t *testing.T) {
+	const body = "okapi browses in the rainforest"
+	svc, driver := jpEnv(t)
+	require.NoError(t, driver.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+		ID: "jp-hid-hash", Type: "contact", RawContent: body, TextContent: body, Pipeline: "regr@v0",
+		Status: storage.ObjectStatusActive, CreatedAt: regrNow, UpdatedAt: regrNow, ReinforcementCount: 1,
+		ContentHash: storageutil.DraftContentHash(body, "", nil),
+	}))
+	got := jpRun(t, svc, driver, &storage.Job{ID: "j-own-hash", Payload: body, UserPrincipal: storage.OwnerPrincipal}, true)
+	require.Equal(t, storage.JobCompleted, got.Status, "job error: %s", got.Error)
+	assert.Equal(t, "jp-hid-hash", got.ResultID)
+	assert.Equal(t, 2, regrGet(t, driver, "jp-hid-hash").ReinforcementCount)
+}
