@@ -10,7 +10,8 @@
 > rule 15 amended 2026-12-13 by capture-wiring gate decision: in-page card host review;
 > rule 27 amended 2026-12-13 by owner decision: a replay of a failed job re-runs it,
 > replays uncapped and counted; rule 18 amended 2026-12-14 by ADR-093: routes backed by
-> commands, `no_hosted_model` on suggest)
+> commands, `no_hosted_model` on suggest; rule 9 amended 2026-12-18 by ADR-093: the opt-in
+> profile permission is `admin:profiles`)
 > **Date:** 2026-12-12
 > **Author:** @jadb
 > **Applies to:** ctxt (browser extension under `extensions/browser/`), dPKMS (capture and
@@ -227,8 +228,8 @@ cookie.**
    (recent captures, job status). Test connection's "who am I" step (`GET /whoami`) needs no
    scope: any valid key may ask who it is. Three extras are opt-in, never asked at first run,
    and asked when a feature first needs them: `delete:objects` ("Remove from ctxt", removing a
-   highlight), `read:pipelines` (the pipeline picker) and the admin profiles permission
-   (creating, editing and deleting profiles, once profile writes are served). Keys are
+   highlight), `read:pipelines` (the pipeline picker) and `admin:profiles`
+   (creating, editing and deleting profiles; ADR-093, "Served profile writes"). Keys are
    created with `ctxt auth key create --scope ... --expires ...`. Keys never expire by
    default, so options suggest an expiry and the README describes rotation: create a new
    key, save it, revoke the old one.

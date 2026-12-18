@@ -6,6 +6,7 @@
 > **Applies to:** ctxt and dPKMS (every `/api/v1` route, the `ctxt` and `dpkms` command trees, the service layer)
 > **Supersedes:** None
 > **Amends:** ADR-077 §5 and §6 (profile definitions live in dpkms; `dpkms profile` edits the instance's config), ADR-092 (the extension's routes are backed by commands; `no_hosted_model` on suggest)
+> **Amended:** 2026-12-18 (owner decision): profile definitions are also written over REST, under the opt-in `admin:profiles` scope, by the same service as `ctxt profile create|edit|rm` (Implementation Notes, "Served profile writes")
 > **References:** ADR-023 (authentication and authorization), ADR-077 (ctxt is a pure dpkms API client), ADR-080 (sharing and per-viewer visibility), ADR-083 (steward access), ADR-084 (no kit command projection), ADR-092 (browser extension on Exo)
 
 ---
@@ -231,7 +232,8 @@ The extension's routes, each backed by a command (same path and shape):
 | `POST /inbox`, `POST /analyze`, `PATCH /objects/{id}` (stance, `If-Match`) | `ctxt capture --inbox`, `ctxt capture` / `ctxt analyze`, `ctxt edit --stance` |
 
 - `GET /profiles` (owner-only) carries, per row and beside `slug`, `description`, `tags`,
-  `default`, four additive keys. No `omitempty`: every key is always present and inherit
+  `default`, four additive keys, and `etag`, the row's version (amended 2026-12-18; see
+  "Served profile writes"). No `omitempty`: every key is always present and inherit
   sentinels are carried verbatim; only the client's search resolver interprets them.
 
   ```json
@@ -265,21 +267,79 @@ The extension's routes, each backed by a command (same path and shape):
   | `schema.entity_types`, `schema.topic_vocabulary` | array of string | `[]`, never `null` |
   | `schema.classification_rules` | array of `{pattern, type}` | `[]`, never `null` |
 
-  The definitions have two writers, both inside the instance; there is no HTTP write route:
-  - `dpkms profile create|rm` and `dpkms profile schema add-*|remove-*`, operator commands
+  The definitions have three writers, all inside the instance and all reaching the running
+  instance through one reload of the profile section:
+  - `dpkms profile create|edit|rm` and `dpkms profile schema add-*|remove-*`, operator commands
     that edit the instance's own config file, then ask a running instance that reads it to
     reload (SIGHUP).
   - The instance's `aps.profile.*` event subscriber, which creates, updates and removes
-    definitions from aps profile events. It writes the config file and reloads it.
+    definitions from aps profile events.
+  - The served writes below (`ctxt profile create|edit|rm` and the routes they call).
 
-  Both reach the running instance through one reload of the profile section, the only part
-  of the config that reloads: a reload that would change anything else is refused, and one
-  whose profile section does not validate keeps the current config. `GET /profiles` and
-  suggest read the profiles from the current config snapshot per request, so a request
-  already running finishes on the profiles it started with. After a hand edit of the file,
-  `dpkms reload` triggers the same reload; it and `dpkms profile` report the outcome the
-  instance records beside its pidfile. Reloading is a local operator command, with no HTTP
-  or gRPC route.
+  The subscriber and the served writes share one profile writer in the running instance:
+  under one lock it checks the request's precondition, edits the file, reloads, and when the
+  reload is refused puts the file back byte for byte, so the file never holds a definition
+  the instance did not accept. The operator commands run in another process and keep their
+  own behaviour: a refused reload leaves the file written and the command exits 1.
+
+  The reload changes only the profile section: a reload that would change anything else is
+  refused, and one whose profile section does not validate keeps the current config. `GET
+  /profiles` and suggest read the profiles from the current config snapshot per request, so
+  a request already running finishes on the profiles it started with. After a hand edit of
+  the file, `dpkms reload` triggers the same reload; it and `dpkms profile` report the
+  outcome the instance records beside its pidfile. Reloading is a local operator command,
+  with no HTTP or gRPC route.
+
+### Served profile writes (amended 2026-12-18)
+
+The owner may create, edit and delete profiles from a client (the browser extension), with
+these measures:
+
+| Route | Command | Answer |
+|---|---|---|
+| `POST /profiles` | `ctxt profile create <name> [--description] [--tag]… [--default]` | `201`, the row, `ETag` |
+| `PATCH /profiles/{slug}` | `ctxt profile edit <name> [--description] [--tag]… [--untag]… [--tags] [--default[=false]]` | `200`, the row, `ETag` |
+| `DELETE /profiles/{slug}` | `ctxt profile rm <name>` | `204` |
+
+- **Scope.** All three need `admin:profiles`, a scope of its own: `write:objects` must not let
+  a capture key rewrite instance config. It is in the `admin` bundle (so the owner holds it),
+  mintable on a key, and in no browser session's scopes and no capture key's base set: the
+  extension asks for it only when the user first manages profiles (ADR-092 rule 9). The routes
+  are owner-only (capability table): any other principal gets `403 NOT_SHARED`, whatever its
+  scopes, as for `GET /profiles`.
+- **Fields.** Only `name` (create only, the profile name rule), `description`, `tags` and
+  `default` are writable. The body is decoded strictly: any other key (endpoints, providers,
+  credentials, boosts, search strategy, schema, mention namespaces, or `name` on a patch) is
+  `400 INVALID_REQUEST` and nothing is written. A patch names only the fields it changes and
+  leaves every other key of the entry alone; `tags` replaces the whole set. Tags follow the
+  typed-tag rule (one tag per value, control, bidirectional and invisible characters refused,
+  at most 100, repeats dropped by the tag comparison); a description holding a control
+  character, a line break included, is refused.
+- **Version.** A row's version is a content hash of the row as served (SHA-256 of its JSON
+  without the hash, first 16 bytes, hex). `GET /profiles` rows carry it as `etag`; create and
+  patch answer it in the `ETag` header, quoted. A patch with `If-Match` of another version is
+  `412 PRECONDITION_FAILED` naming the current one, and nothing is written; without
+  `If-Match` it applies to the current version. `ctxt profile edit` always sends the version
+  it read, so two concurrent edits of one profile write once and answer the other `412`.
+- **Delete confirm step, held by the server.** A delete without `If-Match` deletes nothing: it
+  is `428 CONFIRM_REQUIRED` with the profile's current version as `details.confirm_token`
+  (and in `ETag`). The delete applies only when sent again with `If-Match: <token>`; a token
+  for an older version is `412`. No state is kept between the two calls, and a client cannot
+  delete a profile it has not just seen. `ctxt profile rm` keeps kit's typed
+  `--confirm-token` like every destructive command, then makes both calls; the extension
+  shows its own confirm before the second.
+- **Layers.** Only the instance's own config file is written: the file `dpkms serve` was
+  given with `--config`, else `CTXT_CONFIG`, else the user config file. A profile another
+  config layer defines is `409 PROFILE_NOT_IN_LAYER`. A write the rest of the cascade would
+  overrule (another file sets the default) is `409 DEFAULT_OVERRULED`. Setting `default`
+  clears the mark from every other profile in the file, as `dpkms profile edit --default`.
+- **Failures.** An existing name is `409 PROFILE_EXISTS`; an absent one `404 NOT_FOUND`; a
+  reload the instance refuses is `409 RELOAD_REFUSED`, the file restored byte for byte; a
+  config file (or its directory) the process cannot write, a read-only mount, or an instance
+  holding its config fixed is `503 CONFIG_NOT_WRITABLE`, nothing written. Messages are fixed
+  text and never quote a path or a value from the file.
+- **Transports.** REST only (§3); no gRPC. No migration: the config file stays the only copy
+  of a definition.
 
 - Each migrated route gets a CLI↔REST parity test and, where the answer is owner-aware, the
   owner and non-owner cases through the CLI.

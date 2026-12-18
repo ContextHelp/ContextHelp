@@ -7,6 +7,7 @@
 > **Extends:** ADR-023 (authentication and authorization model)
 > **Amended by:** ADR-082 (PACT admission): §1 "Agents are keys, not principals" (plan D16) for non-owner principals; §2 enterprise OIDC for business-owned instances; §5 admin bundle through an IdP mapping
 > **Amended by:** ADR-083 (steward access): §5 the `admin` bundle excludes the steward scopes `request:steward` and `approve:steward` and the approver scope `approve:shares`; only the owner assigns those bundles; an admin's request for another principal's key, sign-in link, invite or identity binding is delivered to the owner or that principal, never to the admin
+> **Amended:** 2026-12-18 by ADR-093 ("Served profile writes"): `admin:profiles` writes the instance's profile definitions; it sits in the `admin` bundle and no other
 > **References:** ADR-031 (nodes and cloud boundary), ADR-033 (team RBAC over scopes), ADR-064 (federation), ADR-074 (same-owner device sync), ADR-077 (ctxt is a pure API client), ADR-078 (no plugin system), ADR-080 (sharing and per-viewer visibility)
 > **Plan:** [`docs/plans/2026-10-14-auth-and-sharing.md`](../plans/2026-10-14-auth-and-sharing.md)
 
@@ -288,6 +289,7 @@ CREATE TABLE auth_tickets (                 -- invites + magic links (K4)
 | `ctxt principal identity add|list|remove <principal>` (bind a proxy login or OIDC subject by hand) | `admin:principals` |
 | `ctxt principal link <principal>` → single-use sign-in link | `admin:principals` |
 | `ctxt share invite --audience <a> --expires 7d` → prints the link | `admin:shares` (ADR-080) |
+| `ctxt profile create|edit|rm` (the instance's profile definitions; owner only) | `admin:profiles` (ADR-093) |
 | `dpkms auth key create --principal owner` (host only, direct store) | Host filesystem |
 
 ### Proposals for kit
