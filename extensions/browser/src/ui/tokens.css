@@ -1,16 +1,16 @@
 /*
- * Design tokens: the only place colours, radius and type sizes are set.
- * Values are the approved design's (light --c-*, dark --d-*), under the
- * shadcn names every primitive reads plus the roles the design adds
- * (hover, pressed, disabled, status fills, stance); src/ui/theme.css maps
- * them onto the Tailwind theme. Swapping a value here restyles every
- * primitive and composite; no component names a colour. `:host` makes the
- * same tokens apply inside the shadow roots that hold in-page UI.
- * src/ui/tokens.test.ts holds each value against the design.
+ * Design tokens: the only place colours and radius are set. The shadcn
+ * names every primitive reads, plus the roles the extension adds (hover,
+ * pressed, disabled, status fills, stance); src/ui/theme.css maps them
+ * onto the Tailwind theme and sets the type scale. Swapping a value here
+ * restyles every primitive and composite; no component names a colour.
+ * `:host` makes the same tokens apply inside the shadow roots that hold
+ * in-page UI. src/ui/tokens.contrast.test.ts holds every pairing the UI
+ * paints to its contrast floor, in both schemes.
  */
 :root,
 :host {
-  /* Paper, ink and the surface (also every field's fill). */
+  /* Page, text and the surface (also every field's fill). */
   --background: #fbfaf6;
   --foreground: #1b2430;
   --card: #f2f1ec;
@@ -29,9 +29,9 @@
   --accent-foreground: #1b2430;
   --accent-pressed: #e6e4db;
 
-  /* The action colour and its states. --primary-strong is the design's
-     accent-strong (#00839a) darker, so a link reads at 4.5:1 on every
-     fill it can sit on (rows hovered or pressed, status banners). */
+  /* The action colour and its states. --primary-strong is the link
+     colour: dark enough to read at 4.5:1 on every fill a link can sit on
+     (rows hovered or pressed, status banners). */
   --primary: #00c8e8;
   --primary-foreground: #00323b;
   --primary-hover: #00b8d6;
@@ -46,8 +46,8 @@
   --destructive-foreground: #ffffff;
   --destructive-bg: #fbe7e4;
   --destructive-border: #f0c4be;
-  /* Status text and fills. --success is the design's ok (#1f8f55) one
-     step darker, so "Captured before" reads at 4.5:1 on its fill. */
+  /* Status text and fills. --success is dark enough that "Captured
+     before" reads at 4.5:1 on its fill. */
   --success: #1b7c4a;
   --success-bg: #e3f3ea;
   --warning: #9a5b00;
@@ -68,9 +68,8 @@
   --radius: 0.5rem;
 
   /* Stance: presentation only, never stored. Every use pairs the colour
-     with a label or icon. Agree and lean agree are the design's hues one
-     step darker, so their faces keep 3:1 on the surface and on a picked
-     tile's tint. `none` is an unset stance. --stance-tint is how much of
+     with a label or icon. Agree and lean agree are dark enough that their
+     faces keep 3:1 on the surface and on a picked tile's tint. `none` is an unset stance. --stance-tint is how much of
      its colour a picked face tile takes. */
   --stance-agree: #2b9656;
   --stance-lean-agree: #1d9298;
@@ -100,11 +99,11 @@
 }
 
 /*
- * Dark: the design's --d-* tokens, and for each role the dark artboards
- * draw without a token, the value they draw (a tint is that colour at the
- * artboard's alpha over --d-bg, written out). Roles no dark artboard draws
- * (hover, pressed, focus, warning and error fills) take the nearest drawn
- * value; src/ui/tokens.test.ts names each source.
+ * Dark: every token whose value changes with the scheme. A status fill is
+ * its status colour blended over --background and written out (14%; the
+ * info fill is the action colour at 12%, the destroy border red at 45%).
+ * The action colour and its states, the radius and the ingest outline
+ * serve both schemes and are not repeated here.
  */
 @media (prefers-color-scheme: dark) {
   :root,

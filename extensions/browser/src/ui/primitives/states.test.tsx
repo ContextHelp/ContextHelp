@@ -1,6 +1,5 @@
 /**
- * The interaction states the design's states artboard draws, on the
- * shared primitives: the primary button in the accent with its own hover
+ * The interaction states of the shared primitives: the primary button in the accent with its own hover
  * and pressed fills; the secondary button on --secondary with a line,
  * surface-hover and surface-pressed fills; destroy as an outline in red
  * (red only for destroy); disabled in the disabled pair, never faded with
@@ -16,6 +15,7 @@ import { Button } from './button';
 import { Checkbox } from './checkbox';
 import { Input } from './input';
 import { RadioGroup, RadioGroupItem } from './radio-group';
+import { ScrollArea } from './scroll-area';
 import { Switch } from './switch';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from './tabs';
 import { TagChips } from '../composites/TagChips';
@@ -57,7 +57,7 @@ describe('buttons', () => {
     ['destructive', ['bg-secondary', 'text-destructive', 'border-destructive-border', 'hover:bg-destructive-bg', 'active:bg-destructive-bg']],
     ['ghost', ['hover:bg-accent', 'active:bg-accent-pressed']],
     ['link', ['text-primary-strong']],
-  ] as const)('%s carries the states artboard fills', (variant, want) => {
+  ] as const)('%s carries its rest, hover and pressed fills', (variant, want) => {
     render(<Button variant={variant}>Go</Button>);
     const got = classesOf(screen.getByRole('button'));
     for (const c of want) expect(got).toContain(c);
@@ -168,6 +168,16 @@ describe('keyboard focus', () => {
     for (const b of buttons) expect(classesOf(b)).toEqual(expect.arrayContaining(['focus-visible:focus-ring', 'focus-visible:-outline-offset-2']));
   });
 
+  it('a scroll region draws its ring inside its edge: the root clips anything outside', () => {
+    const { container } = render(
+      <ScrollArea className="h-10">
+        <p>long</p>
+      </ScrollArea>,
+    );
+    const viewport = container.querySelector('[data-slot=scroll-area-viewport]')!;
+    expect(classesOf(viewport)).toEqual(expect.arrayContaining(['focus-visible:focus-ring', 'focus-visible:-outline-offset-2']));
+  });
+
   // No shared piece keeps the old shadow ring or fades a disabled state.
   const UI = join(__dirname, '..');
   const sources = ['primitives', 'composites'].flatMap((dir) =>
@@ -247,7 +257,7 @@ describe('switch', () => {
     expect([null, '1']).toContain(await restingOn(s, container, 'opacity'));
   });
 
-  it('is 40 by 24 with a 20 thumb, as drawn', () => {
+  it('is 40 by 24 with a 20 thumb', () => {
     const { container } = render(<Switch aria-label="x" />);
     expect(classesOf(screen.getByRole('switch'))).toEqual(expect.arrayContaining(['h-6', 'w-10', 'rounded-full', 'p-0.5']));
     expect(classesOf(container.querySelector('[data-slot=switch-thumb]')!)).toEqual(expect.arrayContaining(['size-5', 'rounded-full']));

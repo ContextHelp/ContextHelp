@@ -4,7 +4,7 @@ import { cn } from '../lib/cn';
 import { Slot } from 'radix-ui';
 
 /*
- * States from the design's states artboard: the primary in the accent with
+ * Button states: the primary in the accent with
  * its own hover and pressed fills; the secondary (outline) on --secondary
  * with a line that strengthens on hover; destroy as an outline in red (red
  * is for destroy only); disabled in the disabled pair, never an opacity;

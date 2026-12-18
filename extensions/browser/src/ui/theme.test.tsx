@@ -12,7 +12,7 @@ import { buildCss, declsFor, resolveVars, rootVars, rules, scanSources, schemeRu
 installDomShims();
 
 declare const __dirname: string;
-declare const require: (id: string) => unknown;
+declare const require: { (id: string): unknown; resolve(id: string): string };
 const { join } = require('node:path') as { join(...p: string[]): string };
 const { readFileSync } = require('node:fs') as { readFileSync(p: string, e: 'utf8'): string };
 
@@ -114,13 +114,13 @@ describe('theme', () => {
 });
 
 describe('type', () => {
-  // Inter and JetBrains Mono are bundled (styles.css imports their faces);
+  // Inter and JetBrains Mono are bundled (fonts.css declares their faces);
   // Georgia is a system face, for captured content only.
   it.each([
     ['font-sans', /^'Inter Variable', system-ui, sans-serif$/],
     ['font-mono', /^'JetBrains Mono Variable', ui-monospace, monospace$/],
     ['font-serif', /^Georgia, 'Times New Roman', serif$/],
-  ])('%s names the design face first', async (cls, family) => {
+  ])('%s names its face first', async (cls, family) => {
     const out = await buildCss([cls]);
     const decl = declsFor(out, cls).find(([p]) => p === 'font-family');
     expect(resolveVars(decl![1], rootVars(out))).toMatch(family);
@@ -133,7 +133,7 @@ describe('type', () => {
     ['text-body', '14px', '21px'],
     ['text-title', '16px', '20px'],
     ['text-h1', '20px', '24px'],
-  ])('%s is the design size and leading', async (cls, size, leading) => {
+  ])('%s is its size and leading', async (cls, size, leading) => {
     const out = await buildCss([cls]);
     const decls = Object.fromEntries(declsFor(out, cls));
     const vars = rootVars(out);
@@ -143,14 +143,32 @@ describe('type', () => {
 
   it('the extension pages bundle the two faces, no remote font', () => {
     const sheet = readFileSync(join(__dirname, 'styles.css'), 'utf8');
-    expect(sheet).toMatch(/@import '@fontsource-variable\/inter';/);
-    expect(sheet).toMatch(/@import '@fontsource-variable\/jetbrains-mono';/);
-    expect(sheet).not.toMatch(/https?:\/\//);
+    expect(sheet).toMatch(/@import '\.\/fonts\.css';/);
+    // Not a package's whole stylesheet: that names every script it covers.
+    expect(sheet).not.toMatch(/@import '@fontsource/);
+    expect(readFileSync(join(__dirname, 'fonts.css'), 'utf8')).not.toMatch(/https?:\/\//);
+  });
+
+  it('only the latin and latin-ext faces ship, as each package declares them', () => {
+    const faces = (css: string) =>
+      new Map([...css.matchAll(/\/\* ([\w-]+) \*\/\s*(@font-face\s*\{[^}]*\})/g)].map((m) => [m[1], m[2].replace(/\s+/g, ' ')]));
+    const ours = faces(readFileSync(join(__dirname, 'fonts.css'), 'utf8'));
+    const want = new Map<string, string>();
+    for (const pkg of ['inter', 'jetbrains-mono']) {
+      const dir = `@fontsource-variable/${pkg}`;
+      const theirs = faces(readFileSync(require.resolve(`${dir}/index.css`), 'utf8'));
+      for (const subset of ['latin', 'latin-ext']) {
+        const name = `${pkg}-${subset}-wght-normal`;
+        // The same face, its file named through the package.
+        want.set(name, theirs.get(name)!.replace('url(./files/', `url('${dir}/files/`).replace('.woff2)', ".woff2')"));
+        expect(require.resolve(`${dir}/files/${name}.woff2`)).toBeTruthy();
+      }
+    }
+    expect(ours).toEqual(want);
   });
 });
 
 describe('focus ring', () => {
-  // States artboard: keyboard focus is a solid 2px --ring with a 2px gap.
   it('focus-ring draws a 2px solid ring with a 2px gap in --ring', async () => {
     const out = await buildCss(['focus-visible:focus-ring']);
     const decls = rules(out)

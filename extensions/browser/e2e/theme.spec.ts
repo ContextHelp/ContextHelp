@@ -1,36 +1,28 @@
-import type { BrowserContext, Locator } from '@playwright/test';
+import type { BrowserContext, Locator, Page } from '@playwright/test';
 import { expect, test } from './fixtures';
 
 // The theme as the built extension draws it, light and dark (the OS
-// scheme): the page and ink colours, the bundled faces, and the states
-// the design's states artboard draws on the primary and the secondary
-// button: rest, hover, pressed, keyboard focus. Colours are the
-// tokens.css values as the browser computes them.
+// scheme): the page and ink colours, the bundled faces, and the primary
+// and secondary buttons at rest, hovered, pressed and focused by keyboard.
+// The page and ink are pinned, a smoke check that the dark scheme applies;
+// every state is checked against the token it should paint, read from the
+// page, so tokens.css stays the one place values are written.
 
-const THEMES = {
-  light: {
-    page: 'rgb(251, 250, 246)',
-    ink: 'rgb(27, 36, 48)',
-    primary: 'rgb(0, 200, 232)',
-    primaryHover: 'rgb(0, 184, 214)',
-    primaryPressed: 'rgb(0, 163, 190)',
-    secondary: 'rgb(255, 255, 255)',
-    secondaryHover: 'rgb(233, 231, 223)',
-    secondaryPressed: 'rgb(230, 228, 219)',
-    ring: 'rgb(0, 131, 154)',
-  },
-  dark: {
-    page: 'rgb(20, 24, 31)',
-    ink: 'rgb(232, 236, 241)',
-    primary: 'rgb(0, 200, 232)',
-    primaryHover: 'rgb(0, 184, 214)',
-    primaryPressed: 'rgb(0, 163, 190)',
-    secondary: 'rgb(30, 36, 45)',
-    secondaryHover: 'rgb(42, 50, 62)',
-    secondaryPressed: 'rgb(59, 69, 82)',
-    ring: 'rgb(0, 200, 232)',
-  },
+const PAGE = {
+  light: { page: 'rgb(251, 250, 246)', ink: 'rgb(27, 36, 48)' },
+  dark: { page: 'rgb(20, 24, 31)', ink: 'rgb(232, 236, 241)' },
 } as const;
+
+/** The colour `token` computes to on `page`, as the browser writes a paint. */
+const tokenColor = (page: Page, token: string) =>
+  page.evaluate((t) => {
+    const probe = document.createElement('div');
+    probe.style.color = `var(${t})`;
+    document.body.append(probe);
+    const c = getComputedStyle(probe).color;
+    probe.remove();
+    return c;
+  }, token);
 
 const fill = (l: Locator) => l.evaluate((el) => getComputedStyle(el).backgroundColor);
 
@@ -43,7 +35,7 @@ async function optionsIn(extension: { context: BrowserContext; getURL(p: string)
 }
 
 for (const scheme of ['light', 'dark'] as const) {
-  const want = THEMES[scheme];
+  const want = PAGE[scheme];
 
   test(`${scheme}: page and ink from the tokens, the bundled faces loaded`, async ({ extension }) => {
     const remoteFonts: string[] = [];
@@ -79,12 +71,16 @@ for (const scheme of ['light', 'dark'] as const) {
   test(`${scheme}: primary button rest, hover, pressed, keyboard focus`, async ({ extension }) => {
     const options = await optionsIn(extension, scheme);
     const save = options.getByRole('button', { name: 'Save' });
+    const [rest, hover, pressed, ring] = await Promise.all(
+      ['--primary', '--primary-hover', '--primary-pressed', '--ring'].map((t) => tokenColor(options, t)),
+    );
+    expect(new Set([rest, hover, pressed]).size).toBe(3);
     await options.mouse.move(0, 0);
-    await expect.poll(() => fill(save)).toBe(want.primary);
+    await expect.poll(() => fill(save)).toBe(rest);
     await save.hover();
-    await expect.poll(() => fill(save)).toBe(want.primaryHover);
+    await expect.poll(() => fill(save)).toBe(hover);
     await options.mouse.down();
-    await expect.poll(() => fill(save)).toBe(want.primaryPressed);
+    await expect.poll(() => fill(save)).toBe(pressed);
     await options.mouse.move(0, 0);
     await options.mouse.up();
 
@@ -94,22 +90,26 @@ for (const scheme of ['light', 'dark'] as const) {
     await options.keyboard.press('Shift+Tab');
     await options.keyboard.press('Tab');
     await expect(save).toBeFocused();
-    const ring = await save.evaluate((el) => {
+    const got = await save.evaluate((el) => {
       const cs = getComputedStyle(el);
       return { style: cs.outlineStyle, width: cs.outlineWidth, offset: cs.outlineOffset, color: cs.outlineColor, shadow: cs.boxShadow };
     });
-    expect(ring).toEqual({ style: 'solid', width: '2px', offset: '2px', color: want.ring, shadow: 'none' });
+    expect(got).toEqual({ style: 'solid', width: '2px', offset: '2px', color: ring, shadow: 'none' });
   });
 
   test(`${scheme}: secondary button rest, hover, pressed`, async ({ extension }) => {
     const options = await optionsIn(extension, scheme);
     const test_ = options.getByRole('button', { name: 'Test connection' });
+    const [rest, hover, pressed] = await Promise.all(
+      ['--secondary', '--accent', '--accent-pressed'].map((t) => tokenColor(options, t)),
+    );
+    expect(new Set([rest, hover, pressed]).size).toBe(3);
     await options.mouse.move(0, 0);
-    await expect.poll(() => fill(test_)).toBe(want.secondary);
+    await expect.poll(() => fill(test_)).toBe(rest);
     await test_.hover();
-    await expect.poll(() => fill(test_)).toBe(want.secondaryHover);
+    await expect.poll(() => fill(test_)).toBe(hover);
     await options.mouse.down();
-    await expect.poll(() => fill(test_)).toBe(want.secondaryPressed);
+    await expect.poll(() => fill(test_)).toBe(pressed);
     await options.mouse.move(0, 0);
     await options.mouse.up();
   });
