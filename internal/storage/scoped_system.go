@@ -63,6 +63,30 @@ func (v restrictedJobs) FindByDedupKey(_ context.Context, _, _ string, _ time.Ti
 	return nil, restrictedRead("Jobs", "FindByDedupKey")
 }
 
+func (v restrictedJobs) FindByResubmitKey(_ context.Context, _, _ string, _ time.Time) (*Job, error) {
+	return nil, restrictedRead("Jobs", "FindByResubmitKey")
+}
+
+func (v restrictedJobs) Amendment(_ context.Context, _ string) (JobAmendment, int64, error) {
+	return JobAmendment{}, 0, restrictedRead("Jobs", "Amendment")
+}
+
+func (v restrictedJobs) ReplacePendingPayload(_ context.Context, _, _, _, _ string) (bool, error) {
+	return false, restrictedWrite("Jobs", "ReplacePendingPayload")
+}
+
+func (v restrictedJobs) Amend(_ context.Context, _ string, _ JobAmendment, _ int64, _ string) (bool, error) {
+	return false, restrictedWrite("Jobs", "Amend")
+}
+
+func (v restrictedJobs) CompleteAmended(_ context.Context, _, _ string, _ int64) (bool, error) {
+	return false, restrictedWrite("Jobs", "CompleteAmended")
+}
+
+func (v restrictedJobs) SetDedupKey(_ context.Context, _, _ string) error {
+	return restrictedWrite("Jobs", "SetDedupKey")
+}
+
 func (v restrictedJobs) PendingCounts(_ context.Context, _ string, _ time.Time) (PendingCounts, error) {
 	return PendingCounts{}, restrictedRead("Jobs", "PendingCounts")
 }

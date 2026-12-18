@@ -356,7 +356,7 @@ var restrictedReads = map[string][]string{
 	"FeedItems":    {"ExistsByGUID"},
 	"Feeds":        {"Get", "GetByURL", "List"},
 	"Holds":        {"ListActive", "ListActiveBySourceKey", "ListAllActive", "IsHeld"},
-	"Jobs":         {"Get", "GetByIdempotencyKey", "FindByDedupKey", "PendingCounts", "List", "ReplayTotal"},
+	"Jobs":         {"Get", "GetByIdempotencyKey", "FindByDedupKey", "FindByResubmitKey", "Amendment", "PendingCounts", "List", "ReplayTotal"},
 	"Metering":     {"Aggregate", "List"},
 	// StanceHistory: the stance history is owner-private.
 	"Objects":         {"CountBlobRefs", "ListDueReminders", "ListPendingReminders", "ListExpired", "StanceHistory", "StanceCounts", "StanceCountsBySQL"},
@@ -394,7 +394,7 @@ var restrictedWrites = map[string][]string{
 	"FeedItems":    {"Create"},
 	"Feeds":        {"Create", "Update", "Delete"},
 	"Holds":        {"Place", "Release"},
-	"Jobs":         {"Create", "AcquireNext", "AcquireNextAt", "Complete", "Fail", "Retry", "Replay", "Requeue", "RequeueAt", "Defer", "Annotate", "ClearDedupKeys", "FailClaimed", "Cancel", "RecoverStale", "ExtendLease", "ReleaseLease"},
+	"Jobs":         {"Create", "AcquireNext", "AcquireNextAt", "Complete", "Fail", "Retry", "Replay", "Requeue", "RequeueAt", "Defer", "Annotate", "ClearDedupKeys", "ReplacePendingPayload", "Amend", "CompleteAmended", "SetDedupKey", "FailClaimed", "Cancel", "RecoverStale", "ExtendLease", "ReleaseLease"},
 	"Metering":     {"Record", "RecordCapped"},
 	"Obligations":  {"Save"},
 	"Pipelines":    {"Create", "Update", "Delete", "Archive", "Unarchive"},

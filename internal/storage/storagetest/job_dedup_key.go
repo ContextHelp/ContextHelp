@@ -41,21 +41,7 @@ func JobDedupKeyConformance(t *testing.T, drv storage.StorageDriver) {
 	}
 
 	t.Run("find", func(t *testing.T) {
-		mk("dk-old", "prn_a", "k1", storage.JobCompleted, now.Add(-5*time.Minute), nil)
-		mk("dk-new", "prn_a", "k1", storage.JobFailed, now.Add(-time.Minute), nil)
-		mk("dk-other", "prn_b", "k1", storage.JobPending, now, nil)
-		if got := find("prn_a", "k1", now.Add(-10*time.Minute)); got != "dk-new" {
-			t.Errorf("newest in window = %q, want dk-new", got)
-		}
-		if got := find("prn_a", "k1", now.Add(-30*time.Second)); got != "" {
-			t.Errorf("outside window = %q, want none", got)
-		}
-		if got := find("prn_c", "k1", now.Add(-time.Hour)); got != "" {
-			t.Errorf("another principal = %q, want none", got)
-		}
-		if got := find("prn_a", "", now.Add(-time.Hour)); got != "" {
-			t.Errorf("empty key = %q, want none", got)
-		}
+		checkFindByKey(t, mk, find, now, "dk", "prn_a", "k1", storage.JobFailed)
 	})
 
 	t.Run("clear", func(t *testing.T) {
@@ -96,4 +82,33 @@ func JobDedupKeyConformance(t *testing.T, drv storage.StorageDriver) {
 			}
 		}
 	})
+}
+
+// jobMaker creates a job carrying key under the conformance suite's own
+// key column; edit, when set, adjusts the job before it is stored.
+type jobMaker func(id, principal, key string, status storage.JobStatus, at time.Time, edit func(*storage.Job))
+
+// checkFindByKey pins a key lookup (find): of principal's jobs carrying
+// key, the newest created within the window, in any status; never
+// another principal's, never one outside the window, never for an empty
+// key. It creates <prefix>-old (completed), <prefix>-new (newest) and
+// <prefix>-other (another principal's).
+func checkFindByKey(t *testing.T, mk jobMaker, find func(principal, key string, since time.Time) string,
+	now time.Time, prefix, principal, key string, newest storage.JobStatus) {
+	t.Helper()
+	mk(prefix+"-old", principal, key, storage.JobCompleted, now.Add(-5*time.Minute), nil)
+	mk(prefix+"-new", principal, key, newest, now.Add(-time.Minute), nil)
+	mk(prefix+"-other", "prn_b", key, storage.JobPending, now, nil)
+	if got := find(principal, key, now.Add(-10*time.Minute)); got != prefix+"-new" {
+		t.Errorf("newest in window = %q, want %s-new", got, prefix)
+	}
+	if got := find(principal, key, now.Add(-30*time.Second)); got != "" {
+		t.Errorf("outside window = %q, want none", got)
+	}
+	if got := find("prn_c", key, now.Add(-time.Hour)); got != "" {
+		t.Errorf("another principal = %q, want none", got)
+	}
+	if got := find(principal, "", now.Add(-time.Hour)); got != "" {
+		t.Errorf("empty key = %q, want none", got)
+	}
 }

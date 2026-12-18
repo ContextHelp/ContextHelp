@@ -444,6 +444,12 @@ var migrations = []migration{
 	// window only) and jobs.admission_scope (the admission share a job
 	// counts toward), with their indexes. Column adds only.
 	{Version: 86, fn: migrate086JobAdmission},
+	// Migration 087: jobs.resubmit_key (the keyed fingerprint without note
+	// and hints, kept for the dedup window only), jobs.amendment (what
+	// in-window resubmits added to a pending or running job) and
+	// jobs.amendment_seq, with the resubmit lookup's index. Column adds
+	// only.
+	{Version: 87, fn: migrate087JobResubmit},
 }
 
 // jobsPrincipalIdempotencyStatements replace the global idempotency key
@@ -1864,6 +1870,25 @@ func migrate086JobAdmission(ctx context.Context, d *Driver) error {
 		if _, err := d.db.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("job admission index: %w", err)
 		}
+	}
+	return nil
+}
+
+// migrate087JobResubmit adds jobs.resubmit_key and jobs.amendment
+// (nullable) and jobs.amendment_seq, and the resubmit lookup's index.
+func migrate087JobResubmit(ctx context.Context, d *Driver) error {
+	for _, c := range []struct{ name, def string }{
+		{"resubmit_key", "TEXT"},
+		{"amendment", "TEXT"},
+		{"amendment_seq", "INTEGER NOT NULL DEFAULT 0"},
+	} {
+		if err := addJobsColumnIfMissing(ctx, d, c.name, c.def); err != nil {
+			return fmt.Errorf("add jobs.%s: %w", c.name, err)
+		}
+	}
+	if _, err := d.db.ExecContext(ctx,
+		`CREATE INDEX IF NOT EXISTS idx_jobs_resubmit_key ON jobs(user_principal, resubmit_key, created_at) WHERE resubmit_key IS NOT NULL`); err != nil {
+		return fmt.Errorf("job resubmit index: %w", err)
 	}
 	return nil
 }

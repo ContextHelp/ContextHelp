@@ -220,6 +220,22 @@ func (m *mockJobStore) FindByDedupKey(context.Context, string, string, time.Time
 	return nil, nil
 }
 func (m *mockJobStore) ClearDedupKeys(context.Context, time.Time) (int64, error) { return 0, nil }
+func (m *mockJobStore) FindByResubmitKey(context.Context, string, string, time.Time) (*Job, error) {
+	return nil, nil
+}
+func (m *mockJobStore) ReplacePendingPayload(context.Context, string, string, string, string) (bool, error) {
+	return false, nil
+}
+func (m *mockJobStore) Amendment(context.Context, string) (JobAmendment, int64, error) {
+	return JobAmendment{}, 0, nil
+}
+func (m *mockJobStore) Amend(context.Context, string, JobAmendment, int64, string) (bool, error) {
+	return false, nil
+}
+func (m *mockJobStore) CompleteAmended(context.Context, string, string, int64) (bool, error) {
+	return false, nil
+}
+func (m *mockJobStore) SetDedupKey(context.Context, string, string) error { return nil }
 func (m *mockJobStore) PendingCounts(context.Context, string, time.Time) (PendingCounts, error) {
 	return PendingCounts{}, nil
 }

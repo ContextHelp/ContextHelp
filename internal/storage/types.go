@@ -626,6 +626,13 @@ type Job struct {
 	// is never read back onto a Job, and it is cleared once its window
 	// has passed.
 	DedupKey string `json:"-"`
+	// ResubmitKey is the keyed fingerprint of the submission with its note
+	// and hints left out (an HMAC under the same per-process key, in its
+	// own domain): an in-window resubmit of the same content finds the
+	// earlier job by it. Write-only and cleared with DedupKey. The
+	// amendment a resubmit adds to a pending or running job is never read
+	// onto a Job either (JobStore.Amendment).
+	ResubmitKey string `json:"-"`
 	// Claim is the token AcquireNext stamps on the row it claims; a new
 	// acquisition mints a new one. Lease calls must present it, so a
 	// worker whose job was requeued and claimed again cannot renew or

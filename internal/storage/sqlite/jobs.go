@@ -71,8 +71,8 @@ func (s *JobStore) Create(ctx context.Context, job *storage.Job) error {
 	_, err := s.db.ExecContext(ctx, `INSERT INTO jobs (
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
-		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, run_after, dedup_key, admission_scope
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, run_after, dedup_key, admission_scope, resubmit_key
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		job.ID, job.Type, string(job.Status), job.Payload, job.Pipeline, job.Source,
 		job.ResultID, job.Error, job.RetryCount, job.MaxRetries,
 		job.CreatedAt.Format(time.RFC3339), job.UpdatedAt.Format(time.RFC3339),
@@ -81,7 +81,7 @@ func (s *JobStore) Create(ctx context.Context, job *storage.Job) error {
 		encodeUserAmbient(job.UserAmbient), job.PayloadEncoding, userExpiresAt, job.UserExpiryScope, boolToInt(job.UserEncrypt), job.UserEncryptScope,
 		job.UserPrincipal, job.UserIdentity, encodeUserLLMTimeout(job.UserLLMTimeout.Duration()),
 		job.UserPartOf, job.UserSittingID, string(job.UserStance), job.UserAnchor, job.UserElements, job.UserListOf,
-		nullableMillis(job.RunAfter), nullableText(job.DedupKey), nullableText(job.AdmissionScope),
+		nullableMillis(job.RunAfter), nullableText(job.DedupKey), nullableText(job.AdmissionScope), nullableText(job.ResubmitKey),
 	)
 	if err != nil {
 		return fmt.Errorf("create job: %w", err)
@@ -669,23 +669,42 @@ func (s *JobStore) GetByIdempotencyKey(ctx context.Context, principal, key strin
 // rows carrying one principal's key are few (keys are cleared after
 // their window).
 func (s *JobStore) FindByDedupKey(ctx context.Context, principal, dedupKey string, since time.Time) (*storage.Job, error) {
-	if dedupKey == "" {
+	j, err := s.newestByKey(ctx, "dedup_key", principal, dedupKey, since)
+	if err != nil {
+		return nil, fmt.Errorf("find job by dedup key: %w", err)
+	}
+	return j, nil
+}
+
+// FindByResubmitKey is FindByDedupKey over resubmit_key.
+func (s *JobStore) FindByResubmitKey(ctx context.Context, principal, resubmitKey string, since time.Time) (*storage.Job, error) {
+	j, err := s.newestByKey(ctx, "resubmit_key", principal, resubmitKey, since)
+	if err != nil {
+		return nil, fmt.Errorf("find job by resubmit key: %w", err)
+	}
+	return j, nil
+}
+
+// newestByKey is the newest job principal created with key in column
+// (dedup_key or resubmit_key) at or after since.
+func (s *JobStore) newestByKey(ctx context.Context, column, principal, key string, since time.Time) (*storage.Job, error) {
+	if key == "" {
 		return nil, nil
 	}
 	rows, err := s.db.QueryContext(ctx, `SELECT
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
 		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, replay_count, run_after, admission_scope
-	FROM jobs WHERE user_principal = ? AND dedup_key = ?`, principal, dedupKey)
+	FROM jobs WHERE user_principal = ? AND `+column+` = ?`, principal, key) // #nosec G202 -- column is one of two constants
 	if err != nil {
-		return nil, fmt.Errorf("find job by dedup key: %w", err)
+		return nil, err
 	}
 	defer rows.Close()
 	var newest *storage.Job
 	for rows.Next() {
 		j, err := scanJobFromRows(rows)
 		if err != nil {
-			return nil, fmt.Errorf("find job by dedup key: %w", err)
+			return nil, err
 		}
 		if j.CreatedAt.Before(since) {
 			continue
@@ -695,9 +714,78 @@ func (s *JobStore) FindByDedupKey(ctx context.Context, principal, dedupKey strin
 		}
 	}
 	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("find job by dedup key: %w", err)
+		return nil, err
 	}
 	return newest, nil
+}
+
+// ReplacePendingPayload implements storage.JobStore.
+func (s *JobStore) ReplacePendingPayload(ctx context.Context, id, payload, encoding, dedupKey string) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE jobs SET payload = ?, payload_encoding = ?, dedup_key = ?, updated_at = ? WHERE id = ? AND status = 'pending'",
+		payload, encoding, nullableText(dedupKey), time.Now().UTC().Format(time.RFC3339), id)
+	if err != nil {
+		return false, fmt.Errorf("replace pending payload: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
+// Amendment implements storage.JobStore.
+func (s *JobStore) Amendment(ctx context.Context, id string) (storage.JobAmendment, int64, error) {
+	var raw sql.NullString
+	var seq int64
+	err := s.db.QueryRowContext(ctx, "SELECT amendment, amendment_seq FROM jobs WHERE id = ?", id).Scan(&raw, &seq)
+	if errors.Is(err, sql.ErrNoRows) {
+		return storage.JobAmendment{}, 0, fmt.Errorf("job %s: %w", id, storage.ErrNotFound)
+	}
+	if err != nil {
+		return storage.JobAmendment{}, 0, fmt.Errorf("job amendment: %w", err)
+	}
+	a, err := storage.DecodeJobAmendment(raw.String)
+	if err != nil {
+		return storage.JobAmendment{}, 0, fmt.Errorf("job amendment: %w", err)
+	}
+	return a, seq, nil
+}
+
+// Amend implements storage.JobStore.
+func (s *JobStore) Amend(ctx context.Context, id string, a storage.JobAmendment, seq int64, dedupKey string) (bool, error) {
+	raw, err := storage.EncodeJobAmendment(a)
+	if err != nil {
+		return false, fmt.Errorf("amend job: %w", err)
+	}
+	res, err := s.db.ExecContext(ctx,
+		`UPDATE jobs SET amendment = ?, amendment_seq = amendment_seq + 1,
+			dedup_key = CASE WHEN ? = '' THEN dedup_key ELSE ? END, updated_at = ?
+		WHERE id = ? AND status IN ('pending', 'running') AND amendment_seq = ?`,
+		nullableText(raw), dedupKey, dedupKey, time.Now().UTC().Format(time.RFC3339), id, seq)
+	if err != nil {
+		return false, fmt.Errorf("amend job: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
+// CompleteAmended implements storage.JobStore.
+func (s *JobStore) CompleteAmended(ctx context.Context, id, resultID string, seq int64) (bool, error) {
+	now := time.Now().Format(time.RFC3339)
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE jobs SET status = 'completed', result_id = ?, completed_at = ?, updated_at = ?, amendment = NULL WHERE id = ? AND amendment_seq = ?",
+		resultID, now, now, id, seq)
+	if err != nil {
+		return false, fmt.Errorf("complete job: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
+// SetDedupKey implements storage.JobStore.
+func (s *JobStore) SetDedupKey(ctx context.Context, id, dedupKey string) error {
+	if _, err := s.db.ExecContext(ctx, "UPDATE jobs SET dedup_key = ? WHERE id = ?", nullableText(dedupKey), id); err != nil {
+		return fmt.Errorf("set dedup key: %w", err)
+	}
+	return nil
 }
 
 // PendingCounts counts pending jobs admitted under scope, all of them,
@@ -714,8 +802,9 @@ func (s *JobStore) PendingCounts(ctx context.Context, scope string, now time.Tim
 	return c, nil
 }
 
-// ClearDedupKeys clears dedup_key on every job created before before,
-// comparing parsed times (see FindByDedupKey).
+// ClearDedupKeys clears dedup_key, resubmit_key and the amendment on
+// every job created before before, comparing parsed times (see
+// FindByDedupKey).
 func (s *JobStore) ClearDedupKeys(ctx context.Context, before time.Time) (int64, error) {
 	expired, err := s.dedupKeysBefore(ctx, before)
 	if err != nil {
@@ -723,7 +812,7 @@ func (s *JobStore) ClearDedupKeys(ctx context.Context, before time.Time) (int64,
 	}
 	var n int64
 	for _, id := range expired {
-		res, err := s.db.ExecContext(ctx, "UPDATE jobs SET dedup_key = NULL WHERE id = ?", id)
+		res, err := s.db.ExecContext(ctx, "UPDATE jobs SET dedup_key = NULL, resubmit_key = NULL, amendment = NULL WHERE id = ?", id)
 		if err != nil {
 			return n, fmt.Errorf("clear dedup keys: %w", err)
 		}
@@ -733,11 +822,12 @@ func (s *JobStore) ClearDedupKeys(ctx context.Context, before time.Time) (int64,
 	return n, nil
 }
 
-// dedupKeysBefore lists the jobs whose dedup_key was set before before
+// dedupKeysBefore lists the jobs holding a dedup key, a resubmit key or
+// an amendment that were created before before
 // (or at an unparseable time). The rows are closed on return, so no
 // read is open while the caller writes.
 func (s *JobStore) dedupKeysBefore(ctx context.Context, before time.Time) ([]string, error) {
-	rows, err := s.db.QueryContext(ctx, "SELECT id, created_at FROM jobs WHERE dedup_key IS NOT NULL")
+	rows, err := s.db.QueryContext(ctx, "SELECT id, created_at FROM jobs WHERE dedup_key IS NOT NULL OR resubmit_key IS NOT NULL OR amendment IS NOT NULL")
 	if err != nil {
 		return nil, err
 	}

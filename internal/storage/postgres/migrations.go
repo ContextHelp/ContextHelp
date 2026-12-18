@@ -820,6 +820,16 @@ var pgMigrations = []pgMigration{
 		`CREATE INDEX IF NOT EXISTS idx_jobs_dedup_key ON jobs(user_principal, dedup_key, created_at) WHERE dedup_key IS NOT NULL`,
 		`CREATE INDEX IF NOT EXISTS idx_jobs_admission_scope ON jobs(admission_scope, status)`,
 	}},
+	// Migration 68 (mirrors SQLite 087): jobs.resubmit_key (the keyed
+	// fingerprint without note and hints, kept for the dedup window only),
+	// jobs.amendment (what in-window resubmits added to a pending or
+	// running job; '' for none) and jobs.amendment_seq.
+	{Version: 68, Name: "jobs resubmit columns", Statements: []string{
+		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS resubmit_key TEXT`,
+		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS amendment TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE jobs ADD COLUMN IF NOT EXISTS amendment_seq BIGINT NOT NULL DEFAULT 0`,
+		`CREATE INDEX IF NOT EXISTS idx_jobs_resubmit_key ON jobs(user_principal, resubmit_key, created_at) WHERE resubmit_key IS NOT NULL`,
+	}},
 }
 
 // sharingRegistryStatements create the sharing registry and add the

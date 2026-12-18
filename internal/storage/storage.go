@@ -458,9 +458,30 @@ type JobStore interface {
 	// dedupKey (the stored, keyed fingerprint) at or after since, in any
 	// status; nil when there is none.
 	FindByDedupKey(ctx context.Context, principal, dedupKey string, since time.Time) (*Job, error)
-	// ClearDedupKeys clears dedup_key on every job created before before
-	// and reports how many it cleared.
+	// ClearDedupKeys clears dedup_key, resubmit_key and the amendment on
+	// every job created before before and reports how many jobs it
+	// cleared.
 	ClearDedupKeys(ctx context.Context, before time.Time) (int64, error)
+	// FindByResubmitKey is FindByDedupKey over the resubmit key.
+	FindByResubmitKey(ctx context.Context, principal, resubmitKey string, since time.Time) (*Job, error)
+	// ReplacePendingPayload replaces job id's payload, its encoding and
+	// its dedup_key while the job is still pending; false, nothing
+	// written, once it has started, settled or is gone.
+	ReplacePendingPayload(ctx context.Context, id, payload, encoding, dedupKey string) (bool, error)
+	// Amendment returns job id's amendment and its sequence, which every
+	// Amend moves on by one (0: never amended).
+	Amendment(ctx context.Context, id string) (JobAmendment, int64, error)
+	// Amend writes a as job id's amendment while the job is pending or
+	// running and its sequence is still seq, moving the sequence on by
+	// one; a non-empty dedupKey replaces dedup_key in the same write.
+	// false, nothing written, when no row matched.
+	Amend(ctx context.Context, id string, a JobAmendment, seq int64, dedupKey string) (bool, error)
+	// CompleteAmended is Complete only while job id's amendment sequence
+	// is still seq, blanking the amendment in the same write; false,
+	// nothing written, when the sequence moved or the job is gone.
+	CompleteAmended(ctx context.Context, id, resultID string, seq int64) (bool, error)
+	// SetDedupKey replaces job id's dedup_key.
+	SetDedupKey(ctx context.Context, id, dedupKey string) error
 	// PendingCounts counts pending jobs: those whose AdmissionScope is
 	// scope, all of them, and those held back past now (RunAfter).
 	PendingCounts(ctx context.Context, scope string, now time.Time) (PendingCounts, error)
