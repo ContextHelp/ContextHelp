@@ -1154,14 +1154,20 @@ describe('Select', () => {
     expect(c).not.toContain('text-body');
   });
 
-  it('design values: open edge in the ring colour, a heavier chevron that turns; the list a white sheet with its own shadow; items 13/16', async () => {
+  it('design values: open edge in the ring colour; closed a heavier chevron, open the text triangle ▴ 12/16; the list a white sheet with its own shadow; items 13/16', async () => {
     render(<Pick />);
     const trigger = screen.getByRole('combobox', { name: 'Pipeline' });
     const c = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/);
     expect(c(trigger)).toEqual(expect.arrayContaining(['group', 'data-[state=open]:border-ring']));
     const chevron = trigger.querySelector('svg')!;
     expect(chevron.getAttribute('stroke-width')).toBe('2.6');
-    expect(c(chevron)).toContain('group-data-[state=open]:rotate-180');
+    expect(c(chevron)).toContain('group-data-[state=open]:hidden');
+    expect(c(chevron)).not.toContain('group-data-[state=open]:rotate-180');
+    const up = trigger.querySelector('[data-slot="select-open-mark"]')!;
+    expect(up.closest('[aria-hidden]')).toBeTruthy();
+    expect(c(up)).toEqual(
+      expect.arrayContaining(['hidden', 'group-data-[state=open]:inline', "before:content-['▴']", 'text-label/4', 'text-muted-foreground']),
+    );
     await act(async () => {
       fireEvent.keyDown(trigger, { key: 'ArrowDown' });
     });
