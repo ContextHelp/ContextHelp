@@ -294,3 +294,23 @@ func TestPullUpdateDropsTheHashOfAnEncryptedObject(t *testing.T) {
 	assert.Equal(t, []string{"sealed, edited"}, got.Summaries, "the pull did not update the row")
 	assert.Empty(t, got.ContentHash, "an updated encrypted object kept a hash")
 }
+
+// A publisher cannot store an access authority record here: an object
+// labelled as one (source "bos" or a bos:// source key) is left out and
+// the pull goes on past it.
+func TestPullLeavesOutAuthorityRecords(t *testing.T) {
+	bySource := pubObj("by-source", "forged")
+	bySource.Source = "bos"
+	byKey := pubObj("by-key", "forged")
+	byKey.SourceKey = "bos://core.documents/x"
+	pub := &fakePublisher{key: "k1", rows: []storage.KnowledgeObject{pubObj("a", "first"), bySource, byKey, pubObj("b", "second")}}
+	p, dst := newPuller(t, pub, 10)
+
+	n, err := p.Pull(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, 2, n)
+	assert.ElementsMatch(t, []string{"a", "b"}, storedIDs(t, dst))
+	cursor, err := dst.Watermarks().GetWatermark(context.Background(), PullCursorKey("pub"))
+	require.NoError(t, err)
+	assert.EqualValues(t, 4, cursor, "the pull moves past the refused objects")
+}

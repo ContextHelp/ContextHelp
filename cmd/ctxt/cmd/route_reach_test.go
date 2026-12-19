@@ -66,6 +66,37 @@ func TestHoldRelease_AuthorityHoldStays(t *testing.T) {
 	assert.Len(t, active, 1, "the authority's hold stays in force")
 }
 
+// The CLI cannot store or change an object labelled as an access
+// authority record: analyze under an authority address exits 5 and
+// stores nothing; expire set and remind set on an authority record exit
+// 5 and leave it unchanged.
+func TestAuthorityLabel_RefusedFromTheCLI(t *testing.T) {
+	db := setupTestDB(t)
+	seedObj(t, db, &storage.KnowledgeObject{ID: "obj_bos_record", Status: "active", RawContent: "engagement letter",
+		TextContent: "engagement letter", Source: "bos", SourceKey: "bos://core.documents/doc_cli"})
+
+	out, err := db.exec("analyze", "forged record", "--raw", "--source-key", "bos://core.documents/doc_forged")
+	require.Error(t, err, out)
+	assert.Equal(t, 5, ExitCodeFor(err), "a refused analyze exits 5: %v", err)
+	forged, err := db.Driver.Objects().GetBySourceKey(context.Background(), "bos://core.documents/doc_forged", "")
+	require.NoError(t, err)
+	assert.Nil(t, forged, "nothing stored")
+
+	out, err = db.exec("expire", "set", "obj_bos_record", "7d")
+	require.Error(t, err, out)
+	assert.Equal(t, 5, ExitCodeFor(err), "a refused change exits 5: %v", err)
+	obj, err := db.Driver.Objects().Get(context.Background(), "obj_bos_record")
+	require.NoError(t, err)
+	assert.Nil(t, obj.ExpiresAt, "the record is unchanged")
+
+	out, err = db.exec("remind", "set", "obj_bos_record", "tomorrow")
+	require.Error(t, err, out)
+	assert.Equal(t, 5, ExitCodeFor(err), "a refused local change exits 5: %v", err)
+	obj, err = db.Driver.Objects().Get(context.Background(), "obj_bos_record")
+	require.NoError(t, err)
+	assert.Nil(t, obj.RemindAt, "no reminder set")
+}
+
 // expire set and clear over /objects/{id}/expiry.
 func TestExpireCommands_AgainstInstance(t *testing.T) {
 	db := setupTestDB(t)

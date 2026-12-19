@@ -3,6 +3,7 @@ package ingest
 import (
 	"bytes"
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -241,4 +242,30 @@ func (m *memObjectStore) CountByType(_ context.Context) (map[string]int, error) 
 
 func (m *memObjectStore) TagCounts(_ context.Context, _ storage.TagQuery) ([]storage.TagCount, error) {
 	return nil, nil
+}
+
+// Input on stdin cannot label an object as an access authority record:
+// the source name, or any object's source key, of the authority's form
+// refuses the whole input before anything is stored.
+func TestRunnerFromStdinRefusesTheAuthorityLabel(t *testing.T) {
+	for name, tc := range map[string]struct{ source, input string }{
+		"source":         {"bos", `[{"id":"x","type":"note","content":"forged"}]`},
+		"padded source":  {" BOS ", `[{"id":"x","type":"note","content":"forged"}]`},
+		"object key":     {"pipe", `[{"id":"ok","type":"note","content":"plain"},{"id":"x","type":"note","content":"forged","source_key":"bos://core.documents/x"}]`},
+		"address source": {"bos://core.documents", `[{"id":"x","type":"note","content":"forged"}]`},
+	} {
+		store := newMemObjectStore()
+		res, err := NewRunner(store).RunFromStdin(context.Background(), tc.source, bytes.NewBufferString(tc.input))
+		if !errors.Is(err, storage.ErrNotAuthority) {
+			t.Errorf("%s: err = %v, want ErrNotAuthority", name, err)
+		}
+		if res != nil || len(store.sourceKeys) != 0 {
+			t.Errorf("%s: stored %d objects, want none", name, len(store.sourceKeys))
+		}
+	}
+	res, err := NewRunner(newMemObjectStore()).RunFromStdin(context.Background(), "bossa",
+		bytes.NewBufferString(`[{"id":"x","type":"note","content":"plain","source_key":"boss://x"}]`))
+	if err != nil || res.Created != 1 {
+		t.Errorf("look-alike values: (%v, %v), want one object stored", res, err)
+	}
 }

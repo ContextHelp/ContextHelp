@@ -683,6 +683,9 @@ func (s *Service) prepareSubmission(ctx context.Context, req AnalyzeRequest) (An
 	if err != nil {
 		return req, 0, err
 	}
+	if err := refuseSubmissionLabel(ctx, req); err != nil {
+		return req, 0, err
+	}
 	if err := refuseRestrictedStance(ctx, req.Stance != ""); err != nil {
 		return req, 0, err
 	}
@@ -1614,6 +1617,9 @@ func (s *Service) EnqueueSubmission(ctx context.Context, req AnalyzeRequest) (An
 	}
 	req, err = decodeContent(req)
 	if err != nil {
+		return AnalyzeResult{}, fmt.Errorf("enqueue: %w", err)
+	}
+	if err := refuseSubmissionLabel(ctx, req); err != nil {
 		return AnalyzeResult{}, fmt.Errorf("enqueue: %w", err)
 	}
 	if err := refuseRestrictedStance(ctx, req.Stance != ""); err != nil {

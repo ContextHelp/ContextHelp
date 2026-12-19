@@ -9,11 +9,17 @@ import (
 
 // SetObjectReminder sets a reminder on a knowledge object by ID.
 func (s *Service) SetObjectReminder(ctx context.Context, id string, at time.Time) error {
+	if err := s.refuseAuthorityRecordByID(ctx, id); err != nil {
+		return err
+	}
 	return s.Store(ctx).Objects().SetReminder(ctx, id, at)
 }
 
 // ClearObjectReminder removes the reminder from a knowledge object.
 func (s *Service) ClearObjectReminder(ctx context.Context, id string) error {
+	if err := s.refuseAuthorityRecordByID(ctx, id); err != nil {
+		return err
+	}
 	return s.Store(ctx).Objects().ClearReminder(ctx, id)
 }
 

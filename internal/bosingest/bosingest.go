@@ -14,8 +14,9 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
-// Source is the source name ingested records carry.
-const Source = "bos"
+// Source is the source name ingested records carry: the access
+// authority's, which only the authority stores or changes.
+const Source = storage.AuthoritySource
 
 // ErrNoAccess: the authority no longer lets the reading principal read the
 // record; the record is retracted.

@@ -12,6 +12,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/dblock"
 	"github.com/ideacrafterslabs/ctxt/internal/directopen"
 	"github.com/ideacrafterslabs/ctxt/internal/registry"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // fallbackExitCode is the code ctxt reports for a failure it cannot
@@ -151,6 +152,10 @@ func classifyErr(err error) (string, bool) {
 // UNAUTHORIZED (exit 5) for the access class, TRANSIENT (exit 6) for
 // lock contention, as on the dpkms side.
 //
+// A caller acting as the access authority without being it
+// (storage.ErrNotAuthority) is UNAUTHORIZED (exit 5), as the 403
+// NOT_AUTHORITY a remote command meets is.
+//
 // A request --offline refused (netpolicy.ErrOffline) is PREREQUISITE:
 // the network the command depends on is unavailable by the caller's
 // own choice, and the same command without --offline can succeed.
@@ -159,6 +164,10 @@ func classifyTyped(err error) (string, bool) {
 	// The instance's access class forbids direct opens: permanent, a
 	// retry meets the same refusal.
 	case errors.Is(err, accessmarker.ErrRefused):
+		return output.CodeUnauthorized, true
+	// Acting as the access authority without being it (a local command
+	// on an authority record): refused, as 403 NOT_AUTHORITY is.
+	case errors.Is(err, storage.ErrNotAuthority):
 		return output.CodeUnauthorized, true
 	// Another process holds the database lock: busy, a retry once it is
 	// released succeeds.

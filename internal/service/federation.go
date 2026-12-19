@@ -49,6 +49,11 @@ func (s *Service) FederationAccept(
 	edges []storage.Edge,
 	entities []storage.Entity,
 ) (int, error) {
+	// A push carrying an authority record is refused whole, before
+	// anything is written, a page note's seal included.
+	if err := refuseAuthorityRecords(ctx, objects); err != nil {
+		return 0, err
+	}
 	if err := s.SealPageNotesFor(ctx, objects); err != nil {
 		return 0, fmt.Errorf("federation accept: %w: %w", ErrFederationNothingStored, err)
 	}
@@ -56,15 +61,8 @@ func (s *Service) FederationAccept(
 	edgeStore := s.Store(ctx).Edges()
 	entityStore := s.Store(ctx).Entities()
 
-	for i := range entities {
-		ent := &entities[i]
-		if ent.Slug == "" {
-			continue
-		}
-		if err := entityStore.UpsertThin(ctx, ent); err != nil {
-			return 0, fmt.Errorf("federation accept: upsert entity %q: %w",
-				ent.Slug, err)
-		}
+	if err := upsertThinEntities(ctx, entityStore, entities); err != nil {
+		return 0, err
 	}
 
 	created := 0
@@ -181,4 +179,35 @@ func (s *Service) dropSealedHash(ctx context.Context, id string) error {
 		return fmt.Errorf("load encrypted object %s: %w", id, err)
 	}
 	return storageutil.DropSealedHash(ctx, s.store.Objects(), row)
+}
+
+// refuseAuthorityRecords refuses (ErrNotAuthority) a push carrying an
+// object labelled as an access authority record: a peer never stores
+// one, and the push is refused whole, before anything is written.
+func refuseAuthorityRecords(ctx context.Context, objects []storage.KnowledgeObject) error {
+	for i := range objects {
+		if err := storage.RefuseAuthorityLabel(ctx,
+			storage.LabelField{Name: "source", Value: objects[i].Source},
+			storage.LabelField{Name: "source_key", Value: objects[i].SourceKey},
+		); err != nil {
+			return fmt.Errorf("federation accept: object %q: %w", objects[i].ID, err)
+		}
+	}
+	return nil
+}
+
+// upsertThinEntities upserts each pushed entity thin, so a full record
+// at the receiver is kept (EntityStore.UpsertThin); one without a slug
+// is skipped.
+func upsertThinEntities(ctx context.Context, store storage.EntityStore, entities []storage.Entity) error {
+	for i := range entities {
+		ent := &entities[i]
+		if ent.Slug == "" {
+			continue
+		}
+		if err := store.UpsertThin(ctx, ent); err != nil {
+			return fmt.Errorf("federation accept: upsert entity %q: %w", ent.Slug, err)
+		}
+	}
+	return nil
 }

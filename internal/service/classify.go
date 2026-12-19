@@ -32,6 +32,9 @@ func (s *Service) ClassifyObject(ctx context.Context, id string, add, remove []s
 	if err != nil {
 		return nil, err
 	}
+	if err := s.refuseAuthorityRow(ctx, obj); err != nil {
+		return nil, err
+	}
 	classes := slices.Concat(obj.Classes, add)
 	classes = slices.DeleteFunc(classes, func(c string) bool { return slices.Contains(remove, c) })
 	obj.Classes = storage.NormalizeClasses(classes)

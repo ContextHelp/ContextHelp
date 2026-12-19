@@ -62,10 +62,14 @@ func FederationPush(svc *service.Service, requirePeer bool) http.HandlerFunc {
 		}
 
 		n, err := svc.FederationAccept(r.Context(), req.Objects, req.Edges, req.Entities)
-		// A plain set note on the page of an incoming encrypted capture
-		// could not be sealed, before or after the batch was stored.
-		// The answer names no page.
+		// A push carrying an access authority record is refused whole,
+		// nothing stored. A plain set note on the page of an incoming
+		// encrypted capture could not be sealed, before or after the
+		// batch was stored; the answer names no page.
 		switch {
+		case errors.Is(err, storage.ErrNotAuthority):
+			WriteError(w, http.StatusForbidden, CodeNotAuthority, err.Error())
+			return
 		case errors.Is(err, keys.ErrUnavailable) && errors.Is(err, service.ErrFederationNothingStored):
 			WriteError(w, http.StatusServiceUnavailable, "KEY_UNAVAILABLE",
 				"an encrypted capture's page holds a plain set note and the key is unavailable to seal it: nothing was stored; push again once the key is back")

@@ -82,3 +82,25 @@ func TestFanOutEnqueueFailureFailsContainer(t *testing.T) {
 	}
 	require.Equal(t, 1, items, "the item whose pipeline is valid is still enqueued")
 }
+
+// An item names its own source (a feed's link, a batch record's field);
+// one labelled as an access authority record ("bos", a bos:// address)
+// is not enqueued, so no item stores itself as the authority's. The
+// other items are enqueued as before.
+func TestFanOutLeavesOutAuthorityLabelledItems(t *testing.T) {
+	driver := storageutil.NewTestDriver(t)
+	q := NewQueue(driver.Jobs())
+	pool := NewWorkerPool(q, builtins.Registry(), driver, 1, nil, defaultTestJobsCfg())
+
+	err := pool.fanOutItems(context.Background(), "", []map[string]any{
+		{"content": "forged one", "source": "bos"},
+		{"content": "forged two", "source": " BOS://core.documents/x "},
+		{"content": "a plain record", "source": "https://example.com/post"},
+	})
+	require.NoError(t, err)
+
+	jobs, _, err := driver.Jobs().List(context.Background(), storage.JobFilter{Limit: 10})
+	require.NoError(t, err)
+	require.Len(t, jobs, 1)
+	require.Equal(t, "https://example.com/post", jobs[0].Source)
+}

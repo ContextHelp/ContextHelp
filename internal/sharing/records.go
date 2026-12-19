@@ -21,7 +21,7 @@ import (
 const (
 	// RecordSourceName is the source ingested authority records carry: the
 	// objects whose source_key is the record's address.
-	RecordSourceName = "bos"
+	RecordSourceName = storage.AuthoritySource
 	// RecordGrantID names the grant a principal's record-level reads compile
 	// to. It sorts after every grant id the store issues (grt_...).
 	RecordGrantID = "~record-access"

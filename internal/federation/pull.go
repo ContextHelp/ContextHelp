@@ -218,6 +218,15 @@ func (p *PullSyncer) sealPageNotes(ctx context.Context, obj *storage.KnowledgeOb
 
 func (p *PullSyncer) storeObject(ctx context.Context, obj *storage.KnowledgeObject) (bool, error) {
 	objs := p.dst.Objects()
+	// A publisher never stores an access authority record here: one
+	// labelled as such is left out, as an object held from elsewhere is.
+	if err := storage.RefuseAuthorityLabel(ctx,
+		storage.LabelField{Name: "source", Value: obj.Source},
+		storage.LabelField{Name: "source_key", Value: obj.SourceKey},
+	); err != nil {
+		slog.WarnContext(ctx, "federation pull: object refused", "pull", p.name, "object_id", obj.ID, "err", err)
+		return false, nil
+	}
 	// A publisher's stance is never taken (a private publisher answers
 	// it to its owner): the stance is owner-private to each store.
 	*obj = storage.WithoutOwnerPrivate(*obj)

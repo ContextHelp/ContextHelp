@@ -135,6 +135,9 @@ func (s *Service) AddLateralCandidate(ctx context.Context, req LateralCandidateR
 	if (req.RefersToEntity != "") == (req.URL != "") {
 		return nil, invalidCandidate("give either url (a new candidate) or refers_to_entity (a known one)")
 	}
+	if err := storage.RefuseAuthorityLabel(ctx, storage.LabelField{Name: "url", Value: req.URL}); err != nil {
+		return nil, fmt.Errorf("lateral candidate: %w", err)
+	}
 	if _, err := s.Store(ctx).Objects().Get(ctx, req.ParentID); err != nil {
 		return nil, fmt.Errorf("parent object %q: %w", req.ParentID, err)
 	}

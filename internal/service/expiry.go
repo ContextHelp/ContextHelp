@@ -47,6 +47,9 @@ func (s *Service) SetObjectExpiry(ctx context.Context, id string, at time.Time, 
 	if at.IsZero() {
 		return fmt.Errorf("%w: expires_at is required", ErrInvalidSubmission)
 	}
+	if err := s.refuseAuthorityRecordByID(ctx, id); err != nil {
+		return err
+	}
 	return s.Store(ctx).Objects().SetExpiry(ctx, id, at.UTC(), strings.TrimSpace(scope))
 }
 
@@ -55,6 +58,9 @@ func (s *Service) SetObjectExpiry(ctx context.Context, id string, at time.Time, 
 func (s *Service) ClearObjectExpiry(ctx context.Context, id string) error {
 	if strings.TrimSpace(id) == "" {
 		return fmt.Errorf("%w: object id is required", ErrInvalidSubmission)
+	}
+	if err := s.refuseAuthorityRecordByID(ctx, id); err != nil {
+		return err
 	}
 	return s.Store(ctx).Objects().ClearExpiry(ctx, id)
 }

@@ -1,0 +1,89 @@
+package http_test
+
+import (
+	"net/http"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
+	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
+)
+
+// RunAuthorityLabelSuite pins over REST that only the access authority
+// stores or changes an object labelled as one of its records (source
+// "bos", a bos:// source key): an administrator key, and a peer that is
+// not the authority, are refused 403 NOT_AUTHORITY on every create and
+// change route and nothing is stored or changed; a plain source is
+// stored as before.
+func RunAuthorityLabelSuite(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	srv, driver, _ := holdAuthorityServer(t, newDriver)
+	admin := srv.Token(dpkmstest.RoleAdmin)
+	before, err := driver.Objects().Get(ownerCtx(), heldObject)
+	require.NoError(t, err)
+
+	refused := func(t *testing.T, token, method, path string, body any) {
+		t.Helper()
+		code, out := sendAs(t, srv, token, method, path, body)
+		assert.Equal(t, http.StatusForbidden, code, "%s %s: %s", method, path, out)
+		assert.Equal(t, codeNotAuth, errorCode(t, out), "%s %s", method, path)
+	}
+
+	t.Run("create routes", func(t *testing.T) {
+		for name, body := range map[string]map[string]any{
+			"source":     {"content": "forged record", "type": "text", "raw": true, "source": "bos"},
+			"source key": {"content": "forged record", "type": "text", "raw": true, "source_key": heldKey},
+			"url":        {"content": "bos://core.documents/fetched", "type": "url"},
+		} {
+			t.Run(name, func(t *testing.T) { refused(t, admin, http.MethodPost, "/api/v1/analyze", body) })
+		}
+		refused(t, admin, http.MethodPost, "/api/v1/inbox", map[string]any{"content": "forged", "type": "text", "source": "bos"})
+		refused(t, admin, http.MethodPost, "/api/v1/capture/page", map[string]any{
+			"url": "https://example.com/a", "title": "a", "content": "forged", "source_key": heldKey,
+		})
+		refused(t, admin, http.MethodPost, "/api/v1/lateral/candidates", map[string]any{
+			"parent_id": heldObject, "url": "bos://core.documents/cand", "identity_key": "cand-1",
+		})
+
+		// A peer that is not the authority pushes an authority record.
+		const otherPeer = "prn_other_peer"
+		require.NoError(t, driver.Auth().Principals().Create(ownerCtx(), &storage.Principal{
+			ID: otherPeer, Kind: storage.PrincipalKindPeer, DisplayName: "another node", Roles: []string{authn.RoleAdmin}}))
+		peerKey, _, err := authn.NewKeysOver(driver.Auth(), nil).Mint(ownerCtx(), authn.MintKey{PrincipalID: otherPeer, Name: "node"})
+		require.NoError(t, err)
+		now := time.Now().UTC()
+		refused(t, peerKey, http.MethodPost, "/api/v1/federation/push", map[string]any{"objects": []storage.KnowledgeObject{
+			{ID: "o-pushed", Type: "note", Status: storage.ObjectStatusActive, RawContent: "pushed", Source: "bos", CreatedAt: now, UpdatedAt: now},
+		}})
+
+		all, _, err := driver.Objects().List(ownerCtx(), storage.ObjectFilter{Status: storage.ObjectStatusAll, Limit: 100})
+		require.NoError(t, err)
+		require.Len(t, all, 1, "nothing stored beside the authority's record")
+	})
+
+	t.Run("change routes", func(t *testing.T) {
+		obj := "/api/v1/objects/" + heldObject
+		refused(t, admin, http.MethodPatch, obj, map[string]any{"title": "renamed"})
+		refused(t, admin, http.MethodPut, obj+"/expiry", map[string]any{"ttl": "1h"})
+		refused(t, admin, http.MethodDelete, obj+"/expiry", nil)
+		refused(t, admin, http.MethodPost, obj+"/reprocess", map[string]any{"step": "entity_extractor"})
+		got, err := driver.Objects().Get(ownerCtx(), heldObject)
+		require.NoError(t, err)
+		assert.Equal(t, before.Version, got.Version, "the record is unchanged")
+	})
+
+	t.Run("a plain source is stored as before", func(t *testing.T) {
+		code, out := sendAs(t, srv, admin, http.MethodPost, "/api/v1/analyze", map[string]any{
+			"content": "a plain note", "type": "text", "raw": true, "source": "https://example.com/bos",
+		})
+		assert.Less(t, code, 300, string(out))
+	})
+}
+
+func TestAuthorityLabel_SQLite(t *testing.T) {
+	RunAuthorityLabelSuite(t, storageutil.NewTestDriver)
+}

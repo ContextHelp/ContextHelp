@@ -31,6 +31,8 @@ import (
 //     storage bug, not a visibility answer: it stays Internal and names
 //     the refusal, so a forgotten attach is loud instead of passing for
 //     a missing row.
+//   - storage.ErrNotAuthority: PermissionDenied, "NOT_AUTHORITY: ..."
+//     (HTTP 403 NOT_AUTHORITY).
 //   - search.ErrInvalidQuery, service.ErrPipelineNotFound:
 //     InvalidArgument with the error's own text (HTTP 400 / 422).
 //   - context.Canceled, context.DeadlineExceeded: Canceled,
@@ -55,6 +57,8 @@ func toStatus(ctx context.Context, what string, err error) error {
 		return status.Error(codes.InvalidArgument, err.Error())
 	case errors.Is(err, service.ErrOwnerOnlyStats), errors.Is(err, service.ErrOwnerOnlyImporter):
 		return status.Error(codes.PermissionDenied, err.Error())
+	case errors.Is(err, storage.ErrNotAuthority):
+		return status.Error(codes.PermissionDenied, "NOT_AUTHORITY: "+err.Error())
 	case errors.Is(err, service.ErrPipelineArchived):
 		return status.Error(codes.FailedPrecondition, err.Error())
 	case admission.Refused(err):
