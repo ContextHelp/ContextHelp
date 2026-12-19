@@ -148,14 +148,39 @@ func validateRequest(req Request) error {
 	return nil
 }
 
-// Receiver executes bos.obligations/v1 obligations against a ctxt Service.
+// Receiver executes bos.obligations/v1 obligations against a ctxt Service
+// for one origin: the access authority or the owner.
+//
+// The origin is who the obligation's acts are recorded as: the source
+// and actor of the holds it places and releases, and the source and
+// erased_by of its erasures (tombstone and audit). It is also the
+// obligation's id space (storage.ObligationRecord.Origin): neither
+// origin reads, replays or takes the other's ids. An owner release
+// never releases a hold the authority placed (service.ReleaseHold).
 type Receiver struct {
-	svc *service.Service
+	svc    *service.Service
+	origin string
 }
 
-// NewReceiver creates an obligation receiver backed by svc.
+// NewReceiver creates the access authority's obligation receiver backed
+// by svc: the access protocol's mount, reached by the configured
+// authority peer only.
 func NewReceiver(svc *service.Service) *Receiver {
-	return &Receiver{svc: svc}
+	return &Receiver{svc: svc, origin: storage.ObligationOriginAuthority}
+}
+
+// NewOwnerReceiver creates the owner's obligation receiver backed by
+// svc: ctxt obligation apply. Its acts are the operator's.
+func NewOwnerReceiver(svc *service.Service) *Receiver {
+	return &Receiver{svc: svc, origin: storage.ObligationOriginOwner}
+}
+
+// reason is the hold reason recorded for obligation id.
+func (r *Receiver) reason(id string) string {
+	if r.origin == storage.ObligationOriginOwner {
+		return "owner obligation " + id
+	}
+	return "bos obligation " + id
 }
 
 // Apply executes (or replays) req under an unrestricted owner context.
@@ -177,7 +202,7 @@ func (r *Receiver) Apply(ctx context.Context, req Request) (Status, int, error) 
 
 	// Idempotency check. A pending erase (accepted, not applied) is run
 	// again: it is done only once it is complete.
-	if existing, err := drv.Obligations().Get(ownerCtx, req.ID); err == nil && existing != nil {
+	if existing, err := drv.Obligations().Get(ownerCtx, r.origin, req.ID); err == nil && existing != nil {
 		if existing.RequestSHA256 != reqHash {
 			return Status{}, http.StatusConflict, &Error{
 				HTTPStatus: http.StatusConflict,
@@ -231,6 +256,7 @@ func (r *Receiver) Apply(ctx context.Context, req Request) (Status, int, error) 
 	rawStatus, _ := json.Marshal(st)
 	now := time.Now().UTC()
 	if err := drv.Obligations().Save(ownerCtx, &storage.ObligationRecord{
+		Origin:        r.origin,
 		ID:            req.ID,
 		Kind:          req.Kind,
 		RequestSHA256: reqHash,
@@ -261,7 +287,7 @@ func (r *Receiver) Apply(ctx context.Context, req Request) (Status, int, error) 
 // Status returns the persisted Status document for obligation id.
 func (r *Receiver) Status(ctx context.Context, id string) (Status, error) {
 	ownerCtx := sharing.WithViewer(ctx, sharing.Unrestricted)
-	rec, err := r.svc.Store(ownerCtx).Obligations().Get(ownerCtx, id)
+	rec, err := r.svc.Store(ownerCtx).Obligations().Get(ownerCtx, r.origin, id)
 	if errors.Is(err, storage.ErrNotFound) {
 		return Status{}, &Error{HTTPStatus: http.StatusNotFound, Code: CodeObligationUnknown, Message: "obligation not found"}
 	}
@@ -289,9 +315,9 @@ func (r *Receiver) applyHold(ctx context.Context, drv storage.StorageDriver, req
 		if _, err := r.svc.PlaceHold(ctx, service.PlaceHoldOptions{
 			SourceKey: subj,
 			HoldID:    req.Hold,
-			Source:    "bos",
-			Reason:    "bos obligation " + req.ID,
-			PlacedBy:  "bos",
+			Source:    r.origin,
+			Reason:    r.reason(req.ID),
+			PlacedBy:  r.origin,
 		}); err != nil {
 			return Status{}, err
 		}
@@ -310,6 +336,19 @@ func (r *Receiver) applyRelease(ctx context.Context, drv storage.StorageDriver, 
 		Digest:      SubjectDigest(req.Subjects),
 		Counts:      ReceiptCounts{Derived: map[string]int64{}},
 	}
+	// All-or-nothing authority check: a hold of another authority on
+	// any subject refuses the release before any hold is released.
+	for _, subj := range req.Subjects {
+		active, err := drv.Holds().ListAllActive(ctx, storage.HoldFilter{SourceKey: subj, HoldID: req.Hold})
+		if err != nil {
+			return Status{}, err
+		}
+		for _, h := range active {
+			if !r.mayRelease(h) {
+				return Status{}, holdOfAnotherAuthority(h)
+			}
+		}
+	}
 	for _, subj := range req.Subjects {
 		objs, _, err := drv.Objects().List(ctx, storage.ObjectFilter{SourceKey: subj, Status: storage.ObjectStatusAll})
 		if err != nil {
@@ -318,10 +357,12 @@ func (r *Receiver) applyRelease(ctx context.Context, drv storage.StorageDriver, 
 		if _, err := r.svc.ReleaseHold(ctx, service.ReleaseHoldOptions{
 			SourceKey:  subj,
 			HoldID:     req.Hold,
-			Source:     "bos",
-			ReleasedBy: "bos",
-			Reason:     "bos obligation " + req.ID,
-		}); err != nil {
+			Source:     r.origin,
+			ReleasedBy: r.origin,
+			Reason:     r.reason(req.ID),
+		}); errors.Is(err, service.ErrHoldAuthority) {
+			return Status{}, &Error{HTTPStatus: http.StatusConflict, Code: CodeHoldInForce, Message: err.Error()}
+		} else if err != nil {
 			return Status{}, err
 		}
 		if len(objs) == 0 {
@@ -369,9 +410,9 @@ func (r *Receiver) applyErase(ctx context.Context, drv storage.StorageDriver, re
 		res, err := r.svc.EraseBySourceKey(ctx, service.EraseBySourceOptions{
 			SourceKey:    subj,
 			Tombstone:    req.Tombstone,
-			Source:       "bos",
+			Source:       r.origin,
 			ObligationID: req.ID,
-			ErasedBy:     "bos",
+			ErasedBy:     r.origin,
 		})
 		if errors.Is(err, storage.ErrObjectHeld) {
 			return Status{}, &Error{
@@ -402,6 +443,21 @@ func (r *Receiver) applyErase(ctx context.Context, drv storage.StorageDriver, re
 		}
 	}
 	return Status{ID: req.ID, State: StateApplied, Receipt: &rc}, nil
+}
+
+// mayRelease reports whether the receiver's origin may release h: a
+// hold it placed, or an operator's (service.ReleaseHold's rule).
+func (r *Receiver) mayRelease(h storage.ObjectHold) bool {
+	return h.Source == "" || h.Source == storage.ObligationOriginOwner || h.Source == r.origin
+}
+
+// holdOfAnotherAuthority refuses a release of h: it stays in force.
+func holdOfAnotherAuthority(h storage.ObjectHold) *Error {
+	return &Error{
+		HTTPStatus: http.StatusConflict,
+		Code:       CodeHoldInForce,
+		Message:    fmt.Sprintf("hold %s was placed by another authority (%s); only it can release it", h.HoldID, h.Source),
+	}
 }
 
 // pendingErase is the status of an erase that could not be complete: a

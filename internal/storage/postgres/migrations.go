@@ -882,6 +882,16 @@ var pgMigrations = []pgMigration{
 			updated_at TIMESTAMPTZ NOT NULL
 		)`,
 	}},
+	// Migration 73 (mirrors SQLite 092): bos_obligations.origin (the
+	// access authority or the owner) and the (origin, id) key, so each
+	// origin has its own id space. Stored rows came through the access
+	// protocol's mount and take the authority's origin.
+	{Version: 73, Name: "obligation origin", Statements: []string{
+		`ALTER TABLE bos_obligations ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'bos'`,
+		`ALTER TABLE bos_obligations ALTER COLUMN origin DROP DEFAULT`,
+		`ALTER TABLE bos_obligations DROP CONSTRAINT IF EXISTS bos_obligations_pkey`,
+		`ALTER TABLE bos_obligations ADD PRIMARY KEY (origin, id)`,
+	}},
 }
 
 // dropMaskedPIIVectors deletes every vector of an object whose stored
