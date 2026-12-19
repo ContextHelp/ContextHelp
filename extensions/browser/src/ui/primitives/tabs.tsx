@@ -57,13 +57,14 @@ function TabsTrigger({ className, ...props }: React.ComponentProps<typeof TabsPr
       className={cn(
         "relative inline-flex h-[calc(100%-1px)] flex-1 items-center justify-center gap-1.5 rounded-md border border-transparent px-2 py-1 text-sm font-medium whitespace-nowrap text-muted-foreground transition-colors group-data-[orientation=vertical]/tabs:w-full group-data-[orientation=vertical]/tabs:justify-start hover:text-foreground focus-visible:focus-ring disabled:pointer-events-none disabled:text-disabled-foreground [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
         // Kind tabs (segmented, the default): hover on the surface hover
-        // fill, the selected one on the raised fill and underlined in the
-        // link colour (the fill alone is too close to the list's). The
-        // underline is a border, so forced colours keep it.
-        'group-data-[variant=default]/tabs-list:hover:bg-accent group-data-[variant=default]/tabs-list:data-[state=active]:bg-raised',
+        // fill, the selected one on the raised fill alone, as drawn: no bar
+        // under it. 30px tall, the list's height less its 3px padding.
+        // Forced colours drop fills: there the selected one keeps a 2px
+        // Highlight edge under it.
+        'group-data-[variant=default]/tabs-list:h-full group-data-[variant=default]/tabs-list:hover:bg-accent group-data-[variant=default]/tabs-list:data-[state=active]:bg-raised',
+        'forced-colors:group-data-[variant=default]/tabs-list:data-[state=active]:border-b-2 forced-colors:group-data-[variant=default]/tabs-list:data-[state=active]:border-b-[Highlight]',
         // 12/16, regular; the selected one semibold; 7px above and below.
         'group-data-[variant=default]/tabs-list:py-[7px] group-data-[variant=default]/tabs-list:text-label group-data-[variant=default]/tabs-list:font-normal group-data-[variant=default]/tabs-list:data-[state=active]:font-semibold',
-        'group-data-[variant=default]/tabs-list:border-b-2 group-data-[variant=default]/tabs-list:data-[state=active]:border-b-primary-strong',
         // Nav tabs (line): no fill or edge, 40px tall, the label 10px from
         // the top, regular weight; the selected one semibold and underlined
         // in ink on the bar's line.

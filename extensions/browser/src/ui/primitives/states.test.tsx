@@ -221,9 +221,10 @@ describe('kind tabs', () => {
     expect(classesOf(off)).toContain('group-data-[variant=default]/tabs-list:hover:bg-accent');
   });
 
-  // A border, not a shadow: forced colours keep a border (as the system
-  // text colour) and drop shadows and fills.
-  it('the selected tab is underlined in the link colour, not only filled', async () => {
+  // As drawn: the selected kind tab is the raised (white) fill alone, no
+  // bar under it; 30px tall in the list's 3px padding. Forced colours drop
+  // fills, so there (only) it keeps a 2px Highlight edge under it.
+  it('the selected tab is the raised fill only: no bar under it', async () => {
     const { container } = render(
       <Tabs defaultValue="a">
         <TabsList>
@@ -233,10 +234,13 @@ describe('kind tabs', () => {
       </Tabs>,
     );
     const [on, off] = screen.getAllByRole('tab');
-    expect(await restingOn(on, container, 'border-bottom-width')).toBe('2px');
-    expect(await restingOn(on, container, 'border-bottom-color')).toBe('var(--primary-strong)');
-    expect(await restingOn(off, container, 'border-bottom-color')).toBeNull();
+    expect(await restingOn(on, container, 'background-color')).toBe('var(--raised)');
+    expect(await restingOn(on, container, 'border-bottom-width')).toBeNull();
+    expect(await restingOn(on, container, 'border-bottom-color')).toBeNull();
+    expect(await restingOn(on, container, 'border-color')).toBe('transparent');
     expect(await restingOn(off, container, 'border-color')).toBe('transparent');
+    expect(classesOf(on)).toContain('group-data-[variant=default]/tabs-list:h-full');
+    expect(classesOf(on)).toContain('forced-colors:group-data-[variant=default]/tabs-list:data-[state=active]:border-b-[Highlight]');
   });
 });
 
