@@ -50,6 +50,28 @@ describe('Page lookups are off banner', () => {
     expect(chevron().getAttribute('stroke-width')).toBe('2.2');
   });
 
+  it('Open in settings as drawn: plain 13/16 500 ink text, no padding, a text › glyph (not read out)', () => {
+    render(<LookupsOff capturedHere={null} turnOn={async () => true} openSettings={() => undefined} />);
+    const open = screen.getByRole('button', { name: 'Open in settings' });
+    const classes = open.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(['text-small/4', 'font-medium', 'text-foreground', 'p-0']));
+    expect(classes.filter((c) => /^(px|py|h|bg|hover:bg)-/.test(c))).toEqual([]);
+    expect(open.getAttribute('data-variant')).toBeNull();
+    expect(open.querySelector('svg')).toBeNull();
+    expect(open.textContent).toBe('Open in settings ›');
+    expect(open.querySelector('[aria-hidden="true"]')?.textContent).toBe(' ›');
+  });
+
+  it('Turn on lookups as drawn: the accent fill, radius 8, 8 by 14 padding, 13/16 600', () => {
+    render(<LookupsOff capturedHere={null} turnOn={async () => true} openSettings={() => undefined} />);
+    const turnOn = screen.getByRole('button', { name: 'Turn on lookups' });
+    expect(turnOn.getAttribute('data-variant')).toBe('default');
+    const classes = turnOn.className.split(/\s+/);
+    expect(classes).toEqual(expect.arrayContaining(['h-auto', 'rounded-md', 'px-3.5', 'py-2', 'text-small/4', 'font-semibold']));
+    expect(classes).not.toContain('h-8');
+    expect(classes).not.toContain('px-3');
+  });
+
   it('Open in settings opens them on Privacy, where lookups are', () => {
     const openSettings = jest.fn();
     render(<LookupsOff capturedHere={null} turnOn={async () => true} openSettings={openSettings} />);
