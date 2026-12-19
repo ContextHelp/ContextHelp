@@ -771,33 +771,30 @@ describe('added: Capture stages the selection and the card says so', () => {
 });
 
 describe('preview', () => {
-  it('paints each line of the selection in the active stance colour, by token class', async () => {
+  it("paints each line of the selection in the design's preview colour, by token class, the token's own alpha only", async () => {
     w = world('neutral');
     select();
     await release();
     const p = previews(w.root());
     expect(p).toHaveLength(2);
-    for (const el of p) expect(el.className).toContain('bg-stance-neutral');
+    for (const el of p) {
+      expect(el.className).toContain('bg-card-preview');
+      expect(el.className).not.toMatch(/opacity-|mix-blend/);
+    }
     expect(p[0].style.top).toBe('100px');
     expect(p[1].style.width).toBe('120px');
   });
 
-  it('follows the picked stance', async () => {
-    w = world('neutral');
-    select();
-    await release();
-    fireEvent.click(radio(w.root(), 'Agree'));
-    for (const el of previews(w.root())) {
-      expect(el.className).toContain('bg-stance-agree');
-      expect(el.className).not.toContain('bg-stance-neutral');
-    }
-  });
-
-  it('gray while no stance is picked', async () => {
+  it('one colour whatever the stance, picked or not: the design draws one', async () => {
     w = world(null);
     select();
     await release();
-    for (const el of previews(w.root())) expect(el.className).toContain('bg-stance-none');
+    for (const el of previews(w.root())) expect(el.className).toContain('bg-card-preview');
+    fireEvent.click(radio(w.root(), 'Agree'));
+    for (const el of previews(w.root())) {
+      expect(el.className).toContain('bg-card-preview');
+      expect(el.className).not.toMatch(/bg-stance-/);
+    }
   });
 
   it('the band has square ends, as drawn: no rounding', async () => {

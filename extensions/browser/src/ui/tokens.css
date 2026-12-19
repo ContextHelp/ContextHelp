@@ -104,6 +104,14 @@
   --stance-foreground: #ffffff;
   --stance-tint: 14%;
 
+  /* The in-page card's preview of the selection: one colour, as drawn.
+     It lies over the page text (the card's layer cannot blend into the
+     page), so it is the least opaque colour that lands on #a9bce6 over
+     white: 34% of rgb(0 56 181). Page text #222 under it reads #172a54,
+     7.4:1 on the band. It sits on the page, not on the extension's
+     ground: no dark value. */
+  --card-preview: rgb(0 56 181 / 0.3373);
+
   /* The shared rating control (the stance picker) on the stance tokens:
      fills and icon strokes per position, the icon on a swatch, the unset
      grey, the picked item's ring and bar in the foreground, no fade. */
