@@ -71,7 +71,7 @@ describe('mergeRecent', () => {
     expect(rows[0]).toMatchObject({ state: 'held', serverOrigin: 'https://old.example.test' });
   });
 
-  it('offers retry on client-side failures, retry and discard on refused, resend and discard on held, nothing else', () => {
+  it('offers retry on client-side failures, retry and discard on refused and queued, resend and discard on held, nothing else', () => {
     const rows = mergeRecent(
       [
         local('f', 6, { state: 'failed', error: 'network down' }),
@@ -89,7 +89,7 @@ describe('mergeRecent', () => {
       ['h', ['resend', 'discard']],
       ['g', ['discard']],
       ['d', []],
-      ['q', []],
+      ['q', ['retry', 'discard']],
     ]);
     expect(rows.find((r) => r.key === 'h')?.error).toBeUndefined();
     expect(rows.some((r) => r.serverFailed)).toBe(false);

@@ -254,19 +254,28 @@ describe('Recent view (#/recent)', () => {
     await waitFor(() => expect(source.calls).toEqual(expect.arrayContaining(['captures.retry f', 'captures.retry r'])));
   });
 
-  it('no Retry on sent, queued or server-only rows, nor after a rejected token', async () => {
+  it('no Retry on sent or server-only rows, nor after a rejected token', async () => {
     mount({
-      captures: [
-        local('d', 4),
-        local('s', 3, { state: 'sent', jobId: 'j1' }),
-        local('q', 2, { state: 'queued' }),
-        local('u', 1, { state: 'unauthorized' }),
-      ],
+      captures: [local('d', 4), local('s', 3, { state: 'sent', jobId: 'j1' }), local('u', 1, { state: 'unauthorized' })],
       recent: [job('j8', 5, { status: 'failed' })],
     });
-    for (const t of ['Page d', 'Page s', 'Page q', 'Page u', 'https://example.test/j8']) {
+    for (const t of ['Page d', 'Page s', 'Page u', 'https://example.test/j8']) {
       expect(within(await row(t)).queryByRole('button', { name: 'Retry' })).toBeNull();
     }
+  });
+
+  it('a queued capture offers Retry and Discard, each told apart by its row title', async () => {
+    const { source } = mount({
+      captures: [local('q', 2, { state: 'queued', error: 'server unreachable' }), local('f', 1, { state: 'failed', error: 'boom' })],
+    });
+    const q = await row('Page q');
+    const retry = within(q).getByRole('button', { name: 'Retry' });
+    expect(document.getElementById(retry.getAttribute('aria-describedby')!)?.textContent).toBe('Page q');
+    expect(within(q).getByRole('button', { name: 'Discard' }).dataset.variant).toBe('destructive');
+    fireEvent.click(retry);
+    await waitFor(() => expect(source.calls).toContain('captures.retry q'));
+    fireEvent.click(within(await row('Page q')).getByRole('button', { name: 'Discard' }));
+    await waitFor(() => expect(source.calls).toContain('captures.discard q'));
   });
 
   it('a capture the server failed offers Retry and Discard', async () => {

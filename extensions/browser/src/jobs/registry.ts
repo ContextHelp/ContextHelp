@@ -13,7 +13,7 @@ import type { StorageAdapter } from '@exo/types';
 import { InvalidTransition, originOf, type CaptureStore, type ResendStamp } from '../models/captures';
 import type { DailyLimitResult } from '../models/daily-limit';
 import type { DayCounter } from '../models/day-counter';
-import { CAPTURE_SUBMIT, captureIdOf, captureSubmitJob, type CaptureSubmitDeps } from './capture-submit';
+import { CAPTURE_SUBMIT, captureIdOf, captureSubmitJob, submitCapture, type CaptureSubmitDeps } from './capture-submit';
 import { MAX_RETRY_DELAY_MS, RETRY_MIN_DELAY_MS } from './retry-delay';
 import { CAPTURE_POLL, createCapturePoll, scheduleStore } from './job-poll';
 
@@ -123,16 +123,21 @@ export function createCaptureJobs({
     }
   }
 
-  // Drains run one at a time: an alarm can fire while one is in progress.
+  // Drains, and the tries and discards a user asks for, run one at a time:
+  // an alarm can fire while one is in progress.
   let chain: Promise<unknown> = Promise.resolve();
+  function serial<T>(fn: () => Promise<T>): Promise<T> {
+    const run = chain.then(fn);
+    chain = run.catch(() => undefined);
+    return run;
+  }
   function drain(): Promise<DrainResult> {
-    const run = chain.then(async () => {
+    const run = serial(async () => {
       await reconcile();
       const result = await runtime.drain();
       await reconcile();
       return result;
     });
-    chain = run.catch(() => undefined);
     // A capture sent (or settled) by this drain turns the poll on (or off).
     void run.then(
       () => poll.sync(),
@@ -177,16 +182,25 @@ export function createCaptureJobs({
     },
 
     /**
-     * User retry of a failed or rejected capture: same key, new round of
+     * User retry. A failed or rejected capture: same key, new round of
      * tries. A capture the server failed (it has a job id: only a 202 sets
      * one) is re-run by the server on replay, so it takes one from its
      * server's daily limit; refused -> still failed, nothing sent. One that
-     * never reached the server is not counted again.
+     * never reached the server is not counted again. A queued capture
+     * (waiting for its next try) gets one try now, never alongside a drain,
+     * counted at submit already: the same checks as any try, so one staged
+     * for another server is held, not sent. Still unreachable, it stays
+     * queued and its waiting try keeps its time. Held and every other state
+     * are refused: a held capture is sent by resend only.
      */
     retry(captureId: string): Promise<DailyLimitResult> {
       return captures.exclusive(captureId, async () => {
         const c = await captures.get(captureId);
         if (!c) throw new Error(`capture: ${captureId} not found`);
+        if (c.state === 'queued') {
+          await serial(() => submitCapture({ captures, connect, now }, captureId).catch(() => undefined));
+          return { ok: true };
+        }
         if (c.state !== 'failed' && c.state !== 'rejected') throw new InvalidTransition(c.state, 'queued');
         let taken: DailyLimitResult = { ok: true };
         if (c.state === 'failed' && c.jobId) {
@@ -197,6 +211,15 @@ export function createCaptureJobs({
         await enqueue(captureId);
         return taken;
       });
+    },
+
+    /**
+     * Drop a capture and its body, never alongside a drain: a queued
+     * capture is not removed while a try is sending it, and its waiting try
+     * finds nothing to send. A sent capture is refused (the store's rule).
+     */
+    discard(captureId: string): Promise<void> {
+      return serial(() => captures.discard(captureId, { queued: true }));
     },
 
     /**

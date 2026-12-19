@@ -54,7 +54,7 @@ function world(defaultProfile: string) {
     });
   const captures = createCaptureStore({ adapter: createMemoryStorageAdapter(), now: clock.now });
   const sent = async (): Promise<DailyLimitResult> => ({ ok: true });
-  const jobs = { submit: sent, retry: sent, resend: sent };
+  const jobs = { submit: sent, retry: sent, resend: sent, discard: async () => undefined };
   const tabInfo = { get: async () => ({ url: PAGE.url, incognito: false }) };
   const capture = new CaptureWorker({
     captures,

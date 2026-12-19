@@ -186,6 +186,8 @@ test('rows: Sent with Open in ctxt, Queued and Failed with their actions, in Tod
 
   await expect(statusOf(queued)).toHaveText('Queued');
   await expect(openAction(queued)).toHaveCount(0);
+  await expect(queued.getByRole('button', { name: 'Retry' })).toBeVisible();
+  await expect(queued.getByRole('button', { name: 'Discard' })).toBeVisible();
 
   // A capture this device did not send: the server's job, ten months back.
   const earlier = panel.getByRole('list', { name: 'Earlier' }).getByRole('listitem');
@@ -207,6 +209,10 @@ test('rows: Sent with Open in ctxt, Queued and Failed with their actions, in Tod
   server.proxy.intercept(undefined);
   await failed.getByRole('button', { name: 'Discard' }).click();
   await expect(failed).toHaveCount(0);
+
+  // Retry sends the queued capture now, with the server reachable again.
+  await queued.getByRole('button', { name: 'Retry' }).click();
+  await expect(statusOf(queued)).toHaveText('Sent', { timeout: 30_000 });
 });
 
 test('empty, then a search with no results and Clear search', async ({ extension, server, origin, page }) => {
