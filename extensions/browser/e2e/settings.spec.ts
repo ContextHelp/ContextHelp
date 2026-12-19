@@ -88,6 +88,91 @@ test('Open ctxt in: Side panel and Window tiles; arrows move the choice; saved',
   await expect(rows(options).nth(2)).toHaveAccessibleDescription('Window');
 });
 
+test("Defaults: Stance style tiles and their previews take the design's sizes, fills and lines", async ({ extension }) => {
+  const options = await optionsPage(extension);
+  await settingsPage(options, 'Defaults');
+  const group = options.getByRole('radiogroup', { name: 'Stance style' });
+  await expect(group.getByRole('radio')).toHaveCount(5);
+  const got = await group.evaluate((root) => {
+    // A token's (or colour expression's) computed value, for comparison.
+    const probe = (bg: string) => {
+      const p = document.createElement('div');
+      p.style.background = bg;
+      document.body.append(p);
+      const v = getComputedStyle(p).backgroundColor;
+      p.remove();
+      return v;
+    };
+    const px = (v: string) => Math.round(parseFloat(v) * 100) / 100;
+    const box = (el: Element) => {
+      const s = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return {
+        w: px(String(r.width)),
+        h: px(String(r.height)),
+        bg: s.backgroundColor,
+        border: `${px(s.borderTopWidth)} ${s.borderTopStyle} ${s.borderTopColor}`,
+        radius: px(s.borderTopLeftRadius),
+        pad: [s.paddingTop, s.paddingRight, s.paddingBottom, s.paddingLeft].map(px).join(' '),
+        gap: px(s.rowGap),
+        // Tailwind's no-shadow is transparent layers: none drawn.
+        shadow: s.boxShadow.split(/,(?![^(]*\))/).every((l) => l.includes('rgba(0, 0, 0, 0)')) ? 'none' : s.boxShadow,
+      };
+    };
+    const tiles = Array.from(root.querySelectorAll(':scope > [role=radio]'));
+    const label = (t: Element) => {
+      const s = getComputedStyle(t.querySelector('[data-part=label]')!);
+      return `${s.fontSize}/${s.lineHeight} ${s.fontWeight}`;
+    };
+    const cells = (t: Element) => Array.from(t.querySelectorAll('[data-slot=rating-preview] > [data-slot=rating-item]'));
+    const preview = (t: Element) => getComputedStyle(t.querySelector('[data-slot=rating-preview]')!).columnGap;
+    const svg = (c: Element) => {
+      const r = c.querySelector('svg')!.getBoundingClientRect();
+      return `${r.width}x${r.height}`;
+    };
+    return {
+      tokens: { info: probe('var(--info-bg)'), ring: probe('var(--ring)'), border: probe('var(--border)'), raised: probe('var(--raised)'), card: probe('var(--card)'), secondary: probe('var(--secondary)') },
+      group: { dir: getComputedStyle(root).flexDirection, gap: px(getComputedStyle(root).rowGap) },
+      tiles: tiles.map((t) => ({ ...box(t), label: label(t), bar: getComputedStyle(t, '::after').content, preview: preview(t) })),
+      thumbs: cells(tiles[0]).map((c) => ({ ...box(c), svg: svg(c) })),
+      face: cells(tiles[1]).map((c) => ({ ...box(c), svg: svg(c) })),
+      swatch: cells(tiles[2]).map((c) => ({ ...box(c), svg: svg(c) })),
+      emoji: cells(tiles[3]).map((c) => ({ ...box(c), font: `${getComputedStyle(c).fontSize}/${getComputedStyle(c).lineHeight}` })),
+      iconLabel: cells(tiles[4]).map((c) => ({
+        ...box(c),
+        dir: getComputedStyle(c).flexDirection,
+        svg: svg(c),
+        label: label(c),
+        tint: probe(`color-mix(in srgb, ${getComputedStyle(c).getPropertyValue('--exo-rating-stroke')} 15%, transparent)`),
+      })),
+    };
+  });
+  const t = got.tokens;
+  // The radio group: tiles in a column, 8 apart.
+  expect(got.group).toEqual({ dir: 'column', gap: 8 });
+  // Picked (thumbs and faces, the default): info fill, 2px ring line, r12, label 12/16 600, no bar.
+  const [picked, ...others] = got.tiles;
+  expect(picked).toMatchObject({ w: 202, bg: t.info, border: `2 solid ${t.ring}`, radius: 12, pad: '12 6 10 6', gap: 8, shadow: 'none', label: '12px/16px 600', bar: 'none', preview: '4px' });
+  // The others: white, 1px line, label 12/16 500; Icon and label spans the field.
+  for (const o of others.slice(0, 3)) {
+    expect(o).toMatchObject({ w: 202, bg: t.secondary, border: `1 solid ${t.border}`, radius: 12, pad: '12 6 10 6', gap: 8, shadow: 'none', label: '12px/16px 500', preview: '4px' });
+  }
+  expect(others[3]).toMatchObject({ bg: t.secondary, border: `1 solid ${t.border}`, radius: 12, pad: '12 6 10 6', label: '12px/16px 500' });
+  expect(others[3].w).toBeGreaterThan(300);
+  // Preview cells: 32x32 r8 with the line, 16px icons; thumbs on white, faces and emoji on the surface.
+  for (const c of got.thumbs) expect(c).toMatchObject({ w: 32, h: 32, radius: 8, border: `1 solid ${t.border}`, bg: t.raised, svg: '16x16' });
+  for (const c of got.face) expect(c).toMatchObject({ w: 32, h: 32, radius: 8, border: `1 solid ${t.border}`, bg: t.card, svg: '16x16' });
+  for (const c of got.emoji) expect(c).toMatchObject({ w: 32, h: 32, radius: 8, border: `1 solid ${t.border}`, bg: t.card, font: '16px/20px' });
+  // Swatch: 32x24 r6, no line, 14px icons.
+  for (const c of got.swatch) expect(c).toMatchObject({ w: 32, h: 24, radius: 6, svg: '14x14' });
+  for (const c of got.swatch) expect(c.border.startsWith('0 ')).toBe(true);
+  // Icon and label: py 6 / px 12, r8, the line, the stance at 15%, icon over label, 4 apart.
+  for (const c of got.iconLabel) {
+    expect(c).toMatchObject({ pad: '6 12 6 12', radius: 8, border: `1 solid ${t.border}`, gap: 4, dir: 'column', svg: '16x16', label: '12px/16px 500' });
+    expect(c.bg).toBe(c.tint);
+  }
+});
+
 test('Privacy: lookups, domains as chips, the four presets, review of queued captures on; all kept after a reload', async ({ extension }) => {
   const options = await optionsPage(extension);
   await settingsPage(options, 'Privacy');
