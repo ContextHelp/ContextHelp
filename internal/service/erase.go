@@ -73,37 +73,16 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		DeletedIDs: []string{},
 	}
 
-	roots, _, err := drv.Objects().List(ctx, storage.ObjectFilter{
-		SourceKey: sourceKey,
-		Status:    storage.ObjectStatusAll,
-	})
+	plan, err := planEraseBySource(ctx, drv, sourceKey)
 	if err != nil {
-		return nil, fmt.Errorf("erase by source %q: list matches: %w", sourceKey, err)
-	}
-
-	rootSet := make(map[string]bool, len(roots))
-	for _, r := range roots {
-		res.MatchedIDs = append(res.MatchedIDs, r.ID)
-		rootSet[r.ID] = true
-	}
-
-	// Cycle-safe BFS over incoming derives_from / discovered_by edges.
-	closureOrder, closureSet, err := collectDerivedClosure(ctx, drv.Edges(), res.MatchedIDs)
-	if err != nil {
-		return nil, fmt.Errorf("erase by source %q: collect derived: %w", sourceKey, err)
-	}
-
-	// Find affected entity pages referencing any object in closureSet.
-	affectedPages, err := findAffectedEntityPages(ctx, drv.Objects(), closureSet)
-	if err != nil {
-		return nil, fmt.Errorf("erase by source %q: find entity pages: %w", sourceKey, err)
-	}
-
-	// All-or-nothing hold pre-check across roots, derived objects, and affected pages.
-	if err := checkClosureHolds(ctx, drv.Holds(), closureOrder, affectedPages); err != nil {
 		return nil, err
 	}
-	notePages := erasedPages(ctx, drv.Objects(), closureOrder, sourceKey)
+	closureOrder, closureSet, affectedPages, notePages := plan.closureOrder, plan.closureSet, plan.affectedPages, plan.notePages
+	rootSet := make(map[string]bool, len(plan.roots))
+	for _, id := range plan.roots {
+		res.MatchedIDs = append(res.MatchedIDs, id)
+		rootSet[id] = true
+	}
 	if res.PageNotesDeleted, err = s.eraseNotesFirst(ctx, notePages); err != nil {
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
@@ -159,6 +138,71 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 
 	s.logErasureAudit(ctx, opts, res)
 	return res, nil
+}
+
+// erasePlan is what an erasure by source key would delete: the matched
+// objects, their derived closure (delete order and set), the entity
+// pages that reference it and the pages whose set notes go with it.
+type erasePlan struct {
+	roots         []string
+	closureOrder  []string
+	closureSet    map[string]bool
+	affectedPages []*storage.KnowledgeObject
+	notePages     []string
+}
+
+// planEraseBySource reads what erasing sourceKey would delete and
+// refuses, nothing deleted, while any of it is held (checkClosureHolds:
+// an error wrapping storage.ErrObjectHeld).
+func planEraseBySource(ctx context.Context, drv storage.StorageDriver, sourceKey string) (erasePlan, error) {
+	roots, _, err := drv.Objects().List(ctx, storage.ObjectFilter{
+		SourceKey: sourceKey,
+		Status:    storage.ObjectStatusAll,
+	})
+	if err != nil {
+		return erasePlan{}, fmt.Errorf("erase by source %q: list matches: %w", sourceKey, err)
+	}
+	p := erasePlan{roots: make([]string, 0, len(roots))}
+	for _, r := range roots {
+		p.roots = append(p.roots, r.ID)
+	}
+	// Cycle-safe BFS over incoming derives_from / discovered_by edges.
+	if p.closureOrder, p.closureSet, err = collectDerivedClosure(ctx, drv.Edges(), p.roots); err != nil {
+		return erasePlan{}, fmt.Errorf("erase by source %q: collect derived: %w", sourceKey, err)
+	}
+	// Find affected entity pages referencing any object in closureSet.
+	if p.affectedPages, err = findAffectedEntityPages(ctx, drv.Objects(), p.closureSet); err != nil {
+		return erasePlan{}, fmt.Errorf("erase by source %q: find entity pages: %w", sourceKey, err)
+	}
+	// All-or-nothing hold pre-check across roots, derived objects, and affected pages.
+	if err := checkClosureHolds(ctx, drv.Holds(), p.closureOrder, p.affectedPages); err != nil {
+		return erasePlan{}, err
+	}
+	p.notePages = erasedPages(ctx, drv.Objects(), p.closureOrder, sourceKey)
+	return p, nil
+}
+
+// CheckEraseBySourceKey reports, deleting nothing, whether
+// EraseBySourceKey of sourceKey would be refused by a hold: on a
+// matched or derived object or an affected entity page
+// (checkClosureHolds), or on the set note of a page it would erase
+// (checkPageNoteHolds: the page key or any capture of the page). The
+// error wraps storage.ErrObjectHeld. A caller erasing several source
+// keys as one checks every key first, so a hold on a later key's page
+// leaves the earlier keys whole.
+func (s *Service) CheckEraseBySourceKey(ctx context.Context, sourceKey string) error {
+	sourceKey = strings.TrimSpace(sourceKey)
+	if sourceKey == "" {
+		return fmt.Errorf("%w: source_key is required", ErrInvalidSubmission)
+	}
+	plan, err := planEraseBySource(ctx, s.Store(ctx), sourceKey)
+	if err != nil {
+		return err
+	}
+	if err := s.checkPageNoteHolds(ctx, plan.notePages); err != nil {
+		return fmt.Errorf("erase by source %q: %w", sourceKey, err)
+	}
+	return nil
 }
 
 // writeTombstone records that sourceKey was erased, by opts.Source
