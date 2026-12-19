@@ -74,11 +74,11 @@ export function LookupsOff({ capturedHere, turnOn, openSettings }: LookupsOffPro
           size="sm"
           aria-expanded={why}
           aria-controls={why ? `${ids}-why` : undefined}
-          className="h-6 gap-1 self-start px-0 text-small"
+          className="h-6 gap-1 self-start px-0 text-small has-[>svg]:px-0"
           onClick={() => setWhy((w) => !w)}
         >
           Why?
-          {why ? <ChevronUp aria-hidden className="size-3.5" /> : <ChevronDown aria-hidden className="size-3.5" />}
+          {why ? <ChevronUp aria-hidden strokeWidth={2.2} className="size-3.5" /> : <ChevronDown aria-hidden strokeWidth={2.2} className="size-3.5" />}
         </Button>
         {why && (
           <p id={`${ids}-why`} className="rounded-md bg-info-bg px-2.5 py-[9px] text-label leading-[17px] text-foreground">
