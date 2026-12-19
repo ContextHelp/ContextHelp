@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -123,4 +124,71 @@ func TestFederationAccept_DropFailureKeepsTheBatchGoing(t *testing.T) {
 	require.Equal(t, 1, n, "the object after the failed drop was not stored")
 	_, err = drv.Objects().Get(ctx, "after-1")
 	require.NoError(t, err)
+}
+
+// failingGet is a store where looking up object id fails while fail is
+// set, as a transient read error does.
+type failingGet struct {
+	storage.StorageDriver
+	id   string
+	fail *bool
+}
+
+func (d failingGet) Objects() storage.ObjectStore {
+	return failingGetObjects{d.StorageDriver.Objects(), d.id, d.fail}
+}
+
+type failingGetObjects struct {
+	storage.ObjectStore
+	id   string
+	fail *bool
+}
+
+func (o failingGetObjects) Get(ctx context.Context, id string) (*storage.KnowledgeObject, error) {
+	if id == o.id && *o.fail {
+		return nil, errors.New("database is locked")
+	}
+	return o.ObjectStore.Get(ctx, id)
+}
+
+// A batch whose encrypted object could not be looked up stores the rest
+// and fails, so the pusher sends it again; the resend stores the
+// encrypted object and settles: the edge to it from an object the first
+// accept stored is held once, its endpoints both stored, and the resend
+// does not fail on it.
+func TestFederationAccept_ResendAfterAFailedLookupSettles(t *testing.T) {
+	drv := storageutil.NewTestDriver(t)
+	fail := true
+	svc := serviceOn(t, failingGet{drv, "sealed-1", &fail})
+	ctx := ownerCtx()
+	now := time.Now().UTC()
+	sealed := storage.KnowledgeObject{
+		ID: "sealed-1", Type: "text", RawContent: "ctxt:enc:v1:c2VhbGVk", Source: "peer://x",
+		Encrypted: true, CreatedAt: now, UpdatedAt: now,
+	}
+	before := storage.KnowledgeObject{
+		ID: "before-1", Type: "text", RawContent: "before", Source: "peer://x", ContentHash: "before-hash", CreatedAt: now, UpdatedAt: now,
+	}
+	edge := storage.Edge{ID: "edge-1", FromType: storage.EdgeEndpointObject, FromID: "before-1",
+		ToType: storage.EdgeEndpointObject, ToID: "sealed-1", EdgeType: "related", Weight: 1, CreatedAt: now}
+	batch := func() ([]storage.KnowledgeObject, []storage.Edge) {
+		return []storage.KnowledgeObject{before, sealed}, []storage.Edge{edge}
+	}
+
+	objs, edges := batch()
+	_, err := svc.FederationAccept(ctx, objs, edges, nil)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "sealed-1")
+
+	fail = false
+	objs, edges = batch()
+	n, err := svc.FederationAccept(ctx, objs, edges, nil)
+	require.NoError(t, err, "the resend failed")
+	require.Equal(t, 1, n, "the resend did not store the encrypted object")
+	_, err = drv.Objects().Get(ctx, "sealed-1")
+	require.NoError(t, err)
+	held, err := drv.Edges().ListFrom(ctx, storage.EdgeEndpointObject, "before-1")
+	require.NoError(t, err)
+	require.Len(t, held, 1)
+	require.Equal(t, "sealed-1", held[0].ToID)
 }

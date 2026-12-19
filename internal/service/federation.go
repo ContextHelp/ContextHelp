@@ -90,7 +90,12 @@ func (s *Service) FederationAccept(
 			if insertedEdges[e.ID] {
 				continue
 			}
-			if err := edgeStore.Create(ctx, e); err != nil {
+			// An edge already stored is present, as an object is: a
+			// batch that failed part-way is sent again whole, and an
+			// object the first accept stored may hold an edge to one it
+			// skipped (pointing at it until the resend stores it), which
+			// the resend brings again with that object.
+			if err := edgeStore.Create(ctx, e); err != nil && !errors.Is(err, storage.ErrAlreadyExists) {
 				return created, fmt.Errorf("federation accept: create edge %q: %w", e.ID, err)
 			}
 			insertedEdges[e.ID] = true
