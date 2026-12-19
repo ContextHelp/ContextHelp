@@ -1161,6 +1161,28 @@ describe('capture form: Selection tab', () => {
     expect((submitButton('Capture selection') as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it('nothing selected: the prompt only, no hints, note, stance or related (as Element before a pick)', async () => {
+    const w = setup();
+    w.selected.peek = { text: '', length: 0 };
+    await ready();
+    pickTab('Selection');
+    await screen.findByRole('region', { name: 'Select text on the page' });
+    expect(screen.queryByRole('combobox', { name: 'Hints' })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: /^Note/ })).toBeNull();
+    expect(screen.queryByRole('radiogroup', { name: /^Stance/ })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Related' })).toBeNull();
+  });
+
+  it('text selected: hints, note and stance under it', async () => {
+    setup();
+    await ready();
+    pickTab('Selection');
+    await screen.findByRole('region', { name: 'Selected text' });
+    expect(screen.getByRole('combobox', { name: 'Hints' })).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: /^Note/ })).toBeTruthy();
+    expect(screen.getByRole('radiogroup', { name: /^Stance/ })).toBeTruthy();
+  });
+
   it('before the first read answers: loading, submit off until the text is there', async () => {
     const w = setup();
     let answer = () => undefined as void;

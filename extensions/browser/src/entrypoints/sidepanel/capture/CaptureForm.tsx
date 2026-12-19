@@ -375,8 +375,10 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
   // page could be read); elements, all picked on the shown page.
   const elementsHere = elements.length > 0 && elements.every((e) => pickedOn(e, page));
   const label = submitLabel(kind, { staged: elements.length, picking }, view, page?.captureUrl);
-  // The Element tab asks for hints, a note and a stance once something is staged and picking is done.
-  const fields = kind !== 'element' || (elements.length > 0 && !picking);
+  // Element asks for hints, a note and a stance once something is staged and
+  // picking is done; Selection once there is text to send (the prompt alone before).
+  const fields =
+    kind === 'element' ? elements.length > 0 && !picking : kind === 'selection' ? selectionSendable(peek) : true;
   const ready =
     !!page?.captureUrl &&
     page.tabId !== undefined &&

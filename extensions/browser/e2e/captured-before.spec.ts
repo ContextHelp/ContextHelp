@@ -142,6 +142,10 @@ test('Selection tab: nothing selected, a one-off quote, a long one trimmed with 
   // Nothing selected: the empty state, and nothing to capture.
   await expect(panel.getByRole('region', { name: 'Select text on the page' })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Capture selection' })).toBeDisabled();
+  // The prompt only: no hints, note, stance or related until text is selected.
+  for (const [role, name] of [['combobox', 'Hints'], ['combobox', /^Note/], ['radiogroup', /^Stance/], ['region', 'Related']] as const) {
+    await expect(panel.getByRole(role, { name })).toHaveCount(0);
+  }
   await picture(panel, info, 'Selection-tab-nothing-selected');
 
   // A one-off quote.
@@ -150,6 +154,7 @@ test('Selection tab: nothing selected, a one-off quote, a long one trimmed with 
   await expect(quote).toContainText('Apples grow on trees.');
   await expect(panel.getByText('One-off quote. Nothing stays marked on the page.', { exact: false })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Capture selection' })).toBeEnabled();
+  await expect(panel.getByRole('combobox', { name: 'Hints' })).toBeVisible();
   await picture(panel, info, 'Selection-tab-text-selected-one-off-quote');
   await picture(panel, info, 'Dark-Selection-tab-text-selected', 'dark');
 
