@@ -70,6 +70,8 @@ test('a page captured from the panel shows as captured before when the panel ope
   await picture(panel, info, 'Page-tab-seen-before-button-reads-Update');
   await picture(panel, info, 'Dark-Page-tab-seen-before-Update', 'dark');
 
+  // Closed, Details is drawn 30 tall (7 + its 16px line + 7).
+  expect((await banner.getByRole('button', { name: 'Details' }).boundingBox())!.height).toBe(30);
   // Details: the capture and its mention; the toggle keeps focus.
   await banner.getByRole('button', { name: 'Details' }).click();
   await expect(banner.getByRole('button', { name: 'Hide details' })).toBeFocused();
@@ -91,6 +93,20 @@ test('a page captured from the panel shows as captured before when the panel ope
     return { title: title.top - box.top, summary: summary.top - box.top, hideRight: box.right - text.right };
   });
   expect(at).toEqual({ title: 13, summary: 41, hideRight: 13 });
+  // The white details panel as drawn: padding 10, 8 between every part; label lines 16, the
+  // capture row 22 (its chip: a 16px line in 2px padding and a 1px edge), the mention chips 22.
+  const inner = await banner.evaluate((b) => {
+    const list = b.querySelector('[aria-label="Captures from this page"]')!;
+    const panel = list.parentElement!.getBoundingClientRect();
+    const rel = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return [Math.round(r.top - panel.top), Math.round(r.height)];
+    };
+    const heads = Array.from(list.parentElement!.querySelectorAll('[aria-level="3"]'));
+    const chips = b.querySelector('[aria-label="Mentions"]')!;
+    return { captures: rel(heads[0]), row: rel(list.firstElementChild!), mentions: rel(heads[1]), chips: rel(chips) };
+  });
+  expect(inner).toEqual({ captures: [10, 16], row: [34, 22], mentions: [64, 16], chips: [88, 22] });
   await picture(panel, info, 'Page-tab-seen-before-detail-expanded-captures-mentions-related');
 
   // Update sends the page again under the same key: still one object.

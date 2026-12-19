@@ -53,7 +53,7 @@ export interface CapturedBeforeProps {
 
 /** Secondary text on the raised details panel: the design's value light, the stronger value dark (the design's is under 4.5:1 there). */
 const ON_PANEL = 'text-muted-foreground-raised';
-const SUB = `text-label font-semibold ${ON_PANEL}`;
+const SUB = `text-label/4 font-semibold ${ON_PANEL}`;
 
 /**
  * The Page tab's "Captured before" banner: when the page was captured and
@@ -85,7 +85,8 @@ export function CapturedBefore({ object, total, keyed, now }: CapturedBeforeProp
         'gap-1 px-1 text-success hover:bg-raised hover:text-success active:bg-raised',
         // Open, in the title row: its 24px hit height overhangs by 4px each way (the row keeps the
         // title's 18px line) and the text ends at the banner's padding, as drawn.
-        open ? '-my-1 h-auto min-h-6 px-0 py-0 text-label' : 'h-8 text-small/4',
+        // Closed, under the text: 30 tall, 7 above and below its 16px line.
+        open ? '-my-1 h-auto min-h-6 px-0 py-0 text-label' : 'h-[30px] text-small/4',
       )}
       onClick={() => {
         toggled.current = true;
@@ -127,14 +128,14 @@ function Details({ id, object, keyed, mentions, now }: { id: string; object: Kno
     <div id={id} className="flex flex-col gap-2.5">
       <div className="flex min-w-0 flex-col gap-2 rounded-md bg-raised p-2.5">
         <CardTitle role="heading" aria-level={3} className={SUB}>Captures from this page</CardTitle>
-        <div role="list" aria-label="Captures from this page" className="flex min-w-0 flex-col gap-1.5">
+        <div role="list" aria-label="Captures from this page" className="flex min-w-0 flex-col gap-2">
           <div role="listitem" className="flex min-w-0 items-center gap-2">
             <Chip>{keyed ? 'page' : row.type}</Chip>
             <Button
               type="button"
               variant={null}
               size={null}
-              className="block min-h-6 min-w-0 shrink grow basis-0 justify-start truncate rounded-sm text-left font-serif text-small leading-6 font-medium text-foreground hover:underline focus-visible:focus-ring"
+              className="block min-w-0 shrink grow basis-0 justify-start truncate rounded-sm text-left font-serif text-small leading-4 font-medium text-foreground hover:underline focus-visible:focus-ring"
               onClick={() => navigate({ kind: 'object', id: object.id })}
             >
               {row.title}
@@ -161,7 +162,7 @@ function Details({ id, object, keyed, mentions, now }: { id: string; object: Kno
                     type="button"
                     variant={null}
                     size={null}
-                    className="h-auto min-h-6 rounded-full bg-info-bg px-2 py-[3px] text-label font-medium text-foreground hover:underline focus-visible:focus-ring"
+                    className="h-auto rounded-full bg-info-bg px-2 py-[3px] text-label/4 font-medium text-foreground hover:underline focus-visible:focus-ring"
                     onClick={() => navigate({ kind: 'entity', slug })}
                   >
                     {mentionLabel(slug)}
@@ -177,7 +178,7 @@ function Details({ id, object, keyed, mentions, now }: { id: string; object: Kno
             {related.isLoading ? (
               <Skeleton role="status" aria-label="Loading related" className="h-4 w-full" />
             ) : (
-              <div role="list" aria-label="Related" className="flex min-w-0 flex-col gap-1.5">
+              <div role="list" aria-label="Related" className="flex min-w-0 flex-col gap-2">
                 {relatedRows.map((o) => {
                   const r = toObjectSummary(o);
                   return (
@@ -186,7 +187,7 @@ function Details({ id, object, keyed, mentions, now }: { id: string; object: Kno
                         type="button"
                         variant={null}
                         size={null}
-                        className="block min-h-6 max-w-full truncate rounded-sm text-left font-serif text-small leading-6 font-normal text-foreground hover:underline focus-visible:focus-ring"
+                        className="block max-w-full truncate rounded-sm text-left font-serif text-small leading-4 font-normal text-foreground hover:underline focus-visible:focus-ring"
                         onClick={() => navigate({ kind: 'object', id: o.id })}
                       >
                         {r.title} <span className={ON_PANEL}>· {relativeTime(o.created_at, now)}</span>
@@ -214,7 +215,7 @@ function Details({ id, object, keyed, mentions, now }: { id: string; object: Kno
 }
 
 const Chip = ({ children }: { children: string }) => (
-  <span className="shrink-0 rounded-full border border-border bg-card px-2 py-0.5 font-mono text-caption font-medium text-foreground">
+  <span className="shrink-0 rounded-full border border-border bg-card px-2 py-0.5 font-mono text-caption/4 font-medium text-foreground">
     {children}
   </span>
 );
