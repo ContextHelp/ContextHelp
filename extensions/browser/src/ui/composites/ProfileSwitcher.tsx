@@ -97,9 +97,10 @@ export function ProfileSwitcher({
           <TooltipTrigger asChild>
             <span data-slot="saving-to" className={cn('flex min-w-0', className)}>
               <DropdownMenuTrigger asChild>
+                {/* The primitive pads a button holding an icon 12px each side (has-[>svg]:px-3): the design's 10 / 8 under the same condition. */}
                 <Button
                   variant="outline"
-                  className="group/press h-10 max-w-full min-w-0 justify-start gap-2 bg-transparent pr-2 pl-2.5 text-left font-normal"
+                  className="group/press h-10 max-w-full min-w-0 justify-start gap-2 bg-transparent pr-2 pl-2.5 text-left font-normal has-[>svg]:pr-2 has-[>svg]:pl-2.5"
                   aria-keyshortcuts={shortcut ? ariaShortcut(shortcut) : undefined}
                 >
                   <span className="flex min-w-0 flex-col">
