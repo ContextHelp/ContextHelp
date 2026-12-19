@@ -67,11 +67,19 @@ type EraseResult struct {
 // note step. Any other caller's erasure deletes only what its scoped
 // store shows it, never a note, meets no hold on a note, and counts no
 // note in PageNotesDeleted.
+//
+// Only a context acting for the access authority erases under the
+// authority's source; any other caller erases as the operator.
 func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOptions) (*EraseResult, error) {
 	sourceKey := strings.TrimSpace(opts.SourceKey)
 	if sourceKey == "" {
 		return nil, fmt.Errorf("%w: source_key is required", ErrInvalidSubmission)
 	}
+	src, erasedBy, err := actingAs(ctx, opts.Source, opts.ErasedBy)
+	if err != nil {
+		return nil, err
+	}
+	opts.Source, opts.ErasedBy = src, erasedBy
 	drv := s.Store(ctx)
 	res := &EraseResult{
 		SourceKey:  sourceKey,

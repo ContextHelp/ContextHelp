@@ -19,6 +19,12 @@ const CodeNotFound = "NOT_FOUND"
 // whole, never a row, so the answer confirms nothing about any row.
 const CodeNotShared = "NOT_SHARED"
 
+// CodeNotAuthority is the error code of a 403 when a caller that is not
+// the access authority asks to act under the authority's source (a hold
+// placed or released, or an erasure, with source=bos) or names the
+// authority as the actor. Nothing is changed.
+const CodeNotAuthority = "NOT_AUTHORITY"
+
 // notSharedMessage is the body of every NOT_SHARED answer.
 const notSharedMessage = "not shared with this principal"
 

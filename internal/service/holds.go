@@ -50,6 +50,8 @@ type ReleaseHoldOptions struct {
 
 // PlaceHold validates and places an active hold on an object (by ObjectID)
 // or all objects matching SourceKey. Returns the placed hold record(s).
+// Only a context acting for the access authority places a hold under the
+// authority's source; any other caller places operator holds.
 func (s *Service) PlaceHold(ctx context.Context, opts PlaceHoldOptions) ([]storage.ObjectHold, error) {
 	holdID := strings.TrimSpace(opts.HoldID)
 	reason := strings.TrimSpace(opts.Reason)
@@ -64,13 +66,9 @@ func (s *Service) PlaceHold(ctx context.Context, opts PlaceHoldOptions) ([]stora
 	if objID == "" && srcKey == "" {
 		return nil, fmt.Errorf("%w: object_id or source_key is required", ErrInvalidHold)
 	}
-	src := strings.TrimSpace(opts.Source)
-	if src == "" {
-		src = defaultOperatorSource
-	}
-	placedBy := strings.TrimSpace(opts.PlacedBy)
-	if placedBy == "" {
-		placedBy = src
+	src, placedBy, err := actingAs(ctx, opts.Source, opts.PlacedBy)
+	if err != nil {
+		return nil, err
 	}
 
 	drv := s.Store(ctx)
@@ -106,8 +104,11 @@ func (s *Service) PlaceHold(ctx context.Context, opts PlaceHoldOptions) ([]stora
 }
 
 // ReleaseHold releases matching active hold(s) after verifying authority:
-// a hold placed by a non-operator authority (such as "bos") can only be
-// released by that same authority.
+// only the access authority releases a hold it placed. The authority's
+// source is honored only from a context acting for the authority
+// (WithAuthority); any other caller acts as the operator, and asking for
+// the authority's source is refused with ErrNotAuthority before any hold
+// is looked up.
 func (s *Service) ReleaseHold(ctx context.Context, opts ReleaseHoldOptions) (int, error) {
 	holdID := strings.TrimSpace(opts.HoldID)
 	if holdID == "" {
@@ -115,13 +116,9 @@ func (s *Service) ReleaseHold(ctx context.Context, opts ReleaseHoldOptions) (int
 	}
 	objID := strings.TrimSpace(opts.ObjectID)
 	srcKey := strings.TrimSpace(opts.SourceKey)
-	src := strings.TrimSpace(opts.Source)
-	if src == "" {
-		src = defaultOperatorSource
-	}
-	releasedBy := strings.TrimSpace(opts.ReleasedBy)
-	if releasedBy == "" {
-		releasedBy = src
+	src, releasedBy, err := actingAs(ctx, opts.Source, opts.ReleasedBy)
+	if err != nil {
+		return 0, err
 	}
 	reason := strings.TrimSpace(opts.Reason)
 	if len(reason) > maxHoldReasonLen {

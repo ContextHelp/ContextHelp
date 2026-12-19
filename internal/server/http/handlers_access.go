@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"errors"
 	"io"
 	"log/slog"
@@ -12,6 +13,7 @@ import (
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/bosaccess"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -117,21 +119,65 @@ func (a accessRoutes) route(method, pattern string, next http.HandlerFunc) http.
 func (a accessRoutes) guard(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		rcpt := sharing.ReceiptFrom(r.Context())
-		if a.rc.AccessPrincipal == "" || a.rc.AccessScope == "" {
+		switch authorityOf(r.Context(), a.rc) {
+		case authorityUnconfigured:
 			rcpt.Refuse(sharing.CheckRouteAccess, sharing.ReasonAuthorityUnconfigured)
 			writeAccessError(w, &bosaccess.Error{Code: "forbidden", Message: "access provisioning is not configured"})
 			return
-		}
-		if a.rc.Auth != nil {
-			p, ok := authn.FromContext(r.Context())
-			if !ok || p.Kind != storage.PrincipalKindPeer || p.ID != a.rc.AccessPrincipal {
-				rcpt.Refuse(sharing.CheckRouteAccess, sharing.ReasonNotAuthority)
-				writeAccessError(w, &bosaccess.Error{Code: "forbidden", Message: "access provisioning is for the configured authority only"})
-				return
-			}
+		case authorityOther:
+			rcpt.Refuse(sharing.CheckRouteAccess, sharing.ReasonNotAuthority)
+			writeAccessError(w, &bosaccess.Error{Code: "forbidden", Message: "access provisioning is for the configured authority only"})
+			return
 		}
 		rcpt.Pass(sharing.CheckRouteAccess, sharing.ReasonAuthorityMatched)
 		next(w, r)
+	}
+}
+
+// authorityCheck is what authorityOf says of a caller.
+type authorityCheck int
+
+const (
+	// authorityUnconfigured: no authority is bound, so no caller is it.
+	authorityUnconfigured authorityCheck = iota
+	// authorityOther: an authority is bound and the caller is not it.
+	authorityOther
+	// authorityMatched: the caller is the bound authority.
+	authorityMatched
+)
+
+// authorityOf decides whether the caller of ctx is the one access
+// authority configured: the peer principal named by
+// sharing.authority.principal, with sharing.authority.scope set. A
+// private instance (no authentication) accepts its owner. The access
+// guard and markAuthority both decide by it, so the routes outside the
+// access mount recognise the same caller as the authority and no other.
+func authorityOf(ctx context.Context, rc RouterConfig) authorityCheck {
+	if rc.AccessPrincipal == "" || rc.AccessScope == "" {
+		return authorityUnconfigured
+	}
+	if rc.Auth == nil {
+		return authorityMatched
+	}
+	p, ok := authn.FromContext(ctx)
+	if !ok || p.Kind != storage.PrincipalKindPeer || p.ID != rc.AccessPrincipal {
+		return authorityOther
+	}
+	return authorityMatched
+}
+
+// markAuthority marks the request's context as acting for the access
+// authority when its caller is the configured authority (authorityOf),
+// so the service honors the authority's source on the hold and erase
+// routes. A source named in the request never marks it.
+func markAuthority(rc RouterConfig) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if authorityOf(r.Context(), rc) == authorityMatched {
+				r = r.WithContext(service.WithAuthority(r.Context()))
+			}
+			next.ServeHTTP(w, r)
+		})
 	}
 }
 

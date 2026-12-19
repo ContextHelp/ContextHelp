@@ -62,8 +62,8 @@ func TestEraseBySourceKey_DerivedAndBlobImmediate(t *testing.T) {
 		UserSourceKey: srcKey, CreatedAt: now, UpdatedAt: now,
 	}))
 
-	res, err := svc.EraseBySourceKey(ctx, EraseBySourceOptions{
-		SourceKey: srcKey, Tombstone: true, Source: "bos", ObligationID: "ob-123", ErasedBy: "bos:compliance",
+	res, err := svc.EraseBySourceKey(WithAuthority(ctx), EraseBySourceOptions{
+		SourceKey: srcKey, Tombstone: true, Source: AuthoritySource, ObligationID: "ob-123", ErasedBy: "bos:compliance",
 	})
 	require.NoError(t, err)
 	require.Len(t, res.DeletedIDs, 3)

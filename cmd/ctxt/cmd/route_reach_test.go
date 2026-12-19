@@ -8,12 +8,14 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -42,6 +44,25 @@ func TestHoldCommands_AgainstInstance(t *testing.T) {
 	out, err = db.exec("hold", "list")
 	require.NoError(t, err, out)
 	assert.Contains(t, out, "No active holds.")
+}
+
+// hold release names no source, so it acts as the operator: a hold the
+// access authority placed is refused and stays in force.
+func TestHoldRelease_AuthorityHoldStays(t *testing.T) {
+	db := setupTestDB(t)
+	seedObj(t, db, &storage.KnowledgeObject{ID: "obj_bos_held", Status: "active", RawContent: "kept for counsel", TextContent: "kept for counsel"})
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	require.NoError(t, db.Driver.Holds().Place(ctx, &storage.ObjectHold{
+		ObjectID: "obj_bos_held", HoldID: "lit-bos", Source: "bos", Reason: "litigation", PlacedBy: "bos", PlacedAt: time.Now().UTC(),
+	}))
+
+	out, err := db.exec("hold", "release", "--hold-id", "lit-bos", "--object", "obj_bos_held", "--reason", "matter closed")
+	require.Error(t, err, out)
+	assert.Equal(t, 5, ExitCodeFor(err), "a refused release exits 5: %v", err)
+
+	active, err := db.Driver.Holds().ListAllActive(ctx, storage.HoldFilter{HoldID: "lit-bos"})
+	require.NoError(t, err)
+	assert.Len(t, active, 1, "the authority's hold stays in force")
 }
 
 // expire set and clear over /objects/{id}/expiry.
