@@ -21,7 +21,7 @@ export function NavCard({ title, summary, className, ...props }: NavCardProps) {
       aria-labelledby={`${id}-title`}
       aria-describedby={`${id}-summary`}
       className={cn(
-        'flex w-full min-w-0 items-center gap-3 rounded-xl border border-border bg-secondary p-3.5 text-left transition-colors outline-none',
+        'group/press flex w-full min-w-0 items-center gap-3 rounded-xl border border-border bg-secondary p-3.5 text-left transition-colors outline-none',
         'hover:border-border-strong hover:bg-accent active:bg-accent-pressed focus-visible:focus-ring',
         className,
       )}
@@ -31,7 +31,7 @@ export function NavCard({ title, summary, className, ...props }: NavCardProps) {
         <span id={`${id}-title`} className="text-body leading-[18px] font-semibold text-foreground">
           {title}
         </span>
-        <span id={`${id}-summary`} className="text-label text-muted-foreground">
+        <span id={`${id}-summary`} className="text-label text-muted-foreground group-active/press:text-muted-foreground-strong">
           {summary}
         </span>
       </span>

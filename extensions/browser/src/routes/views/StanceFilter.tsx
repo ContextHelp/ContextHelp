@@ -3,6 +3,10 @@ import { cn } from '../../ui/lib/cn';
 import { ToggleGroup, ToggleGroupItem } from '../../ui/primitives/toggle-group';
 import { STANCE_ICON, STANCE_LABEL, STANCE_PICKED_ITEM, STANCES, stanceForKey, stanceSwatch, type Stance } from '../../ui/stance';
 
+/** An item and its count: the count takes the stronger secondary token while the item is pressed. */
+const PRESS = 'group/press';
+const COUNT = 'tabular-nums text-muted-foreground group-active/press:text-muted-foreground-strong';
+
 /** Value of the filter's "All" item; any other value is a stance. */
 const ALL = 'all';
 
@@ -58,18 +62,18 @@ export function StanceFilter({ counts, total, value, onChange, className }: Stan
       onKeyDown={onKeyDown}
       className={cn('flex-wrap', className)}
     >
-      <ToggleGroupItem value={ALL} className={STANCE_PICKED_ITEM}>
-        All <span className="tabular-nums text-muted-foreground">{total}</span>
+      <ToggleGroupItem value={ALL} className={cn(STANCE_PICKED_ITEM, PRESS)}>
+        All <span className={COUNT}>{total}</span>
       </ToggleGroupItem>
       {STANCES.map((s) => {
         const Icon = STANCE_ICON[s];
         const n = counts[s];
         return (
-          <ToggleGroupItem key={s} value={s} disabled={n === 0} data-count={n} title={`${STANCE_LABEL[s]} (${STANCES.indexOf(s) + 1})`} className={STANCE_PICKED_ITEM}>
+          <ToggleGroupItem key={s} value={s} disabled={n === 0} data-count={n} title={`${STANCE_LABEL[s]} (${STANCES.indexOf(s) + 1})`} className={cn(STANCE_PICKED_ITEM, PRESS)}>
             <span aria-hidden className={stanceSwatch(s)}>
               <Icon className="size-3" />
             </span>
-            {STANCE_LABEL[s]} <span className="tabular-nums text-muted-foreground">{n}</span>
+            {STANCE_LABEL[s]} <span className={COUNT}>{n}</span>
           </ToggleGroupItem>
         );
       })}

@@ -74,7 +74,11 @@ const PAIRS: Pair[] = [
   { what: 'text on a hovered row', fg: '--accent-foreground', bg: '--accent', min: TEXT },
   { what: 'secondary text on a hovered row', fg: '--muted-foreground', bg: '--accent', min: TEXT },
   { what: 'text on a pressed row', fg: '--accent-foreground', bg: '--accent-pressed', min: TEXT },
-  { what: 'secondary text on a pressed row', fg: '--muted-foreground', bg: '--accent-pressed', min: TEXT },
+  // The design's secondary text is too light for the pressed fill and the
+  // raised details panel: those surfaces draw the stronger secondary token.
+  { what: 'secondary text on a pressed row', fg: '--muted-foreground-strong', bg: '--accent-pressed', min: TEXT },
+  { what: 'secondary text on a hovered row (strong)', fg: '--muted-foreground-strong', bg: '--accent', min: TEXT },
+  { what: 'secondary text on the raised details panel', fg: '--muted-foreground-strong', bg: '--raised', min: TEXT },
   { what: 'selected segment', fg: '--foreground', bg: '--raised', min: TEXT },
   // The selected kind tab's underline, on its raised fill and on the list beside it.
   { what: 'selected segment underline', fg: '--primary-strong', bg: '--raised', min: MARK },
@@ -150,6 +154,27 @@ describe.each(SCHEMES)('token pairs, %s theme', (scheme: Scheme) => {
 
   it.each(cases)('%s', (_title, r, min) => {
     expect(r).toBeGreaterThanOrEqual(min);
+  });
+});
+
+// The design's secondary text: Paper's value in each theme, and the grounds
+// where it falls under 4.5:1 (which is why the stronger token exists).
+describe("the design's secondary text", () => {
+  const PAPER = { light: '#5b6470', dark: '#9aa4b1' } as const;
+  it.each(SCHEMES)('%s: --muted-foreground is the design value', (scheme) => {
+    expect(schemeVars(TOKENS, scheme).get('--muted-foreground')?.toLowerCase()).toBe(PAPER[scheme]);
+  });
+  const UNDER: Array<[Scheme, string]> = [
+    ['light', '--accent-pressed'],
+    ['dark', '--accent-pressed'],
+    ['dark', '--raised'],
+  ];
+  it.each(UNDER.map(([scheme, bg]) => {
+    const vars = schemeVars(TOKENS, scheme);
+    const r = contrast(rgb(hex(vars, '--muted-foreground')), rgb(hex(vars, bg)));
+    return [`${scheme}: --muted-foreground on ${bg} ${ratio(r)} is under 4.5, so it uses --muted-foreground-strong`, r] as const;
+  }))('%s', (_title, r) => {
+    expect(r).toBeLessThan(TEXT);
   });
 });
 

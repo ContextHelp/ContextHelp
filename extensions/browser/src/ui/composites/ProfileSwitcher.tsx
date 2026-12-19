@@ -99,11 +99,11 @@ export function ProfileSwitcher({
               <DropdownMenuTrigger asChild>
                 <Button
                   variant="outline"
-                  className="h-10 max-w-full min-w-0 justify-start gap-2 bg-transparent pr-2 pl-2.5 text-left font-normal"
+                  className="group/press h-10 max-w-full min-w-0 justify-start gap-2 bg-transparent pr-2 pl-2.5 text-left font-normal"
                   aria-keyshortcuts={shortcut ? ariaShortcut(shortcut) : undefined}
                 >
                   <span className="flex min-w-0 flex-col">
-                    <span data-slot="saving-to-line" className="truncate text-caption text-muted-foreground">
+                    <span data-slot="saving-to-line" className="truncate text-caption text-muted-foreground group-active/press:text-muted-foreground-strong">
                       Saving to
                     </span>
                     <span data-slot="saving-to-line" className="truncate text-label font-medium text-foreground">

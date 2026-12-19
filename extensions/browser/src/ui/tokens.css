@@ -23,7 +23,12 @@
   --secondary: #ffffff;
   --secondary-foreground: #1b2430;
   --muted: #f2f1ec;
-  --muted-foreground: #566070;
+  /* Secondary text: the design's value. It falls under 4.5:1 on the
+     pressed fill and, dark, on the raised details panel; those surfaces
+     (pressed nav cards, the Saving to switcher, stance filter counts, the
+     Captured before details panel) draw --muted-foreground-strong. */
+  --muted-foreground: #5b6470;
+  --muted-foreground-strong: #566070;
   /* Surface hover and pressed (secondary and ghost buttons, rows, tabs):
      pressed a visible step (1.1:1) past hover. */
   --accent: #e9e7df;
@@ -145,7 +150,8 @@
     --secondary: #1e242d;
     --secondary-foreground: #e8ecf1;
     --muted: #1e242d;
-    --muted-foreground: #a4aebb;
+    --muted-foreground: #9aa4b1;
+    --muted-foreground-strong: #a4aebb;
     --accent: #2a323e;
     --accent-foreground: #e8ecf1;
     --accent-pressed: #373f4c;
