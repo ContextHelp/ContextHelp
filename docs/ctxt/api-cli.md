@@ -433,7 +433,7 @@ ctxt delete <selector> --confirm-token=<sha>
 
 ## `ctxt obligation apply`
 
-Apply one bos.obligations/v1 obligation document (erase, hold or release) to the dpkms instance as the owner (`POST /api/v1/obligations`; needs `delete:objects`).
+Apply one bos.obligations/v1 obligation document (erase, hold or release) to the dpkms instance as the owner (`POST /api/v1/obligations`; needs `delete:objects`; a browser session is refused). What it does is the operator's: its holds, releases and erasures (tombstone and audit) carry source and actor `operator`, never the access authority's `bos`. Its ids are the owner's own, apart from the authority's: an id the authority used is free here. The owner cannot read an obligation's stored status (that route is the authority's); run the same command again to see where it stands.
 
 ```bash
 ctxt obligation apply <file|-> --confirm-token=<sha>
@@ -443,7 +443,7 @@ The document is read from a file, or stdin for `-`: `{"id", "kind", "subjects", 
 
 - **Replays.** The same document sent again replays the stored status; the same id with another body exits 4.
 - **Pending erase.** An erase is all-or-nothing: while the instance's key is unavailable and a sealed page set note is stored it erases nothing, the obligation is accepted and pending with no receipt, and the command exits 70. Nothing retries it: run the same command with the same document once the key is back, and it runs again.
-- **Refusals.** An active hold on a subject exits 4 and erases nothing; an invalid document exits 2.
+- **Refusals.** An active hold on a subject, or on its page's set note (the page's URL or any capture of the page held), exits 4 and erases nothing; a release of a hold the access authority placed exits 4 and releases nothing; an invalid document exits 2.
 - **Confirmation.** kit's `--confirm` policy applies: the command refuses without `--confirm-token=<sha>` and prints the token to echo back.
 
 ---
@@ -482,7 +482,7 @@ ctxt edit --page <url> --clear-note
 
 `ctxt capture highlights <url>` prints the owner's set note above the highlights (`Set note (version N): …`, or `Set note: unavailable: …` when it cannot be read), and its `--format json` carries `set_note`, `set_note_version` and, when it cannot be read, `set_note_unavailable`; any other principal gets none of them.
 
-The set note stays on the instance it was written on (no federation, no sync), outlives the page's highlights when they are deleted, and is erased with them by `ctxt delete --source-key`. The erase is all-or-nothing: while the instance's key is unavailable and any sealed set note is stored, it erases nothing and exits 70, saying to restore the key and run the command again. See [`PATCH /captures/note`](../api/api-rest.md#patch-capturesnote) for how it is sealed and erased.
+The set note stays on the instance it was written on (no federation, no sync), outlives the page's highlights when they are deleted, and is erased with them by `ctxt delete --source-key`. The erase is all-or-nothing: while the instance's key is unavailable and any sealed set note is stored, it erases nothing and exits 70, saying to restore the key and run the command again. While the page's URL or any capture of the page is under an active hold, an erase that would delete its set note is refused (exit 4) and erases nothing. See [`PATCH /captures/note`](../api/api-rest.md#patch-capturesnote) for how it is sealed and erased.
 
 ---
 

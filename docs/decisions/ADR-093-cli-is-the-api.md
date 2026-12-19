@@ -137,6 +137,15 @@ Mounts outside `apiRoutes` are not capabilities and not exemptions: `/health`, `
 `/manifest.json`, the UI static assets (`/ui`, `/ui/*`) and the access protocol routes
 (`mountAccessRoutes`: `/profile`, `/access/{business}`, `/obligations`, `/.well-known/bos-peer`).
 
+Obligations are not an exemption (amended 2026-12-18). The owner applies them through a row of
+the table, `POST /api/v1/obligations`, whose command is `ctxt obligation apply`. That row is
+distinct from the access authority's mount (`POST /bos/v1/obligations`): it runs as the
+operator (holds, releases and erasures recorded with source and actor `operator`, never
+`bos`), keeps its own id space (obligation records are keyed by origin and id), cannot release
+a hold the authority placed, and refuses a browser session. Reading an obligation's status,
+`GET /bos/v1/obligations/{id}`, stays on the access mount only and answers the authority's
+obligations alone; the owner has no status route or command yet.
+
 ### 6. Hosted models from the CLI
 
 - **Refused by default.** `ctxt related --draft` sends `no_hosted_embedding: true`, and
