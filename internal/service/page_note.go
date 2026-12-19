@@ -576,32 +576,73 @@ func (s *Service) checkPageNoteHolds(ctx context.Context, pages []string) error 
 		if len(active) > 0 {
 			return &storage.HoldError{ObjectID: active[0].ObjectID, Holds: active}
 		}
-		var pos *storage.ObjectPosition
-		for {
-			rows, _, err := s.store.Objects().List(ctx, storage.ObjectFilter{
-				PageSource: page, Status: storage.ObjectStatusAll,
-				Sort: storage.SortCreatedID, Dir: "asc", AfterKey: pos, Limit: MaxPageHighlights,
-			})
+		if err := s.eachPageCapture(ctx, page, func(o *storage.KnowledgeObject) (bool, error) {
+			active, err := holds.ListActive(ctx, o.ID)
 			if err != nil {
-				return fmt.Errorf("check holds on a page's set note: %w", err)
+				return false, err
 			}
-			for _, o := range rows {
-				active, err := holds.ListActive(ctx, o.ID)
-				if err != nil {
-					return fmt.Errorf("check holds on a page's set note: %w", err)
-				}
-				if len(active) > 0 {
-					return &storage.HoldError{ObjectID: o.ID, Holds: active}
-				}
+			if len(active) > 0 {
+				return false, &storage.HoldError{ObjectID: o.ID, Holds: active}
 			}
-			if len(rows) < MaxPageHighlights {
-				break
+			return true, nil
+		}); err != nil {
+			var held *storage.HoldError
+			if errors.As(err, &held) {
+				return err
 			}
-			last := rows[len(rows)-1]
-			pos = &storage.ObjectPosition{CreatedAt: last.CreatedAt, ID: last.ID}
+			return fmt.Errorf("check holds on a page's set note: %w", err)
 		}
 	}
 	return nil
+}
+
+// eachPageCapture calls fn with every capture of the page, a highlight
+// or not, in any status (storage.ObjectFilter PageSource), read as the
+// system (the instance's own driver), until fn returns false or an
+// error.
+func (s *Service) eachPageCapture(ctx context.Context, page string, fn func(o *storage.KnowledgeObject) (bool, error)) error {
+	var pos *storage.ObjectPosition
+	for {
+		rows, _, err := s.store.Objects().List(ctx, storage.ObjectFilter{
+			PageSource: page, Status: storage.ObjectStatusAll,
+			Sort: storage.SortCreatedID, Dir: "asc", AfterKey: pos, Limit: MaxPageHighlights,
+		})
+		if err != nil {
+			return err
+		}
+		for _, o := range rows {
+			more, err := fn(o)
+			if err != nil || !more {
+				return err
+			}
+		}
+		if len(rows) < MaxPageHighlights {
+			return nil
+		}
+		last := rows[len(rows)-1]
+		pos = &storage.ObjectPosition{CreatedAt: last.CreatedAt, ID: last.ID}
+	}
+}
+
+// pagesLeftBare keeps, of pages, those no capture is left on once the
+// objects in erased are gone: the pages whose set note goes with an
+// erasure by id or an expiry (EraseObject). A page with any other
+// capture keeps its note: the note goes with the page's last capture.
+func (s *Service) pagesLeftBare(ctx context.Context, pages []string, erased map[string]bool) ([]string, error) {
+	var bare []string
+	for _, page := range pages {
+		left := false
+		if err := s.eachPageCapture(ctx, page, func(o *storage.KnowledgeObject) (bool, error) {
+			left = !erased[o.ID]
+			return !left, nil
+		}); err != nil {
+			return nil, fmt.Errorf("list a page's captures: %w", err)
+		}
+		if !left {
+			bare = append(bare, page)
+		}
+	}
+	return bare, nil
 }
 
 // erasePageNotes deletes, as the system (the instance's own driver),
