@@ -1,13 +1,22 @@
 package http_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"testing"
+	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
+	"github.com/ideacrafterslabs/ctxt/internal/bosaccess"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
+	httpserver "github.com/ideacrafterslabs/ctxt/internal/server/http"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
@@ -28,9 +37,9 @@ func TestHoldsHTTPAPIAndEnforcement(t *testing.T) {
 	})
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode, string(body))
 
-	// Place bos-owned hold.
+	// Place an operator hold.
 	resp, body = sendJSON(t, srv, http.MethodPost, "/api/v1/holds", dpkmstest.RoleAdmin, map[string]any{
-		"object_id": "o-hold-1", "hold_id": "h-bos-1", "source": "bos", "reason": "litigation hold",
+		"object_id": "o-hold-1", "hold_id": "h-op-1", "reason": "litigation hold",
 	})
 	require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
 
@@ -52,14 +61,206 @@ func TestHoldsHTTPAPIAndEnforcement(t *testing.T) {
 	require.Equal(t, http.StatusConflict, resp.StatusCode, string(body))
 	require.Contains(t, string(body), "hold_in_force")
 
-	// Operator cannot release a bos-owned hold (403 FORBIDDEN).
-	resp, body = sendJSON(t, srv, http.MethodDelete, "/api/v1/holds/h-bos-1?object_id=o-hold-1&source=operator&reason=try", dpkmstest.RoleAdmin, nil)
-	require.Equal(t, http.StatusForbidden, resp.StatusCode, string(body))
-
-	// Authority ("bos") releases its hold -> PATCH succeeds.
-	resp, body = sendJSON(t, srv, http.MethodDelete, "/api/v1/holds/h-bos-1?object_id=o-hold-1&source=bos&reason=closed", dpkmstest.RoleAdmin, nil)
+	// The operator releases its hold -> PATCH succeeds.
+	resp, body = sendJSON(t, srv, http.MethodDelete, "/api/v1/holds/h-op-1?object_id=o-hold-1&reason=closed", dpkmstest.RoleAdmin, nil)
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
 
 	resp, body = sendJSON(t, srv, http.MethodPatch, "/api/v1/objects/o-hold-1", dpkmstest.RoleAdmin, map[string]any{"type": "edited"})
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+}
+
+const (
+	holdPeer    = "prn_authority"
+	holdScope   = "bos://core.business_scopes/business_scopes_00000000000000000000000001"
+	heldObject  = "o-authority-held"
+	heldKey     = "bos://core.documents/doc_authority"
+	heldByPeer  = "lit-authority"
+	codeNotAuth = "NOT_AUTHORITY"
+)
+
+// holdAuthorityServer starts a protected instance bound to one access
+// authority, the peer principal holdPeer, and returns it with the peer's
+// key. The authority holds every scope, so the routes it is refused are
+// refused for what it is, not for a missing scope.
+func holdAuthorityServer(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) (*dpkmstest.Server, storage.StorageDriver, string) {
+	t.Helper()
+	driver := newDriver(t)
+	peer, err := bosaccess.Open(bosaccess.DeclaredProfile("test"), &bosaccess.MemStore{}, nil)
+	require.NoError(t, err)
+	srv := dpkmstest.Start(t, driver, dpkmstest.WithKeys(), dpkmstest.WithAuthority(peer), dpkmstest.WithAuthorityBinding(holdPeer, holdScope))
+	ctx := ownerCtx()
+	require.NoError(t, driver.Auth().Principals().Create(ctx, &storage.Principal{
+		ID: holdPeer, Kind: storage.PrincipalKindPeer, DisplayName: "authority", Roles: []string{authn.RoleAdmin}}))
+	secret, _, err := authn.NewKeysOver(driver.Auth(), nil).Mint(ctx, authn.MintKey{PrincipalID: holdPeer, Name: "authority"})
+	require.NoError(t, err)
+	now := time.Now().UTC().Truncate(time.Second)
+	require.NoError(t, driver.Objects().Create(ctx, &storage.KnowledgeObject{
+		ID: heldObject, Type: "document", Status: storage.ObjectStatusActive,
+		RawContent: "kept for counsel", TextContent: "kept for counsel",
+		Source: service.AuthoritySource, SourceKey: heldKey, CreatedAt: now, UpdatedAt: now,
+	}))
+	return srv, driver, secret
+}
+
+// sendAs sends body (JSON, or none) to path with token as the bearer.
+func sendAs(t *testing.T, srv *dpkmstest.Server, token, method, path string, body any) (int, []byte) {
+	t.Helper()
+	var rd io.Reader = http.NoBody
+	if body != nil {
+		raw, err := json.Marshal(body)
+		require.NoError(t, err)
+		rd = bytes.NewReader(raw)
+	}
+	req, err := http.NewRequestWithContext(context.Background(), method, srv.URL+path, rd)
+	require.NoError(t, err)
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	out, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp.StatusCode, out
+}
+
+func errorCode(t *testing.T, body []byte) string {
+	t.Helper()
+	var env httpserver.ErrorEnvelope
+	require.NoError(t, json.Unmarshal(body, &env), string(body))
+	return env.Error.Code
+}
+
+func heldBy(t *testing.T, driver storage.StorageDriver, holdID string) []storage.ObjectHold {
+	t.Helper()
+	got, err := driver.Holds().ListAllActive(ownerCtx(), storage.HoldFilter{HoldID: holdID})
+	require.NoError(t, err)
+	return got
+}
+
+// obligation submits one bos.obligations/v1 document of kind for the
+// held subject as token.
+func obligation(t *testing.T, srv *dpkmstest.Server, token, id, kind string) (int, []byte) {
+	t.Helper()
+	return sendAs(t, srv, token, http.MethodPost, "/bos/v1/obligations", map[string]any{
+		"id": id, "kind": kind, "hold": heldByPeer, "subjects": []string{heldKey},
+		"effective_at": time.Now().UTC().Format(time.RFC3339),
+	})
+}
+
+// RunHoldAuthoritySuite pins over REST that only the access authority
+// releases a hold it placed: an administrator key naming the
+// authority's source is refused 403 NOT_AUTHORITY on every hold and
+// erase route and nothing changes; the authority peer releases its hold
+// by obligation (the holds routes are the owner's, which the peer is
+// not); a private instance's owner is the authority only when one is
+// bound; operator holds are placed and released as before.
+func RunHoldAuthoritySuite(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	t.Run("an administrator cannot act as the authority", func(t *testing.T) {
+		srv, driver, peer := holdAuthorityServer(t, newDriver)
+		code, body := obligation(t, srv, peer, "ob-hold-1", "hold")
+		require.Equal(t, http.StatusOK, code, string(body))
+		require.Len(t, heldBy(t, driver, heldByPeer), 1)
+
+		admin := srv.Token(dpkmstest.RoleAdmin)
+		for _, path := range []string{
+			"/api/v1/holds/" + heldByPeer + "?object_id=" + heldObject + "&source=bos&reason=try",
+			"/api/v1/holds/" + heldByPeer + "?source_key=" + heldKey + "&source=bos&reason=try",
+			"/api/v1/holds/" + heldByPeer + "?source=bos",
+			"/api/v1/holds/" + heldByPeer + "?source=%20bos%20",
+		} {
+			code, body := sendAs(t, srv, admin, http.MethodDelete, path, nil)
+			assert.Equal(t, http.StatusForbidden, code, path)
+			assert.Equal(t, codeNotAuth, errorCode(t, body), path)
+		}
+		code, body = sendAs(t, srv, admin, http.MethodDelete, "/api/v1/holds/"+heldByPeer+"?reason=try", nil)
+		assert.Equal(t, http.StatusForbidden, code, string(body))
+
+		code, body = obligation(t, srv, admin, "ob-release-admin", "release")
+		assert.Equal(t, http.StatusForbidden, code, string(body))
+		assert.Len(t, heldBy(t, driver, heldByPeer), 1, "the authority's hold stays in force")
+
+		for name, req := range map[string]map[string]any{
+			"authority source": {"object_id": heldObject, "hold_id": "h-claimed", "source": "bos", "reason": "r"},
+			"other source":     {"object_id": heldObject, "hold_id": "h-claimed", "source": "regulator", "reason": "r"},
+			"actor named":      {"object_id": heldObject, "hold_id": "h-claimed", "placed_by": "bos", "reason": "r"},
+		} {
+			code, body := sendAs(t, srv, admin, http.MethodPost, "/api/v1/holds", req)
+			assert.Equal(t, http.StatusForbidden, code, name)
+			assert.Equal(t, codeNotAuth, errorCode(t, body), name)
+		}
+		assert.Empty(t, heldBy(t, driver, "h-claimed"))
+
+		code, body = sendAs(t, srv, admin, http.MethodDelete, "/api/v1/objects/by-source?source_key="+heldKey+"&tombstone=true&source=bos", nil)
+		assert.Equal(t, http.StatusForbidden, code, string(body))
+		assert.Equal(t, codeNotAuth, errorCode(t, body))
+		erased, err := driver.Tombstones().Exists(ownerCtx(), heldKey)
+		require.NoError(t, err)
+		assert.False(t, erased)
+	})
+
+	t.Run("the authority peer reaches no owner-only hold route", func(t *testing.T) {
+		srv, driver, peer := holdAuthorityServer(t, newDriver)
+		code, body := obligation(t, srv, peer, "ob-hold-3", "hold")
+		require.Equal(t, http.StatusOK, code, string(body))
+		code, body = sendAs(t, srv, peer, http.MethodDelete, "/api/v1/holds/"+heldByPeer+"?source_key="+heldKey+"&source=bos", nil)
+		assert.Equal(t, http.StatusForbidden, code, string(body))
+		assert.Len(t, heldBy(t, driver, heldByPeer), 1)
+	})
+
+	t.Run("a private instance's owner is the authority only when one is bound", func(t *testing.T) {
+		for name, bound := range map[string]bool{"bound": true, "unbound": false} {
+			t.Run(name, func(t *testing.T) {
+				driver := newDriver(t)
+				var opts []dpkmstest.Option
+				if bound {
+					peer, err := bosaccess.Open(bosaccess.DeclaredProfile("test"), &bosaccess.MemStore{}, nil)
+					require.NoError(t, err)
+					opts = append(opts, dpkmstest.WithAuthority(peer), dpkmstest.WithAuthorityBinding(holdPeer, holdScope))
+				}
+				srv := dpkmstest.Start(t, driver, opts...)
+				require.NoError(t, driver.Holds().Place(ownerCtx(), &storage.ObjectHold{
+					ObjectID: "source:" + heldKey, SourceKey: heldKey, HoldID: heldByPeer, Source: service.AuthoritySource,
+					Reason: "litigation", PlacedBy: service.AuthoritySource, PlacedAt: time.Now().UTC(),
+				}))
+				code, body := sendAs(t, srv, "", http.MethodDelete, "/api/v1/holds/"+heldByPeer+"?source_key="+heldKey+"&source=bos&reason=closed", nil)
+				if bound {
+					require.Equal(t, http.StatusOK, code, string(body))
+					assert.Empty(t, heldBy(t, driver, heldByPeer))
+					return
+				}
+				assert.Equal(t, http.StatusForbidden, code, string(body))
+				assert.Equal(t, codeNotAuth, errorCode(t, body))
+				assert.Len(t, heldBy(t, driver, heldByPeer), 1)
+			})
+		}
+	})
+
+	t.Run("the authority releases by obligation", func(t *testing.T) {
+		srv, driver, peer := holdAuthorityServer(t, newDriver)
+		code, body := obligation(t, srv, peer, "ob-hold-2", "hold")
+		require.Equal(t, http.StatusOK, code, string(body))
+		code, body = obligation(t, srv, peer, "ob-release-2", "release")
+		require.Equal(t, http.StatusOK, code, string(body))
+		assert.Empty(t, heldBy(t, driver, heldByPeer))
+	})
+
+	t.Run("operator holds are unchanged", func(t *testing.T) {
+		srv, driver, _ := holdAuthorityServer(t, newDriver)
+		admin := srv.Token(dpkmstest.RoleAdmin)
+		code, body := sendAs(t, srv, admin, http.MethodPost, "/api/v1/holds", map[string]any{
+			"object_id": heldObject, "hold_id": "op-1", "source": "operator", "reason": "review",
+		})
+		require.Equal(t, http.StatusCreated, code, string(body))
+		code, body = sendAs(t, srv, admin, http.MethodDelete, "/api/v1/holds/op-1?object_id="+heldObject+"&reason=done", nil)
+		require.Equal(t, http.StatusOK, code, string(body))
+		assert.Empty(t, heldBy(t, driver, "op-1"))
+	})
+}
+
+func TestHoldAuthority_SQLite(t *testing.T) {
+	RunHoldAuthoritySuite(t, storageutil.NewTestDriver)
 }

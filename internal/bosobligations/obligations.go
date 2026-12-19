@@ -195,6 +195,16 @@ func (r *Receiver) callerAllowed(ctx context.Context) error {
 	return errNotPermitted
 }
 
+// actingFor marks ctx as acting for the access authority when the
+// receiver is the authority's: its holds, releases and erasures are then
+// the authority's. The owner's receiver acts as the operator.
+func (r *Receiver) actingFor(ctx context.Context) context.Context {
+	if r.origin == storage.ObligationOriginAuthority {
+		return service.WithAuthority(ctx)
+	}
+	return ctx
+}
+
 // reason is the hold reason recorded for obligation id.
 func (r *Receiver) reason(id string) string {
 	if r.origin == storage.ObligationOriginOwner {
@@ -205,7 +215,10 @@ func (r *Receiver) reason(id string) string {
 
 // Apply executes (or replays) req under an unrestricted owner context.
 // The owner's receiver runs it for the owner only (callerAllowed): any
-// other caller is refused, not permitted, before anything is read.
+// other caller is refused, not permitted, before anything is read. The
+// authority's receiver acts for the access authority (actingFor): its
+// caller must have admitted the configured authority (the serving
+// layer's access guard does).
 func (r *Receiver) Apply(ctx context.Context, req Request) (Status, int, error) {
 	if err := r.callerAllowed(ctx); err != nil {
 		return Status{}, http.StatusForbidden, err
@@ -221,7 +234,7 @@ func (r *Receiver) Apply(ctx context.Context, req Request) (Status, int, error) 
 		}
 	}
 
-	ownerCtx := sharing.WithViewer(ctx, sharing.Unrestricted)
+	ownerCtx := r.actingFor(sharing.WithViewer(ctx, sharing.Unrestricted))
 	drv := r.svc.Store(ownerCtx)
 	reqHash := CanonicalHash(req)
 

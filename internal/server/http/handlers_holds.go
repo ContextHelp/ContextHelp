@@ -43,6 +43,9 @@ func PlaceHold(svc *service.Service) http.HandlerFunc {
 		}
 		placed, err := svc.PlaceHold(r.Context(), req)
 		switch {
+		case errors.Is(err, service.ErrNotAuthority):
+			WriteError(w, http.StatusForbidden, CodeNotAuthority, err.Error())
+			return
 		case errors.Is(err, service.ErrInvalidHold):
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 			return
@@ -57,7 +60,10 @@ func PlaceHold(svc *service.Service) http.HandlerFunc {
 	}
 }
 
-// ReleaseHold handles DELETE /api/v1/holds/{hold_id}.
+// ReleaseHold handles DELETE /api/v1/holds/{hold_id}. Only the access
+// authority releases a hold it placed: source=bos is honored only from
+// the configured authority peer and refused 403 NOT_AUTHORITY for any
+// other caller, which acts as the operator.
 func ReleaseHold(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		holdID := chi.URLParam(r, "hold_id")
@@ -70,6 +76,9 @@ func ReleaseHold(svc *service.Service) http.HandlerFunc {
 			Reason:    q.Get("reason"),
 		})
 		switch {
+		case errors.Is(err, service.ErrNotAuthority):
+			WriteError(w, http.StatusForbidden, CodeNotAuthority, err.Error())
+			return
 		case errors.Is(err, service.ErrInvalidHold):
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
 			return

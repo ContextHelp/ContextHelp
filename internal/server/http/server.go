@@ -243,6 +243,7 @@ func NewRouterWithConfig(svc *service.Service, rc RouterConfig) chi.Router {
 			// below (MCP mount included) never runs without one.
 			r.Use(WithViewer(sharing.Unrestricted))
 		}
+		r.Use(markAuthority(rc))
 		r.Use(UpgradeHeader(probes.Upgrade))
 		mountAPIRoutes(r, apiRoutes(svc, rc), rc, svc.Viewers())
 	})
