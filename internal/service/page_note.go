@@ -118,6 +118,9 @@ func checkPageNoteParams(source, note string, ifVersion int64) error {
 	if err := checkPageSource(source); err != nil {
 		return err
 	}
+	if !storage.IsPageAddress(source) {
+		return &ParamError{Param: "source", Msg: "source must be an http or https page address"}
+	}
 	if len(note) > MaxAnalyzeNoteBytes {
 		return fmt.Errorf("%w: note is %d bytes, the limit is %d", ErrInvalidPatch, len(note), MaxAnalyzeNoteBytes)
 	}
@@ -551,7 +554,7 @@ func (s *Service) eraseNotesFirst(ctx context.Context, step *eraseNoteStep) (int
 	if step == nil || len(step.pages) == 0 {
 		return 0, nil
 	}
-	if err := s.checkPageNoteHolds(ctx, step.own, step.pages); err != nil {
+	if err := s.checkNoteHoldsOfErased(ctx, step); err != nil {
 		return 0, err
 	}
 	if err := s.sealedNotesErasable(ctx, step.own); err != nil {
@@ -583,6 +586,49 @@ func (s *Service) eraseNotesAfter(ctx context.Context, step *eraseNoteStep) (int
 		slog.Warn("erase: a sealed set note stored during the erasure could not be named: the key became unavailable")
 	}
 	return deleted, err
+}
+
+// checkNoteHoldsOfErased refuses an erasure while the note of one of
+// its pages is held (checkPageNoteHolds), checking only the pages that
+// have a note (pagesWithNote): a page with none has no note to hold,
+// and the holds on its captures are their own.
+func (s *Service) checkNoteHoldsOfErased(ctx context.Context, step *eraseNoteStep) error {
+	pages, err := s.pagesWithNote(ctx, step.own, step.pages)
+	if err != nil {
+		return err
+	}
+	return s.checkPageNoteHolds(ctx, step.own, pages)
+}
+
+// pagesWithNote keeps, of pages, those that have a note: a plain row,
+// or a sealed row under the page's sealed key, a cleared one included;
+// without the key, every page while a sealed note is stored on the
+// instance (it may be the page's).
+func (s *Service) pagesWithNote(ctx context.Context, own ownerNotes, pages []string) ([]string, error) {
+	store := own.drv.PageNotes()
+	var with []string
+	for _, page := range pages {
+		has, err := hasPageNoteRow(ctx, store, page)
+		if err == nil && !has {
+			if key, kerr := s.sealedPageNoteKey(ctx, page); kerr == nil {
+				has, err = hasPageNoteRow(ctx, store, key)
+			} else {
+				has, err = store.HasSealed(ctx)
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("page note: %w", err)
+		}
+		if has {
+			with = append(with, page)
+		}
+	}
+	return with, nil
+}
+
+func hasPageNoteRow(ctx context.Context, store storage.PageNoteStore, key string) (bool, error) {
+	row, err := getPageNote(ctx, store, key)
+	return row != nil, err
 }
 
 // checkPageNoteHolds refuses a change to (a set, a clear, an erasure

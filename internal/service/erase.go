@@ -220,7 +220,7 @@ func (s *Service) CheckEraseBySourceKey(ctx context.Context, sourceKey string) e
 	if notes == nil {
 		return nil
 	}
-	if err := s.checkPageNoteHolds(ctx, notes.own, notes.pages); err != nil {
+	if err := s.checkNoteHoldsOfErased(ctx, notes); err != nil {
 		return fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 	return nil

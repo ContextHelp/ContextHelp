@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/url"
 	"strings"
 	"time"
 )
@@ -68,13 +69,27 @@ type PageNoteStore interface {
 // MaxPageURLBytes is the longest page URL a page note is kept for.
 const MaxPageURLBytes = 8 << 10
 
+// IsPageAddress reports whether s is a page address a set note can be
+// kept for: an absolute http or https URL with a host, at most
+// MaxPageURLBytes. A source label ("slack:general", "cli") is no page.
+func IsPageAddress(s string) bool {
+	if s == "" || len(s) > MaxPageURLBytes {
+		return false
+	}
+	u, err := url.Parse(s)
+	if err != nil || u.Host == "" {
+		return false
+	}
+	return u.Scheme == "http" || u.Scheme == "https"
+}
+
 // PagesOf names the pages whose highlights o can be: its source, its
 // source key and, for a selection key, the page before
-// SelectionKeyMark; each once, none longer than MaxPageURLBytes.
+// SelectionKeyMark; each once, and only page addresses (IsPageAddress).
 func PagesOf(o *KnowledgeObject) []string {
 	var pages []string
 	add := func(p string) {
-		if p == "" || len(p) > MaxPageURLBytes {
+		if !IsPageAddress(p) {
 			return
 		}
 		for _, have := range pages {
