@@ -73,8 +73,9 @@ const sealedNoteUnavailable = "the sealed set note was not reached: the key is u
 // a set and a clear are refused with an error wrapping
 // storage.ErrObjectHeld and nothing is written.
 func (s *Service) SetPageNote(ctx context.Context, source, note string, ifVersion int64) (PageNote, error) {
-	if err := refuseRestrictedOwnerFields(ctx, true, false, false); err != nil {
-		return PageNote{}, err
+	own, ok := s.asOwner(ctx)
+	if !ok {
+		return PageNote{}, &OwnerOnlyFieldError{Field: "note"}
 	}
 	if err := checkPageNoteParams(source, note, ifVersion); err != nil {
 		return PageNote{}, err
@@ -84,7 +85,7 @@ func (s *Service) SetPageNote(ctx context.Context, source, note string, ifVersio
 	s.warmSealHashKey(ctx)
 	var out PageNote
 	err := store.Locked(ctx, source, func(ctx context.Context) error {
-		if err := s.checkPageNoteHolds(ctx, []string{source}); err != nil {
+		if err := s.checkPageNoteHolds(ctx, own, []string{source}); err != nil {
 			return err
 		}
 		st, err := s.loadPageNote(ctx, drv, source)
@@ -491,17 +492,27 @@ func (s *Service) openPageNote(ctx context.Context, key, text string) (string, e
 // note of an erased page could be left. It wraps keys.ErrUnavailable.
 var ErrSealedPageNoteUnerasable = fmt.Errorf("a sealed set note cannot be erased until the key is available: %w", keys.ErrUnavailable)
 
-// SealedPageNotesErasable reports whether an erasure can delete every
-// set note it meets: nil when the key provider names sealed note keys,
-// or no sealed note is stored; ErrSealedPageNoteUnerasable otherwise.
-// Every erasure checks it before it deletes anything (eraseNotesFirst):
-// once a page's captures are erased nothing names the page, and its
-// sealed note could no longer be found when the key is back.
+// SealedPageNotesErasable reports whether an erasure by the caller of
+// ctx can delete every set note it meets: nil when the key provider
+// names sealed note keys, or no sealed note is stored;
+// ErrSealedPageNoteUnerasable otherwise. Every owner's erasure checks
+// it before it deletes anything (eraseNotesFirst): once a page's
+// captures are erased nothing names the page, and its sealed note could
+// no longer be found when the key is back. Any other caller's erasure
+// meets no note: nil, nothing read.
 func (s *Service) SealedPageNotesErasable(ctx context.Context) error {
+	own, ok := s.asOwner(ctx)
+	if !ok {
+		return nil
+	}
+	return s.sealedNotesErasable(ctx, own)
+}
+
+func (s *Service) sealedNotesErasable(ctx context.Context, own ownerNotes) error {
 	if _, err := s.sealHashKey(ctx); err == nil {
 		return nil
 	}
-	has, err := s.store.PageNotes().HasSealed(ctx)
+	has, err := own.drv.PageNotes().HasSealed(ctx)
 	if err != nil {
 		return fmt.Errorf("page note: %w", err)
 	}
@@ -511,9 +522,18 @@ func (s *Service) SealedPageNotesErasable(ctx context.Context) error {
 	return nil
 }
 
+// eraseNoteStep is an owner's erasure's set note step: the owner's
+// access to the notes and the pages whose notes go with the erasure.
+// Any other caller's erasure has none (nil): it never deletes, counts
+// or checks a note, nor the holds on one.
+type eraseNoteStep struct {
+	own   ownerNotes
+	pages []string
+}
+
 // eraseNotesFirst runs an erasure's set note step before it deletes
-// any object. An erasure that names no page meets no note: nothing is
-// checked. Otherwise it refuses, nothing deleted, while a page's note is
+// any object. An erasure with no note step, or naming no page, meets no
+// note: nothing is checked. Otherwise it refuses, nothing deleted, while a page's note is
 // held (checkPageNoteHolds: storage.ErrObjectHeld); checks that every
 // sealed note can be named (SealedPageNotesErasable); then deletes the
 // notes of pages (erasePageNotes). A sealed note that cannot be named,
@@ -522,17 +542,17 @@ func (s *Service) SealedPageNotesErasable(ctx context.Context) error {
 // all still stored: they name the page, so the erasure run again once
 // the key is back finds its note. Notes deleted before the stop stay
 // deleted; erasing them was the intent.
-func (s *Service) eraseNotesFirst(ctx context.Context, pages []string) (int, error) {
-	if len(pages) == 0 {
+func (s *Service) eraseNotesFirst(ctx context.Context, step *eraseNoteStep) (int, error) {
+	if step == nil || len(step.pages) == 0 {
 		return 0, nil
 	}
-	if err := s.checkPageNoteHolds(ctx, pages); err != nil {
+	if err := s.checkPageNoteHolds(ctx, step.own, step.pages); err != nil {
 		return 0, err
 	}
-	if err := s.SealedPageNotesErasable(ctx); err != nil {
+	if err := s.sealedNotesErasable(ctx, step.own); err != nil {
 		return 0, err
 	}
-	deleted, sealedUnavailable, err := s.erasePageNotes(ctx, pages)
+	deleted, sealedUnavailable, err := s.erasePageNotes(ctx, step.own, step.pages)
 	if err != nil {
 		return deleted, err
 	}
@@ -549,8 +569,11 @@ func (s *Service) eraseNotesFirst(ctx context.Context, pages []string) (int, err
 // can no longer be set for a page left with no highlight. A sealed note
 // the key cannot name now is left and logged: the objects are gone and
 // the erasure stands.
-func (s *Service) eraseNotesAfter(ctx context.Context, pages []string) (int, error) {
-	deleted, sealedUnavailable, err := s.erasePageNotes(ctx, pages)
+func (s *Service) eraseNotesAfter(ctx context.Context, step *eraseNoteStep) (int, error) {
+	if step == nil {
+		return 0, nil
+	}
+	deleted, sealedUnavailable, err := s.erasePageNotes(ctx, step.own, step.pages)
 	if sealedUnavailable {
 		slog.Warn("erase: a sealed set note stored during the erasure could not be named: the key became unavailable")
 	}
@@ -561,10 +584,11 @@ func (s *Service) eraseNotesAfter(ctx context.Context, pages []string) (int, err
 // of) the notes of pages while one is held: the page key itself (an address-level hold or a capture
 // stored under it), or any capture of the page (storage.ObjectFilter
 // PageSource), has an active hold. A page's note is the page's, not one
-// capture's: a hold on any of its captures holds it. Read as the system
-// (the instance's own driver).
-func (s *Service) checkPageNoteHolds(ctx context.Context, pages []string) error {
-	holds := s.store.Holds()
+// capture's: a hold on any of its captures holds it. Read through the
+// owner's access (the instance's own driver): only the owner, whose
+// note it is, meets these holds.
+func (s *Service) checkPageNoteHolds(ctx context.Context, own ownerNotes, pages []string) error {
+	holds := own.drv.Holds()
 	if holds == nil {
 		return nil
 	}
@@ -576,7 +600,7 @@ func (s *Service) checkPageNoteHolds(ctx context.Context, pages []string) error 
 		if len(active) > 0 {
 			return &storage.HoldError{ObjectID: active[0].ObjectID, Holds: active}
 		}
-		if err := s.eachPageCapture(ctx, page, func(o *storage.KnowledgeObject) (bool, error) {
+		if err := eachPageCapture(ctx, own, page, func(o *storage.KnowledgeObject) (bool, error) {
 			active, err := holds.ListActive(ctx, o.ID)
 			if err != nil {
 				return false, err
@@ -597,13 +621,13 @@ func (s *Service) checkPageNoteHolds(ctx context.Context, pages []string) error 
 }
 
 // eachPageCapture calls fn with every capture of the page, a highlight
-// or not, in any status (storage.ObjectFilter PageSource), read as the
-// system (the instance's own driver), until fn returns false or an
-// error.
-func (s *Service) eachPageCapture(ctx context.Context, page string, fn func(o *storage.KnowledgeObject) (bool, error)) error {
+// or not, in any status (storage.ObjectFilter PageSource), read
+// through the owner's access (the instance's own driver), until fn
+// returns false or an error.
+func eachPageCapture(ctx context.Context, own ownerNotes, page string, fn func(o *storage.KnowledgeObject) (bool, error)) error {
 	var pos *storage.ObjectPosition
 	for {
-		rows, _, err := s.store.Objects().List(ctx, storage.ObjectFilter{
+		rows, _, err := own.drv.Objects().List(ctx, storage.ObjectFilter{
 			PageSource: page, Status: storage.ObjectStatusAll,
 			Sort: storage.SortCreatedID, Dir: "asc", AfterKey: pos, Limit: MaxPageHighlights,
 		})
@@ -628,11 +652,11 @@ func (s *Service) eachPageCapture(ctx context.Context, page string, fn func(o *s
 // objects in erased are gone: the pages whose set note goes with an
 // erasure by id or an expiry (EraseObject). A page with any other
 // capture keeps its note: the note goes with the page's last capture.
-func (s *Service) pagesLeftBare(ctx context.Context, pages []string, erased map[string]bool) ([]string, error) {
+func pagesLeftBare(ctx context.Context, own ownerNotes, pages []string, erased map[string]bool) ([]string, error) {
 	var bare []string
 	for _, page := range pages {
 		left := false
-		if err := s.eachPageCapture(ctx, page, func(o *storage.KnowledgeObject) (bool, error) {
+		if err := eachPageCapture(ctx, own, page, func(o *storage.KnowledgeObject) (bool, error) {
 			left = !erased[o.ID]
 			return !left, nil
 		}); err != nil {
@@ -645,18 +669,18 @@ func (s *Service) pagesLeftBare(ctx context.Context, pages []string, erased map[
 	return bare, nil
 }
 
-// erasePageNotes deletes, as the system (the instance's own driver),
-// every note of the
-// pages the erased objects were highlights of (pagesOf, and the erased
+// erasePageNotes deletes, through the owner's access (the instance's
+// own driver), every note of the pages the erased objects were
+// highlights of (pagesOf, and the erased
 // source key itself): the plain row and the sealed one. An erasure
 // leaves neither the note's text nor the page's address. A sealed row
 // the key cannot name, when one may be stored, is not deleted and
 // reported: sealedUnavailable is true and the erasure does not claim it.
-func (s *Service) erasePageNotes(ctx context.Context, pages []string) (deleted int, sealedUnavailable bool, err error) {
+func (s *Service) erasePageNotes(ctx context.Context, own ownerNotes, pages []string) (deleted int, sealedUnavailable bool, err error) {
 	if len(pages) == 0 {
 		return 0, false, nil
 	}
-	store := s.store.PageNotes()
+	store := own.drv.PageNotes()
 	s.warmSealHashKey(ctx)
 	for _, page := range pages {
 		err := store.Locked(ctx, page, func(ctx context.Context) error {
@@ -691,6 +715,22 @@ func (s *Service) erasePageNotes(ctx context.Context, pages []string) (deleted i
 		}
 	}
 	return deleted, sealedUnavailable, nil
+}
+
+// ownerNotes is the owner's access to the set notes: the instance's own
+// driver, handed out by asOwner alone. Every step that reads or writes
+// the notes, or the holds and captures of their pages, as the instance
+// takes one, so it runs for the owner (and the system, which acts as
+// the owner) and no other caller.
+type ownerNotes struct{ drv storage.StorageDriver }
+
+// asOwner hands out the owner's access to the set notes when the caller
+// of ctx is the owner (ownerOf); any other caller gets ok false.
+func (s *Service) asOwner(ctx context.Context) (own ownerNotes, ok bool) {
+	if !ownerOf(ctx) {
+		return ownerNotes{}, false
+	}
+	return ownerNotes{drv: s.store}, true
 }
 
 // ownerOf reports whether the caller of ctx is the owner: the
