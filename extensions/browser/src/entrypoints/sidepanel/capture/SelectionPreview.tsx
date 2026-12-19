@@ -1,11 +1,30 @@
-import { TextAlignStart } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type SVGProps } from 'react';
 import type { SelectionPeek } from '../../../services/contracts';
 import { EmptyState } from '../../../ui/composites/EmptyState';
+import { cn } from '../../../ui/lib/cn';
 import { Skeleton } from '../../../ui/primitives/skeleton';
 
 /** How often the Selection tab reads the page's selection while it shows. */
 export const SELECTION_POLL_MS = 1_000;
+
+/** The empty prompt's mark, 30px: two lines of text in ink and two fainter ones under them. */
+function SelectIcon({ strokeWidth = 1.6, className, ...props }: SVGProps<SVGSVGElement> & { strokeWidth?: number | string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={strokeWidth}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      {...props}
+      className={cn(className, 'size-[30px]')}
+    >
+      <path d="M5 5h14M5 9h9" />
+      <path d="M5 14h14M5 18h6" opacity={0.4} />
+    </svg>
+  );
+}
 
 /** Under a selection shown whole. */
 export const SELECTION_HINT = 'One-off quote. Nothing stays marked on the page. The page URL is sent with the text.';
@@ -80,7 +99,7 @@ export function SelectionPreview({ peek }: { peek: SelectionPeek | null | undefi
   if (peek === null) return <p className="text-label text-muted-foreground">{SELECTION_HINT}</p>;
   if (!text) {
     return (
-      <EmptyState icon={TextAlignStart} title="Select text on the page" note="Want passages to stay marked? Use Highlight.">
+      <EmptyState icon={SelectIcon} title="Select text on the page" note="Want passages to stay marked? Use Highlight.">
         Selection captures the text you have selected right now, as a one-off quote. Nothing is left marked on the page.
       </EmptyState>
     );
