@@ -159,7 +159,7 @@ describe('related list', () => {
     expect(rowIds(await relatedList())).toEqual(['a1', 'a2', 'm1', 'm2', 's1']);
   });
 
-  it('each row: title, type, date, reason and a stance bar (gray when none)', async () => {
+  it('each row: title, type, date, reason and a stance bar; no bar for a capture with no stance', async () => {
     setup({ related: ok([row('a1', 'same_source', { stance: 'agree' }), row('m1', 'shared_mention', { stance: null })]) });
     await ready();
     const list = await relatedList();
@@ -170,7 +170,7 @@ describe('related list', () => {
     expect(within(first).getByText('same page')).toBeTruthy();
     expect(within(first).getByRole('img', { name: '1 agree' })).toBeTruthy();
     expect(within(second).getByText('shared mention')).toBeTruthy();
-    expect(within(second).getByRole('img', { name: '1 no stance' })).toBeTruthy();
+    expect(within(second).queryByRole('img')).toBeNull();
   });
 
   it('asks for the tab the form shows, with the mentions typed in the hints and the note as typed text', async () => {

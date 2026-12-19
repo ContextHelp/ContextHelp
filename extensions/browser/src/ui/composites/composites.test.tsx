@@ -702,6 +702,13 @@ describe('ObjectRow and RelatedList', () => {
     expect(chip).not.toContain('border-transparent');
   });
 
+  it('a capture with no stance draws no stance bar; one with a stance draws it', () => {
+    const { rerender, container } = render(<ObjectRow object={{ ...OBJ, stance: null, stanceCounts: { none: 1 } }} />);
+    expect(container.querySelector('[role=img]')).toBeNull();
+    rerender(<ObjectRow object={{ ...OBJ, stance: 'agree', stanceCounts: { agree: 1 } }} />);
+    expect(screen.getByRole('img', { name: '1 agree' })).toBeTruthy();
+  });
+
   it('shows loading, then the empty state', () => {
     const { rerender } = render(<RelatedList label="Related" items={[]} loading />);
     const status = screen.getByRole('status', { name: 'Loading' });
