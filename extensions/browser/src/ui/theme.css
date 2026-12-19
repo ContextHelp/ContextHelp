@@ -164,16 +164,16 @@
   * {
     @apply border-border outline-ring;
   }
-  /* The page paints no ground: the browser's own panel colour shows
-     through, in the scheme the page declares. In-page roots float over
-     web pages and keep the theme's ground. Text is drawn with greyscale
-     antialiasing, as the design draws it; subpixel smoothing makes light
-     text on a dark ground look heavier. */
+  /* Text is drawn with greyscale antialiasing, as the design draws it;
+     subpixel smoothing makes light text on a dark ground look heavier. */
   :root,
   :host {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+  /* The page paints no ground: the browser's own panel colour shows
+     through, in the scheme the page declares. In-page roots float over
+     web pages and keep the theme's ground. */
   :root {
     color-scheme: light dark;
   }

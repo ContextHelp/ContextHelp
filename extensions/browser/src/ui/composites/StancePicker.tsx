@@ -67,7 +67,8 @@ const ITEM_CLASS: Partial<Record<StanceStyle, string>> = {
 };
 
 /**
- * Extra item utilities for the face style in the side panel: tiles filled
+ * Extra item utilities for the face style at the compact size (the side
+ * panel and the options page's Defaults): tiles filled
  * with the surface (--card), 18px icons on the 36px tiles, a heavier
  * stroke on the picked one. The picked tint
  * mixes over --secondary (white), as the design's picked tile: over the
