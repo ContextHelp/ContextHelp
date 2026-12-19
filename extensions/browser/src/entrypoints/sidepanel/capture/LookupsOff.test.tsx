@@ -35,6 +35,21 @@ describe('Page lookups are off banner', () => {
     expect(screen.queryByText(/A lookup sends/)).toBeNull();
   });
 
+  it("Why? as the design draws it: flush (no side padding beside its chevron), 24 tall, 4 gap; chevron 14px at stroke 2.2, down then up", () => {
+    render(<LookupsOff capturedHere={null} turnOn={async () => true} openSettings={() => undefined} />);
+    const why = screen.getByRole('button', { name: 'Why?' });
+    const classes = why.className.split(/\s+/);
+    // The small button pads 10px when it holds an icon: undone, so the text starts at the banner's edge.
+    expect(classes).toEqual(expect.arrayContaining(['h-6', 'gap-1', 'px-0', 'has-[>svg]:px-0']));
+    const chevron = () => why.querySelector('svg')!;
+    expect(chevron().getAttribute('class')).toMatch(/\blucide-chevron-down\b/);
+    expect(chevron().getAttribute('class')).toMatch(/\bsize-3\.5\b/);
+    expect(chevron().getAttribute('stroke-width')).toBe('2.2');
+    fireEvent.click(why);
+    expect(chevron().getAttribute('class')).toMatch(/\blucide-chevron-up\b/);
+    expect(chevron().getAttribute('stroke-width')).toBe('2.2');
+  });
+
   it('Open in settings opens them on Privacy, where lookups are', () => {
     const openSettings = jest.fn();
     render(<LookupsOff capturedHere={null} turnOn={async () => true} openSettings={openSettings} />);
