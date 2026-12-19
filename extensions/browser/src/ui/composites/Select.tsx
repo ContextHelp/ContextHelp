@@ -51,8 +51,13 @@ export function Select({ id, value, options, onValueChange, disabled, className,
         <span className="min-w-0 grow basis-0 truncate">
           <SelectPrimitive.Value />
         </span>
-        <SelectPrimitive.Icon asChild>
-          <ChevronDown aria-hidden strokeWidth={2.6} className="size-3 shrink-0 text-muted-foreground group-data-[state=open]:rotate-180" />
+        {/* Closed, the design's 12px chevron; open, its text triangle. */}
+        <SelectPrimitive.Icon className="flex shrink-0 items-center">
+          <ChevronDown aria-hidden strokeWidth={2.6} className="size-3 text-muted-foreground group-data-[state=open]:hidden" />
+          <span
+            data-slot="select-open-mark"
+            className="hidden text-label/4 text-muted-foreground group-data-[state=open]:inline before:content-['▴']"
+          />
         </SelectPrimitive.Icon>
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal container={container}>
