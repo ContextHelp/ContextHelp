@@ -83,4 +83,27 @@ test.describe('settings in the side panel, against the server', () => {
     });
     expect(at).toEqual({ barTop: 0, barBottom: 51, firstCard: 67, defaults: 66 });
   });
+
+  // The open Pipeline list holds its place, as drawn: what follows moves
+  // down under it (18px below the list), never covered by it.
+  test('Defaults: the open Pipeline list pushes the stance defaults down; none is covered', async ({ extension, server }) => {
+    await configure(extension, server, { lookups: false });
+    const panel = await extension.context.newPage();
+    await panel.setViewportSize({ width: 380, height: 1200 });
+    await panel.goto(extension.getURL('sidepanel.html'));
+    await panel.getByRole('button', { name: 'Settings' }).click();
+    const options = panel.getByRole('region', { name: 'Settings' });
+    await settingsPage(options, 'Defaults');
+    // By id: while the list is open, Radix hides the rest from role queries.
+    const label = panel.locator('#defaultHighlightStance');
+    await expect(label).toBeVisible();
+    const before = (await label.boundingBox())!;
+    await options.getByRole('combobox', { name: 'Pipeline', exact: true }).click();
+    const list = panel.getByRole('listbox');
+    await expect(list).toBeVisible();
+    const box = (await list.boundingBox())!;
+    const after = (await label.boundingBox())!;
+    expect(Math.round(after.y - (box.y + box.height))).toBe(18);
+    expect(Math.round(after.y - before.y)).toBe(Math.round(box.height + 6));
+  });
 });

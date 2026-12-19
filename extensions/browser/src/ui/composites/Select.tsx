@@ -1,4 +1,5 @@
 import { ChevronDown } from 'lucide-react';
+import { useCallback, useState } from 'react';
 import { Select as SelectPrimitive } from 'radix-ui';
 import { usePortalContainer } from '../portal';
 import { cn } from '../lib/cn';
@@ -29,13 +30,33 @@ const fromRadix = (v: string) => (v === NONE ? '' : v);
 /**
  * A closed list of choices: the field-like trigger shows the chosen label
  * and a chevron; open, the list sits under it in a raised card with the
- * chosen item filled and bold. Arrow keys, typeahead, Enter and Escape as
- * a native select. Named by a `<label htmlFor={id}>`.
+ * chosen item filled and bold. The open list holds its place, as drawn:
+ * an empty block as tall as the list follows the trigger (in the field's
+ * gap), so what comes after moves down under the list, never covered by
+ * it. Arrow keys, typeahead, Enter and Escape as a native select. Named
+ * by a `<label htmlFor={id}>`.
  */
 export function Select({ id, value, options, onValueChange, disabled, className, ...aria }: SelectProps) {
   const container = usePortalContainer();
+  const [open, setOpen] = useState(false);
+  const [listHeight, setListHeight] = useState(0);
+  // The list's height as laid out; it follows the list while it shows.
+  const measure = useCallback((el: HTMLDivElement | null) => {
+    if (!el) return;
+    setListHeight(el.offsetHeight);
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => setListHeight(el.offsetHeight));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
   return (
-    <SelectPrimitive.Root value={toRadix(value)} onValueChange={(v) => onValueChange(fromRadix(v))} disabled={disabled}>
+    <SelectPrimitive.Root
+      value={toRadix(value)}
+      onValueChange={(v) => onValueChange(fromRadix(v))}
+      disabled={disabled}
+      open={open}
+      onOpenChange={setOpen}
+    >
       <SelectPrimitive.Trigger
         id={id}
         aria-invalid={aria['aria-invalid'] || undefined}
@@ -62,7 +83,10 @@ export function Select({ id, value, options, onValueChange, disabled, className,
       </SelectPrimitive.Trigger>
       <SelectPrimitive.Portal container={container}>
         <SelectPrimitive.Content
+          ref={measure}
           position="popper"
+          side="bottom"
+          avoidCollisions={false}
           sideOffset={6}
           className="z-50 max-h-(--radix-select-content-available-height) w-(--radix-select-trigger-width) overflow-hidden rounded-lg border border-border bg-secondary text-popover-foreground shadow-elevation-pop"
         >
@@ -85,6 +109,7 @@ export function Select({ id, value, options, onValueChange, disabled, className,
           </SelectPrimitive.Viewport>
         </SelectPrimitive.Content>
       </SelectPrimitive.Portal>
+      {open && <div aria-hidden data-slot="select-place" style={{ height: listHeight }} />}
     </SelectPrimitive.Root>
   );
 }
