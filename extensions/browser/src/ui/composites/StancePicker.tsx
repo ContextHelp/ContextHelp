@@ -70,13 +70,15 @@ const ITEM_CLASS: Partial<Record<StanceStyle, string>> = {
  * Extra item utilities for the face style in the side panel: tiles filled
  * with the surface (--card), 18px icons on the 36px tiles, a heavier
  * stroke on the picked one. The picked tint
- * mixes over --secondary (white; the surface in dark), as the design's
- * picked tile: over the light surface agree and lean agree would fall
- * under 3:1 on their own tint.
+ * mixes over --secondary (white), as the design's picked tile: over the
+ * light surface agree and lean agree would fall under 3:1 on their own
+ * tint. In dark the design lays the stance colour at --stance-tint over
+ * the ground, not the surface: a plain sRGB blend into --background.
  */
 const COMPACT_FACE_ITEM = cn(
   'bg-card [&_svg]:size-[18px] data-[state=on]:[&_svg]:stroke-[2.2]',
   'data-[state=on]:bg-[color-mix(in_oklch,var(--exo-rating-stroke)_var(--stance-tint),var(--secondary))]',
+  'dark:data-[state=on]:bg-[color-mix(in_srgb,var(--exo-rating-stroke)_var(--stance-tint),var(--background))]',
 );
 
 /**
