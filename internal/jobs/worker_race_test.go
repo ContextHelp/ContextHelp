@@ -147,3 +147,46 @@ func TestSettleCreateRace_NoHashIsRetried(t *testing.T) {
 	assert.Equal(t, 1, got.RetryCount)
 	assert.Empty(t, got.ResultID)
 }
+
+// A principal's create race lost to a hidden winner is retried while it
+// has retries left (MaxRetries counts retries: the store requeues while
+// retry_count < max_retries), and fails the job on the run that has none
+// left. Either way the winner is not reinforced nor the answer, and the
+// error names no object.
+func TestSettleCreateRace_HiddenWinnerOutOfRetriesFails(t *testing.T) {
+	for name, tc := range map[string]struct {
+		retryCount int
+		status     storage.JobStatus
+	}{
+		"one retry left":  {retryCount: 2, status: storage.JobPending},
+		"no retries left": {retryCount: 3, status: storage.JobFailed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pool, driver := partOfEnv(t)
+			pool.SetJobScope(func(ctx context.Context, _ *storage.Job) (context.Context, storage.StorageDriver, error) {
+				return ctx, hiddenObjectsDriver{driver}, nil
+			})
+			now := time.Now().UTC()
+			job := &storage.Job{ID: "race-job", Type: "ingest:text", Payload: "x", UserPrincipal: "prn_w",
+				Status: storage.JobRunning, MaxRetries: 3, RetryCount: tc.retryCount, CreatedAt: now, UpdatedAt: now}
+			require.NoError(t, driver.Jobs().Create(context.Background(), job))
+			before, err := driver.Objects().Get(context.Background(), "po-item")
+			require.NoError(t, err)
+
+			draft := &storage.KnowledgeObject{ID: "race-draft", Type: "text", ContentHash: "sha256:po-item", CreatedAt: now, UpdatedAt: now}
+			pool.settleCreateRace(context.Background(), job, draft, 1)
+
+			after, err := driver.Objects().Get(context.Background(), "po-item")
+			require.NoError(t, err)
+			got, err := driver.Jobs().Get(context.Background(), "race-job")
+			require.NoError(t, err)
+			assert.Equal(t, tc.status, got.Status)
+			if tc.status == storage.JobFailed {
+				assert.Equal(t, raceLostReason, got.Error, "the final error is not the race reason")
+			}
+			assert.NotContains(t, got.Error, "po-item")
+			assert.Empty(t, got.ResultID)
+			assert.Equal(t, before.ReinforcementCount, after.ReinforcementCount, "the hidden winner was reinforced")
+		})
+	}
+}
