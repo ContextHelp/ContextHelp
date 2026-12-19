@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronUp, CircleCheck } from 'lucide-react';
+import { CircleCheck } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { KnowledgeObject } from '../../../api/types';
 import { usePageCaptures, usePageRelated, useUiLink } from '../../../data/hooks';
@@ -82,10 +82,10 @@ export function CapturedBefore({ object, total, keyed, now }: CapturedBeforeProp
       aria-expanded={open}
       aria-controls={open ? `${ids}-details` : undefined}
       className={cn(
-        'gap-1 px-1 has-[>svg]:px-1 text-success hover:bg-raised hover:text-success active:bg-raised',
+        'gap-1 px-1 text-success hover:bg-raised hover:text-success active:bg-raised',
         // Open, in the title row: its 24px hit height overhangs by 4px each way (the row keeps the
         // title's 18px line) and the text ends at the banner's padding, as drawn.
-        open ? '-my-1 h-auto min-h-6 px-0 py-0 text-label has-[>svg]:px-0' : 'h-8 text-small/4',
+        open ? '-my-1 h-auto min-h-6 px-0 py-0 text-label' : 'h-8 text-small/4',
       )}
       onClick={() => {
         toggled.current = true;
@@ -93,7 +93,8 @@ export function CapturedBefore({ object, total, keyed, now }: CapturedBeforeProp
       }}
     >
       {open ? 'Hide details' : 'Details'}
-      {open ? <ChevronUp aria-hidden className="size-3" /> : <ChevronDown aria-hidden className="size-3" />}
+      {/* The design's text triangle, not an icon; left out of the name. */}
+      <span aria-hidden>{open ? '▴' : '▾'}</span>
     </Button>
   );
   return (
