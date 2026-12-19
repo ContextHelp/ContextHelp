@@ -158,3 +158,7 @@ func TestRestrictedEraseLeavesPageNotes_Postgres(t *testing.T) {
 func TestSealedDecisionCountsEveryStatus_Postgres(t *testing.T) {
 	RunSealedDecisionCountsEveryStatus(t, freshPostgres)
 }
+
+func TestNoteHoldsOnlyWhereANoteIs_Postgres(t *testing.T) {
+	RunNoteHoldsOnlyWhereANoteIs(t, freshPostgres)
+}
