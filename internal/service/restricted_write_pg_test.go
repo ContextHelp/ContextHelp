@@ -19,6 +19,6 @@ func TestRestrictedUpdateStoredKeepsRow_Postgres(t *testing.T) {
 func TestRestrictedRepeatKeepsRow_Postgres(t *testing.T) {
 	RunRestrictedRepeatKeepsRow(t, freshPostgres)
 }
-func TestRestrictedFillStubKeepsOwnerNote_Postgres(t *testing.T) {
-	RunRestrictedFillStubKeepsOwnerNote(t, freshPostgres)
+func TestRestrictedFillStubKeepsOwnerFields_Postgres(t *testing.T) {
+	RunRestrictedFillStubKeepsOwnerFields(t, freshPostgres)
 }

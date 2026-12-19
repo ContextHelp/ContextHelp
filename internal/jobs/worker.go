@@ -1093,8 +1093,10 @@ func isPageStub(obj *storage.KnowledgeObject) bool {
 // row is written only while the stub is unchanged since it was loaded,
 // through st, as the submitting principal sees the store. A restricted
 // principal's stub is the rendered copy, which the scoped store refuses
-// to write back: the stub row is loaded unscoped, keeps its owner's note,
-// and is written through the unscoped store with its own change_seq.
+// to write back: the stub row is loaded unscoped, keeps every field its
+// owner controls (keepOwnerFields), and is written through the unscoped
+// store with its own change_seq; a fill that would change the row's
+// sealing is refused for good (errFillChangesSealing).
 func (p *WorkerPool) fillStub(ctx context.Context, st storage.StorageDriver, job *storage.Job, stub, draft *storage.KnowledgeObject, durationMs int64) bool {
 	staged, md, err := storageutil.TakeStagedItems(draft.Metadata)
 	if err != nil || len(staged) > 0 {
@@ -1109,7 +1111,11 @@ func (p *WorkerPool) fillStub(ctx context.Context, st storage.StorageDriver, job
 	storage.DropInvalidTags(draft)
 	submission(job).Apply(draft)
 	if restrictedViewer(ctx) {
-		draft.InboxNote = stub.InboxNote
+		if stub.Encrypted != draft.Encrypted || stub.EncryptScope != draft.EncryptScope {
+			p.markFailed(ctx, job.ID, pipeline.Permanent(errFillChangesSealing).Error(), stub.ID)
+			return true
+		}
+		keepOwnerFields(draft, stub)
 	}
 	delete(draft.Metadata, storage.MetadataPageStub)
 	draft.ID = stub.ID
@@ -1152,6 +1158,34 @@ func (p *WorkerPool) fillStub(ctx context.Context, st storage.StorageDriver, job
 		})
 	}
 	return true
+}
+
+// errFillChangesSealing refuses a restricted principal's fill of a stub
+// whose sealing differs from the draft's: the owner's choice is kept, and
+// keeping it would mean sealing or opening the body under it.
+var errFillChangesSealing = errors.New("fill stub page object: the capture's encryption differs from the page object's; " +
+	"only its owner can change that")
+
+// keepOwnerFields carries onto draft, a restricted principal's fill of
+// row, every field of row its owner controls: what a rendered copy never
+// shows (classes, expiry and its scope, session, reminder, registry
+// influences, note) and what the owner set on it (stance and its history,
+// highlight, attachments). The owner's tags and mentions stay, and the
+// draft's are added to them, as a restricted repeat adds its hints. The
+// body and everything derived from it stay the draft's.
+func keepOwnerFields(draft, row *storage.KnowledgeObject) {
+	added := storageutil.Submission{Hints: draft.Tags, Mentions: draft.Mentions}
+	draft.Tags, draft.Mentions = row.Tags, row.Mentions
+	added.Apply(draft)
+	draft.InboxNote = row.InboxNote
+	draft.Classes = row.Classes
+	draft.ExpiresAt, draft.ExpiryScope = row.ExpiresAt, row.ExpiryScope
+	draft.SessionID = row.SessionID
+	draft.RemindAt, draft.RemindedAt = row.RemindAt, row.RemindedAt
+	draft.RegistryInfluences = row.RegistryInfluences
+	draft.Stance, draft.StanceHistory = row.Stance, row.StanceHistory
+	draft.HighlightColor = row.HighlightColor
+	draft.AttachmentIDs = row.AttachmentIDs
 }
 
 // stubRow is the stub row fillStub writes and the store it writes it
