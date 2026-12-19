@@ -296,6 +296,9 @@ func mountAPIRoutes(r chi.Router, routes []apiRoute, rc RouterConfig, viewers *s
 	for _, rt := range routes {
 		h := RequireCapability(rt.Method, rt.Pattern)(rt.Handler)
 		if rc.Auth != nil {
+			if rt.NoSession {
+				h = refuseSession(rt.Scope, rc.Security)(h)
+			}
 			h = RequireScope(rt.Scope, rc.Security)(h)
 		}
 		if rc.ReadLimiter != nil && rc.Auth != nil {

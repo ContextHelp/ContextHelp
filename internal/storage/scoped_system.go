@@ -466,7 +466,7 @@ type restrictedObligations struct{ inner ObligationStore }
 
 var _ ObligationStore = restrictedObligations{}
 
-func (v restrictedObligations) Get(_ context.Context, _ string) (*ObligationRecord, error) {
+func (v restrictedObligations) Get(_ context.Context, _, _ string) (*ObligationRecord, error) {
 	return nil, restrictedRead("Obligations", "Get")
 }
 

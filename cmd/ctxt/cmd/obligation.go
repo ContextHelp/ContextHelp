@@ -31,6 +31,13 @@ stdin): {"id", "kind" (erase, hold or release), "subjects" (source keys),
 applies it as the owner and answers its status document; with --format
 json the command prints that document as the instance answers it.
 
+What it does is the operator's: the holds it places and releases, and
+its erasures (tombstone and audit), are recorded with source and actor
+"operator", never as the access authority's. Its ids are the owner's
+own: an id the authority used is free here and the other way round. A
+release of a hold the authority placed is refused and nothing is
+released (exit 4).
+
 Applied: prints what it acted on and the receipt's subject digest.
 Sending the same document again replays the stored status; the same id
 with another body is refused (exit 4).
@@ -44,7 +51,8 @@ active hold is refused and nothing is erased (exit 4).
 
 The command is destructive: kit's gate requires --confirm-token, the
 token it prints when run without one. The document goes through POST
-/api/v1/obligations (delete:objects, owner only).`,
+/api/v1/obligations (delete:objects, owner only; never a browser
+session).`,
 	Args: cobra.ExactArgs(1),
 	RunE: runObligationApply,
 }

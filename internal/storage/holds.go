@@ -115,9 +115,24 @@ type TombstoneStore interface {
 	List(ctx context.Context, limit, offset int) ([]ErasureTombstone, error)
 }
 
+// Obligation origins: who sent an obligation. Each origin has its own
+// id space: the same id sent by two origins names two obligations, and
+// neither reads or takes the other's.
+const (
+	// ObligationOriginAuthority is the access authority, through the
+	// access protocol's mount.
+	ObligationOriginAuthority = "bos"
+	// ObligationOriginOwner is the instance owner, through ctxt
+	// obligation apply.
+	ObligationOriginOwner = "operator"
+)
+
 // ObligationRecord stores one bos.obligations/v1 request's idempotency fingerprint
 // and its last computed status/receipt document.
 type ObligationRecord struct {
+	// Origin is who sent the obligation (ObligationOriginAuthority or
+	// ObligationOriginOwner); with ID it names the record.
+	Origin        string    `json:"origin"`
 	ID            string    `json:"id"`
 	Kind          string    `json:"kind"`
 	RequestSHA256 string    `json:"request_sha256"`
@@ -129,10 +144,12 @@ type ObligationRecord struct {
 
 // ObligationStore persists bos.obligations/v1 requests and their status/receipts.
 type ObligationStore interface {
-	// Get returns the record for id, or an error wrapping ErrNotFound.
-	Get(ctx context.Context, id string) (*ObligationRecord, error)
-	// Save inserts rec if id does not exist; if id exists with the same
-	// RequestSHA256 it updates state/status_json/updated_at; if id exists with
-	// a different RequestSHA256 it returns ErrObligationIDReused.
+	// Get returns the record origin sent as id, or an error wrapping
+	// ErrNotFound.
+	Get(ctx context.Context, origin, id string) (*ObligationRecord, error)
+	// Save inserts rec if (origin, id) does not exist; if it exists with
+	// the same RequestSHA256 it updates state/status_json/updated_at; if it
+	// exists with a different RequestSHA256 it returns
+	// ErrObligationIDReused. Origin and ID are required.
 	Save(ctx context.Context, rec *ObligationRecord) error
 }
