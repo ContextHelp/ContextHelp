@@ -91,6 +91,35 @@ const FULL_FACE_ITEM = cn(
 export const STANCE_ITEMS: RatingItem[] = STANCES.map((s) => ({ value: s, label: STANCE_LABEL[s] }));
 
 /**
+ * The Stance style field's tiles (the shared appearance picker on Defaults)
+ * as the design draws them: a column of 202px
+ * tiles 8 apart (Icon and label spans the field), each white with the
+ * line, r12, 12 / 6 / 10 padding, the preview over a 12/16 label; the
+ * picked one on the info fill with a 2px line in the ring colour and a
+ * semibold label, no ring or bar of the control's own. Preview cells
+ * 32x32 r8 with the line and 16px icons (thumbs on white, faces and emoji
+ * on the surface); swatch cells 32x24 r6 with 14px icons; Icon and label
+ * cells py 6 / px 12 on the stance at 15%, icon over a 12/16 label. The
+ * picker's tile rule reaches the preview cells too (height auto, padding),
+ * so every cell size is set here.
+ */
+export const STANCE_STYLE_PICKER_CLASSES = {
+  root: 'flex w-full flex-col items-start gap-2',
+  item: cn(
+    'w-[202px] max-w-full gap-2 rounded-xl border-border bg-secondary px-1.5 pt-3 pb-2.5 shadow-none data-[value=icon-label]:w-full',
+    'data-[state=on]:border-2 data-[state=on]:border-ring data-[state=on]:bg-info-bg data-[state=on]:shadow-none data-[state=on]:after:content-none',
+    '[&>[data-part=label]]:text-label [&>[data-part=label]]:font-medium data-[state=on]:[&>[data-part=label]]:font-semibold',
+    '[&_[data-slot=rating-preview]]:max-w-full [&_[data-slot=rating-preview]]:flex-wrap [&_[data-slot=rating-preview]]:justify-center [&_[data-slot=rating-preview]]:gap-1',
+    '[&_[data-slot=rating-preview]>[data-slot=rating-item]]:size-8 [&_[data-slot=rating-preview]>[data-slot=rating-item]]:min-w-8 [&_[data-slot=rating-preview]>[data-slot=rating-item]]:gap-0 [&_[data-slot=rating-preview]>[data-slot=rating-item]]:rounded-md [&_[data-slot=rating-preview]>[data-slot=rating-item]]:border-border [&_[data-slot=rating-preview]>[data-slot=rating-item]]:p-0',
+    '[&_[data-slot=rating-preview]_svg]:size-4',
+    '[&_[data-slot=rating-preview][data-appearance=thumbs]>[data-slot=rating-item]]:bg-raised [&_[data-slot=rating-preview][data-appearance=face]>[data-slot=rating-item]]:bg-card [&_[data-slot=rating-preview][data-appearance=emoji]>[data-slot=rating-item]]:bg-card [&_[data-slot=rating-preview][data-appearance=emoji]>[data-slot=rating-item]]:text-[16px]/[20px]',
+    '[&_[data-slot=rating-preview][data-appearance=swatch]>[data-slot=rating-item]]:h-6 [&_[data-slot=rating-preview][data-appearance=swatch]>[data-slot=rating-item]]:rounded-[6px] [&_[data-slot=rating-preview][data-appearance=swatch]>[data-slot=rating-item]]:border-0 [&_[data-slot=rating-preview][data-appearance=swatch]_svg]:size-3.5',
+    '[&_[data-slot=rating-preview][data-appearance=icon-label]>[data-slot=rating-item]]:size-auto [&_[data-slot=rating-preview][data-appearance=icon-label]>[data-slot=rating-item]]:flex-col [&_[data-slot=rating-preview][data-appearance=icon-label]>[data-slot=rating-item]]:gap-1 [&_[data-slot=rating-preview][data-appearance=icon-label]>[data-slot=rating-item]]:px-3 [&_[data-slot=rating-preview][data-appearance=icon-label]>[data-slot=rating-item]]:py-1.5 [&_[data-slot=rating-preview][data-appearance=icon-label]>[data-slot=rating-item]]:bg-[color-mix(in_srgb,var(--exo-rating-stroke)_15%,transparent)]',
+    '[&_[data-slot=rating-preview]_[data-part=label]]:text-label [&_[data-slot=rating-preview]_[data-part=label]]:font-medium',
+  ),
+};
+
+/**
  * Put the control's stylesheet into the document or shadow root the picker
  * renders in, once per root: adopted where constructable sheets work, else a
  * `<style>`. Its rules sit in `@layer exo-rating`, which the extension's
