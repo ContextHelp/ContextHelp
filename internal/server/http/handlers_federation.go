@@ -31,7 +31,11 @@ import (
 //
 // An encrypted capture landing on a page that holds a plain set note,
 // on an instance whose key is unavailable, is 503 KEY_UNAVAILABLE and
-// nothing is stored (service.SealPageNotesFor).
+// nothing is stored (service.SealPageNotesFor). A plain note stored on
+// such a page while the batch was being stored, that the instance then
+// has no key to seal, is 503 KEY_UNAVAILABLE too, saying the batch was
+// stored and the note is not sealed: the same push sent again once the
+// key is back seals it (service.ErrFederationNoteNotSealed).
 //
 // Response: 200 OK {"accepted": N} where N = count of newly inserted objects.
 func FederationPush(svc *service.Service, requirePeer bool) http.HandlerFunc {
@@ -58,12 +62,17 @@ func FederationPush(svc *service.Service, requirePeer bool) http.HandlerFunc {
 		}
 
 		n, err := svc.FederationAccept(r.Context(), req.Objects, req.Edges, req.Entities)
-		if errors.Is(err, keys.ErrUnavailable) {
-			// A plain set note on the page of an incoming encrypted
-			// capture could not be sealed: nothing was stored. The
-			// answer names no page.
+		// A plain set note on the page of an incoming encrypted capture
+		// could not be sealed, before or after the batch was stored.
+		// The answer names no page.
+		switch {
+		case errors.Is(err, keys.ErrUnavailable) && errors.Is(err, service.ErrFederationNothingStored):
 			WriteError(w, http.StatusServiceUnavailable, "KEY_UNAVAILABLE",
 				"an encrypted capture's page holds a plain set note and the key is unavailable to seal it: nothing was stored; push again once the key is back")
+			return
+		case errors.Is(err, keys.ErrUnavailable) && errors.Is(err, service.ErrFederationNoteNotSealed):
+			WriteError(w, http.StatusServiceUnavailable, "KEY_UNAVAILABLE",
+				"the batch was stored, but an encrypted capture's page holds a plain set note the key is unavailable to seal, so it is not sealed: push again once the key is back to seal it (objects already stored are not stored twice)")
 			return
 		}
 		if err != nil {
