@@ -312,11 +312,23 @@ describe('sidebar', () => {
       await openOptions();
       expect(screen.getByText('options view')).toBeTruthy();
       expect(screen.queryByText('capture form')).toBeNull();
-      // The header stays above it.
-      expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Back' }));
       expect(screen.getByText('capture form')).toBeTruthy();
       expect(screen.queryByText('options view')).toBeNull();
+    });
+
+    it("while settings show, the panel's header (mark, server pill, gear) is not drawn; Back brings it back", async () => {
+      render(<Sidebar source={fakeSource({ connection: 'connected' })} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={(close) => <><button type="button" onClick={close}>Back</button><p>options view</p></>} windowId={3} home={<p>capture form</p>} />);
+      await screen.findByRole('img', { name: 'ctxt' });
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
+      expect(screen.getByText('options view')).toBeTruthy();
+      expect(screen.queryByRole('banner')).toBeNull();
+      expect(screen.queryByRole('img', { name: 'ctxt' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Settings' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(screen.getByRole('img', { name: 'ctxt' })).toBeTruthy();
+      expect(screen.getByRole('banner')).toBeTruthy();
+      expect(screen.getByRole('button', { name: 'Settings' })).toBeTruthy();
     });
 
     it('shows settings in a region named Settings', async () => {
@@ -325,13 +337,13 @@ describe('sidebar', () => {
       expect(screen.getByRole('region', { name: 'Settings' }).contains(screen.getByText('options view'))).toBe(true);
     });
 
-    it('closing settings returns focus to where it was when they opened', async () => {
+    it('closing settings opened from the gear (not drawn while they show) puts focus on the gear', async () => {
       render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={(close) => <><button type="button" onClick={close}>Back</button><p>options view</p></>} windowId={3} home={<p>capture form</p>} />);
-      const opener = screen.getByRole('button', { name: 'Settings' });
-      opener.focus();
-      fireEvent.click(opener);
+      const gear = screen.getByRole('button', { name: 'Settings' });
+      gear.focus();
+      fireEvent.click(gear);
       fireEvent.click(screen.getByRole('button', { name: 'Back' }));
-      expect(document.activeElement).toBe(opener);
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Settings' }));
     });
 
     it('while settings show, the connection alert offers no way to them; the alert stays', async () => {
@@ -343,16 +355,12 @@ describe('sidebar', () => {
       expect(screen.getByRole('button', { name: 'Open settings' })).toBeTruthy();
     });
 
-    it('the gear says whether settings show, and closes them when they do', async () => {
+    it('the gear opens settings; their Back closes them', async () => {
       render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={(close) => <><button type="button" onClick={close}>Back</button><p>options view</p></>} windowId={3} home={<p>capture form</p>} />);
-      const gear = screen.getByRole('button', { name: 'Settings' });
-      expect(gear.getAttribute('aria-expanded')).toBe('false');
-      fireEvent.click(gear);
+      fireEvent.click(screen.getByRole('button', { name: 'Settings' }));
       expect(screen.getByText('options view')).toBeTruthy();
-      expect(gear.getAttribute('aria-expanded')).toBe('true');
-      fireEvent.click(gear);
+      fireEvent.click(screen.getByRole('button', { name: 'Back' }));
       expect(screen.getByText('capture form')).toBeTruthy();
-      expect(gear.getAttribute('aria-expanded')).toBe('false');
     });
 
     it('Back from settings opened from the alert (gone while they show) puts focus on the gear', async () => {

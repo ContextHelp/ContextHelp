@@ -115,11 +115,11 @@ function SidebarFooter({ shortcut, open, onOpenChange, slot }: FooterProps) {
 
 /**
  * The sidebar: the header (mark, server pill, settings gear) over every
- * screen, the Capture / Recent nav, then the shared route components over
+ * screen but settings, the Capture / Recent nav, then the shared route components over
  * in-memory history (the panel URL never changes), opened on whatever
  * route navigate() hands over. On Capture the footer says where captures
  * go and holds the form's primary action. The gear shows settings in
- * place of the view (`openSettings`) until their root's Back, or until a
+ * place of the view and header (`openSettings`) until their root's Back, or until a
  * route is handed over. The switch-profile command comes back to Capture
  * with the profile list open. A render error anywhere in it shows the
  * error view, never a blank panel.
@@ -186,7 +186,7 @@ export function Sidebar({ source, routes, switcher, windowId, shortcut, options,
                 }
                 header={
                   <>
-                    <SidebarHeader openSettings={openSettings} closeSettings={closeSettings} settingsOpen={showOptions} gearRef={gear} />
+                    <SidebarHeader openSettings={openSettings} settingsOpen={showOptions} gearRef={gear} />
                     {!showOptions && (
                       <TabsList variant="line" aria-label="Views" className="px-4" {...ROUTE_NAV}>
                         {NAV.map((n) => (
