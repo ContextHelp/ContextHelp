@@ -325,8 +325,6 @@ describe('10: stored-value caps', () => {
     ['redactPreset', 'strict', true],
     ['redactPreset', true, false],
     ['redactPreset', 'on', false],
-    ['reviewQueued', false, true],
-    ['reviewQueued', 'no', false],
     ['defaultStance', null, true],
     ['defaultStance', 'maybe', false],
     ['defaultHighlightStance', 'agree', true],

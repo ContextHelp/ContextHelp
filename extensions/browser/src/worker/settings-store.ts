@@ -120,7 +120,23 @@ export interface SettingsMeta {
   seeded: true;
 }
 
-export type SettingsStores = { [K in keyof StoredSettings]: GuardedStore<StoredSettings[K]> };
+/**
+ * How "Review queued captures after a server change" is stored: on, or off
+ * since `offAt` (ms since the epoch). The time is written in the same value
+ * as the setting, so the two never disagree: a capture held before `offAt`
+ * was held under review.
+ */
+export type ReviewRecord = { on: true } | { on: false; offAt: number };
+
+/** The review setting: a boolean to pages, with the time it was turned off for the worker. */
+export interface ReviewStore extends GuardedStore<boolean> {
+  /** The setting and, when off, the time it was turned off: one stored value. */
+  readRecord(): Promise<Read<ReviewRecord>>;
+}
+
+export type SettingsStores = { [K in Exclude<keyof StoredSettings, 'reviewQueued'>]: GuardedStore<StoredSettings[K]> } & {
+  reviewQueued: ReviewStore;
+};
 
 /**
  * The stance style as the worker keeps it: the rating control's preference.
@@ -166,6 +182,15 @@ function gated<T>(s: GuardedStore<T>, u: Pick<Ungated, 'seeding'>): GuardedStore
   };
 }
 
+/** Whether `v` is a stored review value: `{ on: true }`, or `{ on: false, offAt }` with a time. */
+export function isReviewRecord(v: unknown): v is ReviewRecord {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return false;
+  const r = v as Record<string, unknown>;
+  const keys = Object.keys(r).sort().join(',');
+  if (r.on === true) return keys === 'on';
+  return r.on === false && keys === 'offAt,on' && typeof r.offAt === 'number' && Number.isFinite(r.offAt) && r.offAt >= 0;
+}
+
 /** The stored-value check for `field`: the same rules and caps as a page's patch. */
 export function storedSettingSchema<K extends keyof StoredSettings>(field: K) {
   return valueSchema<StoredSettings[K]>((v) => checkStoredSetting(field, v));
@@ -191,9 +216,43 @@ function store<K extends keyof StoredSettings>(field: K, o: SettingsStoreOptions
   );
 }
 
+/**
+ * The review setting over one stored `ReviewRecord`. Turning it off writes
+ * the time with it; saving off while already off keeps the time it was
+ * turned off. Turning it on drops the time in that same write.
+ */
+function reviewStore(o: SettingsStoreOptions): ReviewStore {
+  const { now = Date.now } = o;
+  const field = 'reviewQueued';
+  const inner = guarded<ReviewRecord>(
+    (onEvent) =>
+      persisted<ReviewRecord>(field, undefined as unknown as ReviewRecord, {
+        adapter: o.adapter,
+        schema: valueSchema<ReviewRecord>(isReviewRecord),
+        onEvent,
+      }),
+    { field, retryMs: o.retryMs, now: o.now },
+  );
+  return {
+    field,
+    readRecord: () => inner.read(),
+    read: async () => {
+      const r = await inner.read();
+      return r.ok ? { ok: true, value: r.value.on } : r;
+    },
+    set: async (on: boolean) => {
+      if (on) return inner.set({ on: true });
+      const was = await inner.read();
+      await inner.set(was.ok && !was.value.on ? was.value : { on: false, offAt: now() });
+    },
+  };
+}
+
 /** Every setting, read through `guarded`, on the settings database. Worker only. */
 export function createSettingsStores(o: SettingsStoreOptions): SettingsStoreSet {
-  const rawStores = Object.fromEntries(SETTING_FIELDS.map((f) => [f, store(f, o)])) as unknown as SettingsStores;
+  const rawStores = Object.fromEntries(
+    SETTING_FIELDS.map((f) => [f, f === 'reviewQueued' ? reviewStore(o) : store(f, o)]),
+  ) as unknown as SettingsStores;
   const rawMeta = guarded(
     (onEvent) =>
       persisted<SettingsMeta>('meta', undefined as unknown as SettingsMeta, { adapter: o.adapter, schema: metaSchema, onEvent }),
@@ -214,6 +273,10 @@ export function createSettingsStores(o: SettingsStoreOptions): SettingsStoreSet 
   const stores = Object.fromEntries(
     SETTING_FIELDS.map((f) => [f, gated(rawStores[f] as GuardedStore<unknown>, u)]),
   ) as unknown as SettingsStores;
+  stores.reviewQueued = {
+    ...(stores.reviewQueued as GuardedStore<boolean>),
+    readRecord: () => u.seeding.then(() => rawStores.reviewQueued.readRecord()),
+  };
   const set: SettingsStoreSet = { stores, meta: gated(rawMeta, u), stanceStyle };
   ungated.set(set, u);
   return set;

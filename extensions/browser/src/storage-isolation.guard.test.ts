@@ -88,6 +88,7 @@ interface Allowed {
 const ALLOWED: Allowed[] = [
   { file: 'worker/settings-store.ts', snippet: 'persisted<StoredSettings[K]>(', covers: ['persisted'] },
   { file: 'worker/settings-store.ts', snippet: 'persisted<SettingsMeta>(', covers: ['persisted'] },
+  { file: 'worker/settings-store.ts', snippet: 'persisted<ReviewRecord>(', covers: ['persisted'] },
   { file: 'worker/settings-store.ts', snippet: 'ratingPreference({', covers: ['rating-preference'] },
   { file: 'models/day-counter.ts', snippet: 'persisted<DayRecord>(', covers: ['persisted'] },
   { file: 'models/day-counter.ts', snippet: 'persisted<DayLimitsMeta>(', covers: ['persisted'] },
