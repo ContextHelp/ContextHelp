@@ -171,7 +171,7 @@ function seed(url: string, token: string) {
   mockValues.set('defaultHighlightStance', 'neutral');
   mockValues.set('defaultStance', null);
   mockValues.set('openIn', 'panel');
-  mockValues.set('reviewQueued', true);
+  mockValues.set('reviewQueued', { on: true });
   mockMeta.set('meta', { seeded: true });
   mockWatchers.clear();
   mockShared = undefined;
@@ -1215,7 +1215,7 @@ describe('Privacy page', () => {
       screen.getByText('Off: queued captures are sent to the new server automatically; captures held before you turn this off still wait in Recent.'),
     ).toBeTruthy();
     await click('Save');
-    expect(mockValues.get('reviewQueued')).toBe(false);
+    expect(mockValues.get('reviewQueued')).toMatchObject({ on: false });
     expect(review().getAttribute('aria-checked')).toBe('false');
   });
 
@@ -1314,7 +1314,7 @@ describe('Privacy page', () => {
     expect(lookups().getAttribute('aria-checked')).toBe('false');
     fireEvent.click(review());
     await click('Save');
-    expect(mockValues.get('reviewQueued')).toBe(false);
+    expect(mockValues.get('reviewQueued')).toMatchObject({ on: false });
     expect(mockValues.get('lookupsEnabled')).toBe(true);
     expect(mockUpdates.at(-1)).not.toHaveProperty('lookupsEnabled');
   });

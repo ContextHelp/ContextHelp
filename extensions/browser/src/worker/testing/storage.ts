@@ -7,7 +7,7 @@
 import { createMemoryStorageAdapter } from '@exo/testing';
 import type { StorageAdapter } from '@exo/types';
 import { SETTINGS_DEFAULTS, SETTING_FIELDS, type FieldCause, type StoredSettings } from '../../models/settings';
-import type { GuardedStore, Read, SettingsMeta } from '../settings-store';
+import type { GuardedStore, Read, ReviewRecord, ReviewStore, SettingsMeta } from '../settings-store';
 import { STANCE_STYLE_DEFAULT, isStanceStyle, type StanceStyle } from '../../ui/stance';
 
 export interface AdapterControl {
@@ -141,6 +141,34 @@ export function memoryGuarded<T>(
   return s;
 }
 
+/**
+ * The review setting held in memory as the settings database stores it:
+ * `record` is the stored value (undefined reads `lost`); turning it off
+ * stamps `now()`, saving off again keeps the time.
+ */
+export function memoryReview(initial?: boolean, now: () => number = () => 0) {
+  const s: ReviewStore & { record: ReviewRecord | undefined; cause?: FieldCause } = {
+    field: 'reviewQueued',
+    record: initial === undefined ? undefined : initial ? { on: true } : { on: false, offAt: now() },
+    readRecord: async (): Promise<Read<ReviewRecord>> =>
+      s.cause
+        ? { ok: false, field: s.field, cause: s.cause }
+        : s.record === undefined
+          ? { ok: false, field: s.field, cause: 'lost' }
+          : { ok: true, value: s.record },
+    read: async () => {
+      const r = await s.readRecord();
+      return r.ok ? { ok: true, value: r.value.on } : r;
+    },
+    set: async (on: boolean) => {
+      delete s.cause;
+      if (on) s.record = { on: true };
+      else if (!s.record || s.record.on) s.record = { on: false, offAt: now() };
+    },
+  };
+  return s;
+}
+
 /** Every setting as a `memoryGuarded` store, with `values` over the defaults, and meta written. */
 export function memorySettings(values: Partial<StoredSettings> = {}) {
   const all: StoredSettings = {
@@ -152,8 +180,10 @@ export function memorySettings(values: Partial<StoredSettings> = {}) {
     serverUrl: 'https://ctxt.example.test',
     ...values,
   };
-  const stores = Object.fromEntries(SETTING_FIELDS.map((f) => [f, memoryGuarded(f, all[f])])) as {
-    [K in keyof StoredSettings]: ReturnType<typeof memoryGuarded<StoredSettings[K]>>;
+  const stores = Object.fromEntries(
+    SETTING_FIELDS.map((f) => [f, f === 'reviewQueued' ? memoryReview(all.reviewQueued) : memoryGuarded(f, all[f])]),
+  ) as { [K in Exclude<keyof StoredSettings, 'reviewQueued'>]: ReturnType<typeof memoryGuarded<StoredSettings[K]>> } & {
+    reviewQueued: ReturnType<typeof memoryReview>;
   };
   return { stores, meta: memoryGuarded<SettingsMeta>('meta', { seeded: true }), stanceStyle: memoryStanceStyle() };
 }

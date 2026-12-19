@@ -22,7 +22,7 @@ import type { RedactPreset } from '../redact/presets';
 import { NO_TOKEN, type BoundToken, type PickedProfile } from '../server-change';
 import type { CaptureMeta } from '../services/contracts';
 import { serverConnection, type ApiServiceDeps } from './api';
-import { createAutoResend, storedCutoff } from './auto-resend';
+import { createAutoResend } from './auto-resend';
 import { CaptureWorker, readCaptureSettings } from './capture';
 import { InboxWorker } from './inbox';
 import { SettingsService, type Store } from './settings';
@@ -107,7 +107,7 @@ interface Sent {
 async function world(preset: RedactPreset, redactCustom: string[] = []) {
   const clock = createFakeClock({ start: 1_000_000 });
   const settingsDb = controllableAdapter();
-  const set = createSettingsStores({ adapter: settingsDb.adapter });
+  const set = createSettingsStores({ adapter: settingsDb.adapter, now: clock.now });
   await seedSettings(set, { ...SETTINGS_DEFAULTS, domainAllow: [], domainDeny: [], redactCustom, redactPreset: preset, instanceName: 'x', serverUrl: A });
   const token = memoryStore<BoundToken>(NO_TOKEN);
   const activeProfile = memoryStore<PickedProfile | null>(null);
@@ -401,7 +401,7 @@ describe('Strict: held captures resent after a server change', () => {
     const w = await world('off');
     const id = await w.heldAfterMove(pageOf(PERSONAL_TEXT), { note: PERSONAL_TEXT });
     await w.settings.update({ redactPreset: 'strict', reviewQueued: false });
-    const auto = createAutoResend({ reviewQueued: w.stores.reviewQueued, captures: w.captures, resend: (cid) => w.worker.resend(cid), cutoff: storedCutoff(createMemoryStorageAdapter()), now: w.clock.now });
+    const auto = createAutoResend({ review: w.stores.reviewQueued, captures: w.captures, resend: (cid) => w.worker.resend(cid) });
     await auto.run();
     await w.jobs.settled();
     expect((await w.captures.get(id))!.state).not.toBe('held');
@@ -419,7 +419,7 @@ describe('Strict: held captures resent after a server change', () => {
     const w = await world('strict');
     await w.heldAfterMove(pageOf(PERSONAL_TEXT));
     await w.settings.update({ reviewQueued: false });
-    const auto = createAutoResend({ reviewQueued: w.stores.reviewQueued, captures: w.captures, resend: (cid) => w.worker.resend(cid), cutoff: storedCutoff(createMemoryStorageAdapter()), now: w.clock.now });
+    const auto = createAutoResend({ review: w.stores.reviewQueued, captures: w.captures, resend: (cid) => w.worker.resend(cid) });
     await auto.run();
     await w.jobs.settled();
     expect(onlyBody(w)).not.toContain(POSTAL.typed);
