@@ -1128,7 +1128,10 @@ a keyed hash of the URL, never the URL, and a plain set note the page
 held before is dropped in the same write. Without the key the write
 fails (`503 KEY_UNAVAILABLE`, naming no content) and nothing is stored.
 A sealed set note that cannot be opened is never shown: `GET /captures`
-answers `set_note_unavailable` instead.
+answers `set_note_unavailable` instead. While the page's URL or any
+capture of the page is under an active hold, a set or a clear is
+refused with `409 hold_in_force` and nothing is written (see "Held
+with the page" below).
 
 How a set note lives:
 
@@ -1169,10 +1172,15 @@ How a set note lives:
   counts the rows in `page_notes_deleted`.
 - **Held with the page.** A page's set note is the page's, not one
   highlight's: while the page's URL, or any capture of the page, is
-  under an active hold, an erasure that would delete the note is
-  refused with `409 hold_in_force` and erases nothing; the expiry sweep
-  skips the object as held. Erasing one highlight of a page whose other
-  highlight is held is refused this way until the hold is released.
+  under an active hold, the note cannot change. A set or a clear (`""`)
+  is refused with `409 hold_in_force` and nothing is written; an
+  erasure that would delete the note is refused with `409
+  hold_in_force` and erases nothing; the expiry sweep skips the object
+  as held. Erasing one highlight of a page whose other highlight is
+  held is refused this way until the hold is released. The hold is
+  checked before the note is deleted, not again in the same step: a
+  hold placed between the check and the deletion does not stop it (the
+  same window as the erasure's check of the objects' own holds).
 - **All-or-nothing erasure.** An erasure deletes the set notes before
   any object, and while the key is unavailable and any sealed set note
   is stored (a sealed row names no page, so it may be the erased
@@ -1194,7 +1202,13 @@ How a set note lives:
   erasure of its captures runs (after the note step, before the
   captures are deleted, when the page still has a highlight) is deleted
   by the erasure's second note step, run once the captures are gone.
-  After that the page has no highlight and takes no note (`404`).
+  After that the page has no highlight and takes no note (`404`). One
+  case is left: a sealed set note written in that window while the key
+  becomes unavailable before the second step cannot be named, so it is
+  not deleted. The objects are gone and the erasure stands (an erasure
+  obligation answers `applied`); the instance logs a warning, and the
+  note stays stored, sealed, until the page is erased again with the
+  key available.
 - **Cleared under its key.** A clear (`""`) keeps the row and its
   version, emptied. While the key provider is down a plain set note is
   cleared; a clear of a page whose set note may be sealed is refused
@@ -1657,7 +1671,9 @@ obligations (`/bos/v1/obligations`) are a separate id space, so an id
 one used is free for the other, never `409 id_reused` across the two,
 and neither reads the other's status. A release of a hold the authority
 placed (source `bos`) is refused with `409 hold_in_force`, checked for
-every subject before any hold is released.
+every subject before any hold is released. The rule is one-way: the
+holds the owner's obligations place are operator holds, and the access
+authority may release operator holds, so it can release them too.
 
 ```json
 {"id": "ob-1", "kind": "erase", "subjects": ["https://example.com/post#sel:h1"], "effective_at": "2026-12-18T09:00:00Z", "tombstone": true}
@@ -1691,8 +1707,9 @@ answer is the obligation's status document:
 
 Refusals answer the status document with `state: "failed"`, `code` and
 `message`: `400 obligation_invalid` or `kind_unsupported`, `409
-hold_in_force` (an active hold on a subject or on its page's set note,
-nothing erased; or a release of another authority's hold, nothing
+hold_in_force` (an active hold on a subject, on what erasing it would
+delete, or on its page's set note, checked for every subject before
+any is erased: nothing erased; or a release of another authority's hold, nothing
 released) or `id_reused`, `503 unavailable`. Contract: `contracts/obligation-apply.eva.yaml`.
 
 ### `POST /objects/{id}/reprocess`
