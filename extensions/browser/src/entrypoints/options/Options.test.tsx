@@ -1018,6 +1018,14 @@ describe('Open ctxt in page', () => {
     expect(saveStatus()).toBe('Saved.');
   });
 
+  it('as drawn: the tiles 16px under their label; each picture with radius 5', async () => {
+    await onPage('Open ctxt in');
+    expect(group().parentElement!.className.split(/\s+/)).toContain('gap-4');
+    const radii = Array.from(group().querySelectorAll('svg rect')).map((r) => r.getAttribute('rx'));
+    // The panel picture's square inner strip edge has no radius.
+    expect(radii).toEqual(['5', '5', null, '5', '5']);
+  });
+
   it('no help line under the choice (as drawn): the tiles carry no description', async () => {
     await onPage('Open ctxt in');
     expect(screen.queryByText(/Where the toolbar button/)).toBeNull();
