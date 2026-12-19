@@ -448,6 +448,20 @@ The document is read from a file, or stdin for `-`: `{"id", "kind", "subjects", 
 
 ---
 
+## `ctxt hold`
+
+List, place and release holds on the dpkms instance (`GET`, `POST /api/v1/holds`, `DELETE /api/v1/holds/{hold_id}`; needs `delete:objects`, which only the `admin` role holds).
+
+```bash
+ctxt hold list [--object <id>] [--source-key <key>] [--hold-id <id>]
+ctxt hold place (--object <id> | --source-key <key>) --hold-id <id> --reason <text>
+ctxt hold release --hold-id <id> [--object <id>] [--source-key <key>] [--reason <text>]
+```
+
+- **Who releases which hold.** The command always acts as the operator and has no source flag. It places and releases operator holds. A hold the access authority placed (source `bos`) is released only by the authority, through its obligations; `ctxt hold release` on one is refused (403, exit 5) and the hold stays in force.
+
+---
+
 ## `ctxt edit`
 
 Modify a knowledge object's metadata on the dpkms instance (`PATCH /api/v1/objects/{id}`; needs `write:objects`, held by `writer` and `admin`).
