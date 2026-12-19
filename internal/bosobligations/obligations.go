@@ -390,6 +390,17 @@ func (r *Receiver) applyErase(ctx context.Context, drv storage.StorageDriver, re
 			}
 		}
 	}
+	// Then every hold an erase of a subject would meet, its derived
+	// objects and its pages' set notes included (a hold on any capture
+	// of a subject's page holds the page's note), for every subject
+	// before any is erased.
+	for _, subj := range req.Subjects {
+		if err := r.svc.CheckEraseBySourceKey(ctx, subj); errors.Is(err, storage.ErrObjectHeld) {
+			return Status{}, &Error{HTTPStatus: http.StatusConflict, Code: CodeHoldInForce, Message: err.Error()}
+		} else if err != nil {
+			return Status{}, err
+		}
+	}
 
 	// The owner's erase is complete or not done: while a sealed set note
 	// the erase would meet cannot be named, nothing is erased and the

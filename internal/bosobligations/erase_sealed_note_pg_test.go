@@ -103,3 +103,7 @@ func TestOwnerAndAuthorityObligationIDsApart_Postgres(t *testing.T) {
 func TestEraseObligation_PartialStopThenApplied_Postgres(t *testing.T) {
 	RunPartialStopThenApplied(t, freshPostgres)
 }
+
+func TestEraseObligation_PageNoteHoldOnLaterSubjectErasesNothing_Postgres(t *testing.T) {
+	RunPageNoteHoldOnLaterSubjectErasesNothing(t, freshPostgres)
+}
