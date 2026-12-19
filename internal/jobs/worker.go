@@ -396,7 +396,7 @@ func seedType(jobType, pipelineName string) string {
 // (draft.Metadata["next_pipeline"]) up to maxHops total runs, then externalizes
 // binary content to the blob store.
 func (p *WorkerPool) processWithHops(ctx context.Context, job *storage.Job) (*storage.KnowledgeObject, error) {
-	seal := job.UserEncrypt || strings.TrimSpace(job.UserEncryptScope) != ""
+	seal := sealRequested(job)
 	if seal {
 		// Everything the run hashes is keyed: the content hash and the
 		// key of text the pipeline externalizes. Without the key the
@@ -562,9 +562,36 @@ func (s draftSealer) sealInboxNote(obj *storage.KnowledgeObject) error {
 	return nil
 }
 
+// errExecutorCannotSeal refuses a capture asked to be encrypted when a
+// PipelineExecutor is installed: that path neither keys the hashes it
+// takes nor seals the draft, so the capture would be stored in clear.
+var errExecutorCannotSeal = errors.New("encrypted captures cannot run on the configured job executor; " +
+	"run them with the in-process executor (jobs.executor unset)")
+
+// sealRequested reports whether job asks for its capture to be encrypted.
+func sealRequested(job *storage.Job) bool {
+	return job.UserEncrypt || strings.TrimSpace(job.UserEncryptScope) != ""
+}
+
+// runStage1 runs job's pipeline: through the installed PipelineExecutor
+// when there is one, in process otherwise. A capture to be encrypted is
+// refused for good on the executor path (errExecutorCannotSeal), before
+// anything runs or is stored.
+func (p *WorkerPool) runStage1(ctx context.Context, job *storage.Job) (*storage.KnowledgeObject, error) {
+	if p.executor == nil {
+		return p.processWithHops(ctx, job)
+	}
+	if sealRequested(job) {
+		return nil, pipeline.Permanent(errExecutorCannotSeal)
+	}
+	return p.executeWithExecutor(ctx, job)
+}
+
 // executeWithExecutor runs Stage 1 through the installed PipelineExecutor,
 // keeping binary originals in the host blob store before execution and
-// externalizing any remaining binary content afterward.
+// externalizing any remaining binary content afterward. It never runs a
+// capture to be encrypted (runStage1 refuses it), so nothing it stores is
+// sealed: the original is keyed by the plain SHA-256 of its bytes.
 func (p *WorkerPool) executeWithExecutor(ctx context.Context, job *storage.Job) (*storage.KnowledgeObject, error) {
 	var (
 		orig        blob.Original
@@ -572,7 +599,7 @@ func (p *WorkerPool) executeWithExecutor(ctx context.Context, job *storage.Job) 
 		hasOrig     bool
 	)
 	if content, err := jobContent(job); err == nil && blobref.NeedsBlob(content) {
-		o, err := blob.PutOriginal(ctx, p.store.Blobs(), storageutil.SealHashKey(ctx), content, sniffContentType(content), originalFileName(job.Source))
+		o, err := blob.PutOriginal(ctx, p.store.Blobs(), nil, content, sniffContentType(content), originalFileName(job.Source))
 		if err != nil {
 			return nil, err
 		}
@@ -786,13 +813,7 @@ func (p *WorkerPool) process(ctx context.Context, job *storage.Job) {
 		return
 	}
 
-	var draft *storage.KnowledgeObject
-	var err error
-	if p.executor != nil {
-		draft, err = p.executeWithExecutor(ctx, job)
-	} else {
-		draft, err = p.processWithHops(ctx, job)
-	}
+	draft, err := p.runStage1(ctx, job)
 	if err != nil {
 		var perm *pipeline.PermanentError
 		if errors.As(err, &perm) {
