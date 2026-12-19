@@ -1694,7 +1694,10 @@ To delete by filter, list the IDs with `GET /objects` and delete each one; `ctxt
 Applies one bos.obligations/v1 obligation (erase, hold or release) as
 the owner: the documents and statuses of the access protocol's `POST
 /bos/v1/obligations`, run as the operator. Scope: `delete:objects`;
-owner only (a restricted principal is refused), and never a browser
+owner only (a restricted principal is refused with `403 NOT_SHARED`,
+and the owner's receiver itself acts for the owner alone: any other
+caller is refused, `not_permitted`, before anything is read or
+erased, naming nothing), and never a browser
 session: a web UI or extension session is refused with `403
 INSUFFICIENT_SCOPE` though it holds the scope. `ctxt obligation apply`
 sends it. REST only.
