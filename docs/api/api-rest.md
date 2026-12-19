@@ -1758,17 +1758,29 @@ released) or `id_reused`, `503 unavailable`. Contract: `contracts/obligation-app
 A hold stops every change to, and every deletion of, the objects it covers until it is released. Scope: `delete:objects`; the routes are the owner's (a restricted principal gets 403 `NOT_SHARED`). CLI: `ctxt hold list|place|release`.
 
 - `GET /holds` lists active holds, filtered by `object_id`, `source_key`, `hold_id` or `source`.
-- `POST /holds` takes `{"object_id" | "source_key", "hold_id", "reason", "source"?, "placed_by"?}` and answers 201 with the holds placed. A `source_key` with no stored object yet places an address-level hold on the key.
+- `POST /holds` takes `{"object_id" | "source_key", "hold_id", "reason", "source"?, "placed_by"?}` and answers 201 with the holds in force. A `source_key` with no stored object yet places an address-level hold on the key. Placing a hold the same source already holds under that `hold_id` stores nothing and answers the hold already in force.
 - `DELETE /holds/{hold_id}` takes `object_id`, `source_key`, `source` and `reason` as query parameters and answers `{"hold_id", "released"}`.
 
-Each hold carries the source it was placed under, and only that source releases it:
+Each hold carries the source it was placed under, and only that source releases it. An active hold is keyed by object, source and `hold_id`, so the operator and the authority may each hold the same object under the same `hold_id`; each release names its source and releases only that source's hold, and the other stays in force.
 
 - **Operator holds** (`source` empty or `operator`, the default) are placed and released by any caller the routes admit.
 - **Authority holds** (`source` `bos`) are placed and released only by the access authority: the peer principal bound by `sharing.authority.principal` (with `sharing.authority.scope`), the same check that guards the `/bos/v1` access routes. The authority acts through `POST /bos/v1/obligations` (kinds `hold` and `release`); on a private instance, which has no authentication, the owner is the authority when one is bound.
 
-Any other caller acts as the operator. Asking for the authority's source (`source=bos`, or any source other than `operator`), or naming the authority as `placed_by`, is refused with 403 `NOT_AUTHORITY` and nothing is placed or released. Releasing an authority hold without its source is refused with 403 `FORBIDDEN`. The rule is enforced in the service, so the CLI and every other surface answer the same.
+Any other caller acts as the operator. Asking for the authority's source (`source=bos`, or any source other than `operator`), or naming the authority as `placed_by`, is refused with 403 `NOT_AUTHORITY` and nothing is placed or released. An operator release that finds only an authority hold under that `hold_id` is refused with 403 `FORBIDDEN`. The rule is enforced in the service, so the CLI and every other surface answer the same.
 
 `DELETE /objects/by-source?source_key=<key>&tombstone=true` follows the same rule: an erasure records the operator as its source and actor, and `source=bos` from a caller that is not the authority is 403 `NOT_AUTHORITY` with nothing erased.
+
+The `placed_by` name of an operator hold is what the caller sends; only the authority's name is refused.
+
+### Authority records
+
+Objects of source `bos`, or with a `bos://` source key, are the access authority's records: the authority's feed stores them, and record-level access reads objects of source `bos` as the authority's. Only the access authority stores or changes one. Any other caller is refused with 403 `NOT_AUTHORITY` (gRPC `PermissionDenied`, `NOT_AUTHORITY: …`) and nothing is stored or changed. The value is matched without regard to case or surrounding space.
+
+- **Create.** A `source`, `source_key`, page `url`, item `source` or list `url`, or a URL submitted as content, that names the authority is refused on `POST /analyze`, `POST /pipelines/enqueue`, `POST /capture/{page,selection,element,item}`, `POST /inbox`, `POST /lateral/candidates` and each record of `POST /import`. `POST /federation/push` with such an object is refused whole.
+- **Change.** `PATCH /objects/{id}`, a body replacement, `PUT` and `DELETE /objects/{id}/expiry`, `POST /objects/{id}/reprocess`, and setting a class or a reminder on an authority record are refused.
+- **Without a caller to answer.** A feed or batch item that names the authority as its source is not enqueued; a pulled object labelled as an authority record is left out and the pull goes on past it.
+
+The rule is enforced in the service, so the CLI and every other surface answer the same.
 
 ### `POST /objects/{id}/reprocess`
 

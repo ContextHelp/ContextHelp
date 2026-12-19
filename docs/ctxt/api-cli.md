@@ -458,7 +458,8 @@ ctxt hold place (--object <id> | --source-key <key>) --hold-id <id> --reason <te
 ctxt hold release --hold-id <id> [--object <id>] [--source-key <key>] [--reason <text>]
 ```
 
-- **Who releases which hold.** The command always acts as the operator and has no source flag. It places and releases operator holds. A hold the access authority placed (source `bos`) is released only by the authority, through its obligations; `ctxt hold release` on one is refused (403, exit 5) and the hold stays in force.
+- **Who releases which hold.** The command always acts as the operator and has no source flag. It places and releases operator holds. A hold the access authority placed (source `bos`) is released only by the authority, through its obligations. The operator and the authority may each hold an object under the same hold id: `ctxt hold release` releases only the operator's, and the authority's stays in force. When only the authority's hold matches, the release is refused (403, exit 5).
+- **Authority records.** No command stores or changes an object of source `bos` or with a `bos://` source key: `ctxt analyze --source-key bos://…`, and `ctxt edit`, `ctxt expire`, `ctxt reprocess` or `ctxt remind` on an authority record, are refused (exit 5); `ctxt ingest --stdin` refuses such a source or key before storing anything.
 
 ---
 
