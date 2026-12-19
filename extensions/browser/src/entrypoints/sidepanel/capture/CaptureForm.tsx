@@ -1,10 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { describeError } from '../../../api/errors';
 import { useFormDraft, type FormDraftStore, type StagedElement } from '../../../assist/related-draft';
-import { useRelated } from '../../../assist/related-hooks';
-import { RelatedSection } from '../../../assist/RelatedList';
-import { parseHint } from '../../../hint';
-import { useNavigate } from '../../../routes/router';
 import { useIsOwner } from '../../../data/capture-hooks';
 import { useActiveProfile, useCaptures, useThisPage } from '../../../data/hooks';
 import type { CaptureSummary } from '../../../data/source';
@@ -305,27 +301,20 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
   const owner = useIsOwner();
   const page = useActivePage(services);
 
-  // Kept outside the form: opening a related object and coming back keeps it.
+  // Kept outside the form: opening an object from Captured before and coming back keeps it.
   const [draft, updateDraft] = useFormDraft(draftStore);
   const { kind, pickedStance, hint, note, elements } = draft;
   const setKind = (v: ExtractKind) => updateDraft({ kind: v });
   const setPickedStance = (v: Partial<Record<ExtractKind, Stance | null>>) => updateDraft({ pickedStance: v });
   const setHint = (v: string) => updateDraft({ hint: v });
   const setNote = (v: string) => updateDraft({ note: v });
-  /** Focus is in the hints, note, stance or related fields. */
+  /** Focus is in the hints, note or stance fields. */
   const [typing, setTyping] = useState(false);
   useEffect(() => setTyping(false), [kind]);
   const view = useThisPage().data;
   const pageTab = useRef<HTMLDivElement>(null);
   const readSelection = useCallback((tabId: number) => services.capture.selection(tabId), [services]);
   const peek = useSelectionPeek(readSelection, kind === 'selection' && page?.captureUrl ? page.tabId : undefined, page?.url);
-  const navigate = useNavigate();
-  const related = useRelated({
-    tabId: page?.captureUrl ? page.tabId : undefined,
-    url: page?.url ?? '',
-    mentions: parseHint(hint).mentions,
-    content: note.trim(),
-  });
   const [submitted, setSubmitted] = useState(false);
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
   const [picking, setPicking] = useState(false);
@@ -631,11 +620,6 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
           onChange={(v) => edit(setPickedStance)({ ...pickedStance, [kind]: v })}
         />
       </Field>
-      <RelatedSection
-        answer={related.answer}
-        isLoading={related.isLoading}
-        onOpen={(id) => navigate({ kind: 'object', id })}
-      />
         </div>
       )}
       {unreadable && <Help>{UNAVAILABLE_TEXT.defaultProfile}</Help>}
