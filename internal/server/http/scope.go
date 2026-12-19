@@ -63,6 +63,26 @@ func RequireScope(scope authn.Scope, sec *security.Emitter) func(http.Handler) h
 	}
 }
 
+// refuseSession returns middleware that refuses a browser session
+// principal a route its scope set would let it reach (apiRoute.NoSession):
+// 403 INSUFFICIENT_SCOPE naming scope, as for a scope it lacks. Any other
+// principal passes. It runs behind RequireScope.
+func refuseSession(scope authn.Scope, sec *security.Emitter) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if p, ok := authn.FromContext(r.Context()); ok && p.IsSession() {
+				sharing.ReceiptFrom(r.Context()).Refuse(sharing.CheckScope, sharing.ReasonScopeMissing)
+				if sec != nil {
+					sec.RecordACLDenial(r.Context(), p.ID)
+				}
+				writeInsufficientScope(w, scope, true)
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
+}
+
 // writeInsufficientScope answers 403 INSUFFICIENT_SCOPE naming scope.
 // A browser session is told where the scope lives: its set is the web
 // UI's, whatever its token holds.

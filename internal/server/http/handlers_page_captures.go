@@ -1,10 +1,13 @@
 package http
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 
+	"github.com/ideacrafterslabs/ctxt/internal/keys"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // pageCaptureKindSelection is the one kind GET /captures answers: the
@@ -77,3 +80,80 @@ var pageCapturesErrors = errorTable{code: codeListFailed, rules: []errorRule{
 	paramErrorRule,
 	cursorRule("cursor is not one this server handed out for this source"),
 }}
+
+// pageNoteRequest is the body of PATCH /captures/note: the page's
+// canonical URL and its new set note ("" clears it). note is required.
+type pageNoteRequest struct {
+	Source string  `json:"source"`
+	Note   *string `json:"note"`
+}
+
+// SetPageNote handles PATCH /api/v1/captures/note (service.SetPageNote;
+// ctxt edit --page): it replaces the set note of a page's highlights
+// and answers {"source", "note", "version"} as stored ("" once cleared),
+// with the version as the ETag. With If-Match (the
+// version, as the ETag or GET /captures set_note_version carries it)
+// the write applies only while the note is still at that version:
+// otherwise 412 PRECONDITION_FAILED naming the current version, and
+// nothing is written. The set note is owner-private: a restricted
+// principal is refused with 403 OWNER_ONLY_FIELD naming note and
+// nothing is written. A missing or oversized source is 400
+// INVALID_PARAM naming source; a missing or non-string note, an unknown
+// field or a malformed If-Match, 400 INVALID_REQUEST; a page with no
+// highlight is 404 NOT_FOUND; a page under an active hold (the page
+// key or any capture of the page), 409 hold_in_force, nothing written;
+// a sealed set note (the page has an
+// encrypted capture, or its note was sealed before) while the key is
+// unavailable, 503 KEY_UNAVAILABLE, naming no content.
+func SetPageNote(svc *service.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		ifVersion, err := parseIfMatch(r)
+		if err != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+			return
+		}
+		var req pageNoteRequest
+		if !decodeStrict(w, r, &req) {
+			return
+		}
+		if req.Note == nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "note is required: a string, \"\" clears it")
+			return
+		}
+		res, err := svc.SetPageNote(r.Context(), req.Source, *req.Note, ifVersion)
+		if err != nil {
+			pageNoteErrors.write(w, r, err)
+			return
+		}
+		setVersionETag(w, res.Version)
+		WriteJSON(w, http.StatusOK, res)
+	}
+}
+
+var pageNoteErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	{name: "PageNoteChangedError", as: func(err error) bool {
+		var changed *service.PageNoteChangedError
+		return errors.As(err, &changed)
+	}, write: writePageNoteChanged},
+	ownerOnlyFieldRule,
+	paramErrorRule,
+	{name: "ErrInvalidPatch", is: []error{service.ErrInvalidPatch}, status: http.StatusBadRequest, code: "INVALID_REQUEST"},
+	{name: "ErrObjectHeld", is: []error{storage.ErrObjectHeld}, status: http.StatusConflict, code: "hold_in_force", message: "the page or a capture of it is under an active hold: its set note cannot change until the hold is released; nothing was written"},
+	{name: "ErrNotFound", is: []error{storage.ErrNotFound}, status: http.StatusNotFound, code: CodeNotFound, message: "no highlight on the page"},
+	{name: "ErrUnavailable", is: []error{keys.ErrUnavailable}, status: http.StatusServiceUnavailable, code: "KEY_UNAVAILABLE", message: "the page's set note is sealed and the key is unavailable: nothing was written"},
+}}
+
+// writePageNoteChanged answers a stale If-Match on the set note: 412
+// naming the current version in details and the ETag.
+func writePageNoteChanged(w http.ResponseWriter, err error) {
+	var changed *service.PageNoteChangedError
+	errors.As(err, &changed)
+	setVersionETag(w, changed.Current)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusPreconditionFailed)
+	// Past WriteHeader, a failed encode has no recipient (see WriteError).
+	_ = json.NewEncoder(w).Encode(ErrorEnvelope{Error: ErrorBody{
+		Code: "PRECONDITION_FAILED", Message: changed.Error(),
+		Details: map[string]any{"version": changed.Current},
+	}})
+}

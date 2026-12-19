@@ -26,7 +26,10 @@ type ExpirySweepResult struct {
 	DerivedDeletedIDs []string `json:"derived_deleted_ids,omitempty"`
 	RedactedIDs       []string `json:"redacted_ids,omitempty"`
 	SkippedHeld       int      `json:"skipped_held"`
-	Errors            int      `json:"errors"`
+	// KeyUnavailable counts the objects left because a sealed set note
+	// cannot be erased while the key is down; each counts in Errors too.
+	KeyUnavailable int `json:"key_unavailable"`
+	Errors         int `json:"errors"`
 }
 
 // SetExpirySpanLocator installs an optional LLM-backed SpanLocator used for
@@ -58,9 +61,15 @@ func (s *Service) ClearObjectExpiry(ctx context.Context, id string) error {
 
 // EraseObject erases a single object by ID along with its derived closure
 // (derives_from / discovered_by), scrubs or deletes affected entity pages and
-// topic_index entries, deletes unreferenced blobs immediately (grace=0), and
-// enforces all-or-nothing hold protection across the closure. Unlike
-// EraseBySourceKey, it does not write an erasure tombstone.
+// topic_index entries, deletes the set notes of the pages the erased
+// objects were the last captures of (pagesLeftBare, erasePageNotes),
+// deletes unreferenced blobs immediately (grace=0), and enforces
+// all-or-nothing hold protection across the closure and, for the notes
+// it deletes, the set note rule (eraseNotesFirst). A page with another
+// capture left keeps its note, and that note's holds do not stop the
+// erasure. Unlike EraseBySourceKey, it does not write an erasure
+// tombstone, and an erasure by source key deletes the note of every
+// page it names, other captures left or not.
 func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseResult, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -83,6 +92,13 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 	if err := checkClosureHolds(ctx, drv.Holds(), closureOrder, affectedPages); err != nil {
 		return nil, err
 	}
+	notePages, err := s.pagesLeftBare(ctx, erasedPages(ctx, drv.Objects(), closureOrder, ""), closureSet)
+	if err != nil {
+		return nil, fmt.Errorf("erase object %s: %w", id, err)
+	}
+	if res.PageNotesDeleted, err = s.eraseNotesFirst(ctx, notePages); err != nil {
+		return nil, fmt.Errorf("erase object %s: %w", id, err)
+	}
 
 	for i := len(closureOrder) - 1; i >= 0; i-- {
 		cid := closureOrder[i]
@@ -100,6 +116,12 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 		if cid != id {
 			res.DerivedDeletedIDs = append(res.DerivedDeletedIDs, cid)
 		}
+	}
+
+	again, err := s.eraseNotesAfter(ctx, notePages)
+	res.PageNotesDeleted += again
+	if err != nil {
+		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
 
 	scrubbed, deletedPages, err := s.scrubEntityPagesForErasure(ctx, drv, affectedPages, closureSet)
@@ -124,12 +146,13 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 			ObjectID:  id,
 			Actor:     "system:expiry",
 			Payload: map[string]any{
-				"reason":            reason,
-				"deleted_count":     len(res.DeletedIDs),
-				"derived_deleted":   len(res.DerivedDeletedIDs),
-				"scrubbed_pages":    res.ScrubbedPages,
-				"deleted_pages":     res.DeletedPages,
-				"scrubbed_topic_ix": res.ScrubbedTopicIndex,
+				"reason":             reason,
+				"deleted_count":      len(res.DeletedIDs),
+				"derived_deleted":    len(res.DerivedDeletedIDs),
+				"scrubbed_pages":     res.ScrubbedPages,
+				"deleted_pages":      res.DeletedPages,
+				"scrubbed_topic_ix":  res.ScrubbedTopicIndex,
+				"page_notes_deleted": res.PageNotesDeleted,
 			},
 			CreatedAt: time.Now().UTC(),
 		})
@@ -142,6 +165,9 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 // Objects with a non-empty natural-language ExpiryScope are selectively
 // redacted in place and their ExpiresAt/ExpiryScope cleared.
 // Objects under an active hold are skipped cleanly until the hold is released.
+// Objects left because the key is down (ErrSealedPageNoteUnerasable)
+// count as errors and in KeyUnavailable, logged once per sweep with
+// their count.
 func (s *Service) SweepExpired(ctx context.Context, now time.Time, limit int) (*ExpirySweepResult, error) {
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -165,6 +191,11 @@ func (s *Service) SweepExpired(ctx context.Context, now time.Time, limit int) (*
 					continue
 				}
 				out.Errors++
+				if errors.Is(eerr, ErrSealedPageNoteUnerasable) {
+					out.KeyUnavailable++
+					slog.Debug("expiry sweep: object left until the key is available", "object_id", obj.ID)
+					continue
+				}
 				slog.Warn("expiry sweep: erase failed", "object_id", obj.ID, "error", eerr)
 				continue
 			}
@@ -184,6 +215,12 @@ func (s *Service) SweepExpired(ctx context.Context, now time.Time, limit int) (*
 			continue
 		}
 		out.RedactedIDs = append(out.RedactedIDs, obj.ID)
+	}
+	// One warning per sweep for what the key being down left: the
+	// sweep runs every interval, and the objects are named at debug.
+	if out.KeyUnavailable > 0 {
+		slog.Warn("expiry sweep: expired objects left until the key is available: a sealed set note cannot be erased",
+			"count", out.KeyUnavailable)
 	}
 	return out, nil
 }

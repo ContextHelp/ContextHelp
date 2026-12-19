@@ -35,5 +35,7 @@
     }
   ],
   "next_cursor": null,
+  "set_note": "",
+  "set_note_version": 0,
   "total": 2
 }

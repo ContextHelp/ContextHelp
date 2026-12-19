@@ -2,6 +2,7 @@ package http
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -359,4 +360,97 @@ func TestFederationPush_DropsStance(t *testing.T) {
 	hist, err := ts.svc.Store(ownerCtx()).Objects().StanceHistory(ownerCtx(), "o-st")
 	require.NoError(t, err)
 	assert.Empty(t, hist)
+}
+
+// A push of an encrypted highlight onto a page holding a plain set note,
+// to an instance without the key, is refused before anything is stored:
+// 503 KEY_UNAVAILABLE naming neither the page nor the note.
+func TestFederationPush_EncryptedHighlightOnPlainNoteWithoutKey(t *testing.T) {
+	driver := storageutil.NewTestDriver(t)
+	svc := service.New(driver, jobs.NewQueue(driver.Jobs()), builtins.Registry(), search.NewEngine(driver), "", nil, config.Config{})
+	ts := httptest.NewServer(NewRouter(svc, false, nil))
+	defer ts.Close()
+	const page = "https://example.com/fed-plain-note"
+	require.NoError(t, driver.PageNotes().Put(context.Background(), storage.PageNote{
+		Key: page, Note: "FED-PLAIN-NOTE-CANARY", Version: 1, UpdatedAt: time.Now().UTC(),
+	}, ""))
+	enc := makeKO("fed-enc", "")
+	enc.Source, enc.SourceKey, enc.Encrypted = page, page+storage.SelectionKeyMark+"fed-enc", true
+	enc.RawContent = "ctxt:enc:v1:AAAA"
+	storage.QuoteAnchor{Exact: "sealed quote"}.SetOn(&enc.Metadata)
+
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/federation/push", makePushBody(t, []storage.KnowledgeObject{enc}, nil))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode, string(body))
+	assert.Contains(t, string(body), "KEY_UNAVAILABLE")
+	assert.NotContains(t, string(body), "example.com")
+	assert.NotContains(t, string(body), "CANARY")
+	_, err = driver.Objects().Get(context.Background(), "fed-enc")
+	require.ErrorIs(t, err, storage.ErrNotFound, "nothing is stored")
+}
+
+// plainNoteOnCreate is a driver whose object store, as it stores an
+// object, has a concurrent writer store a plain set note on page: the
+// note arrives after the push's first seal and before its second.
+type plainNoteOnCreate struct {
+	storage.StorageDriver
+	page string
+}
+
+func (d plainNoteOnCreate) Objects() storage.ObjectStore {
+	return plainNoteObjects{ObjectStore: d.StorageDriver.Objects(), drv: d.StorageDriver, page: d.page}
+}
+
+type plainNoteObjects struct {
+	storage.ObjectStore
+	drv  storage.StorageDriver
+	page string
+}
+
+func (s plainNoteObjects) Create(ctx context.Context, o *storage.KnowledgeObject) error {
+	if err := s.ObjectStore.Create(ctx, o); err != nil {
+		return err
+	}
+	return s.drv.PageNotes().Put(context.Background(), storage.PageNote{
+		Key: s.page, Note: "FED-LATE-NOTE-CANARY", Version: 1, UpdatedAt: time.Now().UTC(),
+	}, "")
+}
+
+// A push whose batch is stored, but whose page then holds a plain set
+// note the instance has no key to seal, does not say nothing was stored:
+// 503 KEY_UNAVAILABLE saying the batch was stored, the note is not
+// sealed, and to push again once the key is back. It names neither the
+// page nor the note.
+func TestFederationPush_StoredButNoteNotSealed(t *testing.T) {
+	const page = "https://example.com/fed-late-note"
+	driver := storageutil.NewTestDriver(t)
+	wrapped := plainNoteOnCreate{StorageDriver: driver, page: page}
+	svc := service.New(wrapped, jobs.NewQueue(driver.Jobs()), builtins.Registry(), search.NewEngine(driver), "", nil, config.Config{})
+	ts := httptest.NewServer(NewRouter(svc, false, nil))
+	defer ts.Close()
+	enc := makeKO("fed-late-enc", "")
+	enc.Source, enc.SourceKey, enc.Encrypted = page, page+storage.SelectionKeyMark+"fed-late-enc", true
+	enc.RawContent = "ctxt:enc:v1:AAAA"
+	storage.QuoteAnchor{Exact: "sealed quote"}.SetOn(&enc.Metadata)
+
+	req, _ := http.NewRequest(http.MethodPost, ts.URL+"/api/v1/federation/push", makePushBody(t, []storage.KnowledgeObject{enc}, nil))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(resp.Body)
+	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode, string(body))
+	assert.Contains(t, string(body), "KEY_UNAVAILABLE")
+	assert.NotContains(t, string(body), "nothing was stored")
+	assert.Contains(t, string(body), "the batch was stored")
+	assert.Contains(t, string(body), "not sealed")
+	assert.Contains(t, string(body), "push again once the key is back")
+	assert.NotContains(t, string(body), "example.com")
+	assert.NotContains(t, string(body), "CANARY")
+	_, err = driver.Objects().Get(context.Background(), "fed-late-enc")
+	require.NoError(t, err, "the batch was stored")
 }

@@ -275,12 +275,13 @@ func (s *tombstoneStore) List(ctx context.Context, limit, offset int) ([]storage
 	return out, nil
 }
 
-func (s *obligationStore) Get(ctx context.Context, id string) (*storage.ObligationRecord, error) {
+func (s *obligationStore) Get(ctx context.Context, origin, id string) (*storage.ObligationRecord, error) {
 	var r storage.ObligationRecord
 	var created, updated int64
 	err := conn(ctx, s.db).QueryRowContext(ctx,
-		`SELECT id, kind, request_sha256, state, status_json, created_at, updated_at FROM bos_obligations WHERE id = ?`, id,
-	).Scan(&r.ID, &r.Kind, &r.RequestSHA256, &r.State, &r.StatusJSON, &created, &updated)
+		`SELECT origin, id, kind, request_sha256, state, status_json, created_at, updated_at
+		 FROM bos_obligations WHERE origin = ? AND id = ?`, origin, id,
+	).Scan(&r.Origin, &r.ID, &r.Kind, &r.RequestSHA256, &r.State, &r.StatusJSON, &created, &updated)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("obligation %q: %w", id, storage.ErrNotFound)
 	}
@@ -296,6 +297,9 @@ func (s *obligationStore) Save(ctx context.Context, rec *storage.ObligationRecor
 	if rec == nil || strings.TrimSpace(rec.ID) == "" {
 		return errors.New("save obligation: id is required")
 	}
+	if strings.TrimSpace(rec.Origin) == "" {
+		return errors.New("save obligation: origin is required")
+	}
 	now := time.Now().UTC()
 	if rec.CreatedAt.IsZero() {
 		rec.CreatedAt = now
@@ -306,14 +310,14 @@ func (s *obligationStore) Save(ctx context.Context, rec *storage.ObligationRecor
 	return inTx(ctx, s.db, func(txCtx context.Context) error {
 		q := conn(txCtx, s.db)
 		var existingSHA string
-		err := q.QueryRowContext(txCtx, `SELECT request_sha256 FROM bos_obligations WHERE id = ?`, rec.ID).Scan(&existingSHA)
+		err := q.QueryRowContext(txCtx, `SELECT request_sha256 FROM bos_obligations WHERE origin = ? AND id = ?`, rec.Origin, rec.ID).Scan(&existingSHA)
 		if err == nil {
 			if existingSHA != rec.RequestSHA256 {
 				return fmt.Errorf("obligation %q: %w", rec.ID, storage.ErrObligationIDReused)
 			}
 			_, err = q.ExecContext(txCtx,
-				`UPDATE bos_obligations SET state = ?, status_json = ?, updated_at = ? WHERE id = ?`,
-				rec.State, rec.StatusJSON, toMillis(rec.UpdatedAt), rec.ID,
+				`UPDATE bos_obligations SET state = ?, status_json = ?, updated_at = ? WHERE origin = ? AND id = ?`,
+				rec.State, rec.StatusJSON, toMillis(rec.UpdatedAt), rec.Origin, rec.ID,
 			)
 			if err != nil {
 				return fmt.Errorf("update obligation: %w", err)
@@ -324,9 +328,9 @@ func (s *obligationStore) Save(ctx context.Context, rec *storage.ObligationRecor
 			return fmt.Errorf("lookup obligation: %w", err)
 		}
 		_, err = q.ExecContext(txCtx,
-			`INSERT INTO bos_obligations (id, kind, request_sha256, state, status_json, created_at, updated_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
-			rec.ID, rec.Kind, rec.RequestSHA256, rec.State, rec.StatusJSON, toMillis(rec.CreatedAt), toMillis(rec.UpdatedAt),
+			`INSERT INTO bos_obligations (origin, id, kind, request_sha256, state, status_json, created_at, updated_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+			rec.Origin, rec.ID, rec.Kind, rec.RequestSHA256, rec.State, rec.StatusJSON, toMillis(rec.CreatedAt), toMillis(rec.UpdatedAt),
 		)
 		if err != nil {
 			return fmt.Errorf("insert obligation: %w", err)

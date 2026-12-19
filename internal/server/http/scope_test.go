@@ -500,11 +500,24 @@ func TestUISessionRouteSetPinned(t *testing.T) {
 	for _, w := range walkAPIRoutes(t, NewRouterWithConfig(svc, rc)) {
 		rt, ok := tableEntry(table, w)
 		require.True(t, ok, "%s missing from the table", w)
+		if rt.NoSession {
+			continue
+		}
 		if rt.Scope == authn.ScopeAnyPrincipal || slices.Contains(authn.UISessionScopes, rt.Scope) {
 			got = append(got, w)
 		}
 	}
 	assert.ElementsMatch(t, uiSessionRouteSet, got)
+
+	// A route that takes a ui-set scope but is never a session's: the
+	// extension never applies obligations.
+	var noSession []string
+	for _, w := range walkAPIRoutes(t, NewRouterWithConfig(svc, rc)) {
+		if rt, _ := tableEntry(table, w); rt.NoSession {
+			noSession = append(noSession, w)
+		}
+	}
+	assert.ElementsMatch(t, []string{"POST /api/v1/obligations"}, noSession)
 
 	// Minting takes read:ui, which every role holds and no session; the
 	// sign-out route takes signout:ui, which only sessions hold.
@@ -531,6 +544,57 @@ func TestUISessionRouteSetPinned(t *testing.T) {
 		require.True(t, ok, "%s missing from the table", w)
 		assert.False(t, slices.Contains(authn.UISessionScopes, rt.Scope), "%s: scope %s is in the ui set", w, rt.Scope)
 	}
+}
+
+// A browser session holds delete:objects and still cannot apply an
+// obligation: refused with 403 before the handler runs, nothing
+// applied; a token holding the scope reaches it.
+func TestUISessionRefusedObligations(t *testing.T) {
+	driver := storageutil.NewTestDriver(t)
+	svc := service.New(driver, jobs.NewQueue(driver.Jobs()), builtins.Registry(), search.NewEngine(driver), "", nil)
+	now := time.Now().UTC().Truncate(time.Second)
+	const subj = "https://example.com/session-obligation"
+	require.NoError(t, driver.Objects().Create(context.Background(), &storage.KnowledgeObject{
+		ID: "o-session-ob", Type: "note", RawContent: "kept", Source: "test", SourceKey: subj,
+		Status: storage.ObjectStatusActive, CreatedAt: now, UpdatedAt: now,
+	}))
+	doc := map[string]any{"id": "ob-session", "kind": "erase", "subjects": []string{subj}, "effective_at": now.Format(time.RFC3339)}
+	raw, err := json.Marshal(doc)
+	require.NoError(t, err)
+
+	post := func(p *authn.Principal) *httptest.ResponseRecorder {
+		router := NewRouterWithConfig(svc, RouterConfig{Auth: authtest.Fixed(p)})
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/obligations", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer any")
+		req.Header.Set("Sec-Fetch-Site", "same-origin")
+		req.Header.Set(HeaderCSRF, "1")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	sess := &authn.Principal{
+		ID: storage.OwnerPrincipal, Kind: storage.PrincipalKindOwner, Roles: []string{authn.RoleAdmin}, Scopes: authn.UISessionScopes,
+		Meta: map[string]string{authn.MetaVia: authn.ViaSession, authn.MetaSessionKind: authn.SessionKindUI},
+	}
+	require.True(t, slices.Contains(sess.Scopes, authn.ScopeDeleteObjects), "fixture: the session holds the route's scope")
+	rec := post(sess)
+	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	var env ErrorEnvelope
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &env))
+	assert.Equal(t, CodeInsufficientScope, env.Error.Code)
+	assert.Contains(t, env.Error.Message, "web UI session")
+	_, err = driver.Objects().Get(context.Background(), "o-session-ob")
+	require.NoError(t, err, "nothing erased")
+	_, err = driver.Obligations().Get(context.Background(), storage.ObligationOriginOwner, "ob-session")
+	require.ErrorIs(t, err, storage.ErrNotFound, "nothing recorded")
+
+	token := &authn.Principal{ID: storage.OwnerPrincipal, Kind: storage.PrincipalKindOwner, Roles: []string{authn.RoleAdmin}, Scopes: []authn.Scope{authn.ScopeDeleteObjects}}
+	rec = post(token)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	_, err = driver.Objects().Get(context.Background(), "o-session-ob")
+	require.ErrorIs(t, err, storage.ErrNotFound, "a token applies it")
 }
 
 // Behavioral half: a session principal holding the whole ui set is

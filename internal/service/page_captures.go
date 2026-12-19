@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -19,7 +18,7 @@ const MaxPageHighlights = 500
 
 // MaxPageSourceBytes bounds the source a page lookup (PageHighlights,
 // ListItems) names: a URL, not a payload.
-const MaxPageSourceBytes = 8 << 10
+const MaxPageSourceBytes = storage.MaxPageURLBytes
 
 // ParamError is a request value the service refuses before reading
 // anything: Param names it, the message says why. Transports answer it
@@ -113,12 +112,65 @@ func (h *PageHighlight) UnmarshalJSON(b []byte) error {
 }
 
 // PageHighlightsResult is one page of PageHighlights, the body GET
-// /captures serves: the rows ([] when none), their count and the cursor
-// of the next page (null on the last).
+// /captures serves: the rows ([] when none), their count, the cursor of
+// the next page (null on the last) and, for the owner only, the page's
+// set note (SetPageNote; "" when none), its version (0 when none) and,
+// when the note could not be read, why (SetNoteUnavailable; the note is
+// then ""). A result built any other way marshals as any caller other
+// than the owner gets it: none of the set note keys.
 type PageHighlightsResult struct {
+	Data               []PageHighlight
+	Total              int
+	NextCursor         *string
+	SetNote            string
+	SetNoteVersion     int64
+	SetNoteUnavailable string
+
+	owner bool
+}
+
+// Owner reports whether r carries the owner's set note.
+func (r PageHighlightsResult) Owner() bool { return r.owner }
+
+type pageHighlightsWire struct {
 	Data       []PageHighlight `json:"data"`
 	Total      int             `json:"total"`
 	NextCursor *string         `json:"next_cursor"`
+	SetNote    *string         `json:"set_note,omitempty"`
+	Version    *int64          `json:"set_note_version,omitempty"`
+	// Unavailable is the owner's only, and only when the note could not
+	// be read.
+	Unavailable string `json:"set_note_unavailable,omitempty"`
+}
+
+// MarshalJSON writes r with set_note when the owner flag is set, else
+// without the key.
+func (r PageHighlightsResult) MarshalJSON() ([]byte, error) {
+	w := pageHighlightsWire{Data: r.Data, Total: r.Total, NextCursor: r.NextCursor}
+	if w.Data == nil {
+		w.Data = []PageHighlight{}
+	}
+	if r.owner {
+		w.SetNote, w.Version, w.Unavailable = &r.SetNote, &r.SetNoteVersion, r.SetNoteUnavailable
+	}
+	return json.Marshal(w)
+}
+
+// UnmarshalJSON reads a served result back as served: a set_note key
+// sets the owner flag.
+func (r *PageHighlightsResult) UnmarshalJSON(b []byte) error {
+	var w pageHighlightsWire
+	if err := json.Unmarshal(b, &w); err != nil {
+		return err
+	}
+	*r = PageHighlightsResult{Data: w.Data, Total: w.Total, NextCursor: w.NextCursor}
+	if w.SetNote != nil {
+		r.owner, r.SetNote, r.SetNoteUnavailable = true, *w.SetNote, w.Unavailable
+		if w.Version != nil {
+			r.SetNoteVersion = *w.Version
+		}
+	}
+	return nil
 }
 
 // PageHighlights returns the highlight captures of the page at source
@@ -148,9 +200,14 @@ func (s *Service) PageHighlights(ctx context.Context, source, cursor string) (Pa
 	if err != nil {
 		return PageHighlightsResult{}, err
 	}
-	res := PageHighlightsResult{Data: hs, Total: len(hs)}
+	res := PageHighlightsResult{Data: hs, Total: len(hs), owner: ownerOf(ctx)}
 	if next != "" {
 		res.NextCursor = &next
+	}
+	if res.owner {
+		if res.SetNote, res.SetNoteVersion, res.SetNoteUnavailable, err = s.pageSetNote(ctx, source); err != nil {
+			return PageHighlightsResult{}, fmt.Errorf("page highlights: %w", err)
+		}
 	}
 	return res, nil
 }
@@ -194,8 +251,7 @@ func (s *Service) pageHighlights(ctx context.Context, source, cursor string, lim
 		last := hits[limit-1].o
 		next = encodePageCursor(source, last.CreatedAt, last.ID)
 	}
-	v, ok := sharing.FromContext(ctx)
-	owner := ok && v.IsUnrestricted()
+	owner := ownerOf(ctx)
 	out := make([]PageHighlight, 0, len(hits))
 	for _, hi := range hits {
 		o := hi.o

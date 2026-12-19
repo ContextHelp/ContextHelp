@@ -22,8 +22,13 @@ type apiRoute struct {
 	// Scope is the scope a principal needs to reach the route;
 	// authn.ScopeAnyPrincipal for a route any authenticated principal
 	// reaches.
-	Scope   authn.Scope
-	Handler http.Handler
+	Scope authn.Scope
+	// NoSession refuses a browser session the route even when its scope
+	// is in the session's set (authn.UISessionScopes): 403
+	// INSUFFICIENT_SCOPE, as for a scope it lacks. For a route the web
+	// UI and the extension never use whose scope they hold for others.
+	NoSession bool
+	Handler   http.Handler
 	// CLI is the command path that reaches the route (ADR-093 §2): a
 	// ctxt cobra path without the binary name ("capture page"), or
 	// "dpkms:" and a dpkms path. Exactly one of CLI and Exempt is set.
@@ -91,6 +96,11 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: get, Pattern: "/holds", Scope: authn.ScopeDeleteObjects, CLI: "hold list", Handler: ListHolds(svc)},
 		{Method: post, Pattern: "/holds", Scope: authn.ScopeDeleteObjects, CLI: "hold place", Handler: PlaceHold(svc)},
 		{Method: del, Pattern: "/holds/{hold_id}", Scope: authn.ScopeDeleteObjects, CLI: "hold release", Handler: ReleaseHold(svc)},
+		// Obligations (erase, hold, release) applied by the owner: the
+		// access protocol's receiver run as the operator, in the owner's
+		// own id space, distinct from the authority's mount. Never a
+		// browser session's.
+		{Method: post, Pattern: "/obligations", Scope: authn.ScopeDeleteObjects, NoSession: true, CLI: "obligation apply", Handler: http.HandlerFunc(newOwnerObligationRoutes(svc).submit)},
 		{Method: get, Pattern: "/tags", Scope: authn.ScopeReadObjects, CLI: "tags", Handler: ListTags(svc)},
 
 		// Suggestions for a capture draft: existing tags and entities
@@ -252,6 +262,7 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: post, Pattern: "/capture/preview", Scope: authn.ScopeWriteObjects, CLI: "capture preview", Handler: CapturePreview(svc)},
 		{Method: get, Pattern: "/capture/recent", Scope: authn.ScopeReadJobs, CLI: "capture recent", Handler: ListRecentCaptures(svc)},
 		{Method: get, Pattern: "/captures", Scope: authn.ScopeReadObjects, CLI: "capture highlights", Handler: PageCaptures(svc)},
+		{Method: patch, Pattern: "/captures/note", Scope: authn.ScopeWriteObjects, CLI: "edit", Handler: SetPageNote(svc)},
 		// Items of a list object (item captures)
 		{Method: get, Pattern: "/lists/{id}/items", Scope: authn.ScopeReadObjects, CLI: "items", Handler: ListItems(svc)},
 

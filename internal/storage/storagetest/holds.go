@@ -142,12 +142,14 @@ func testObligationStore(t *testing.T, drv storage.StorageDriver) {
 	if obs == nil {
 		t.Fatal("Obligations() returned nil")
 	}
+	const authority, owner = storage.ObligationOriginAuthority, storage.ObligationOriginOwner
 
-	if _, err := obs.Get(ctx, "ob-missing"); !errors.Is(err, storage.ErrNotFound) {
+	if _, err := obs.Get(ctx, authority, "ob-missing"); !errors.Is(err, storage.ErrNotFound) {
 		t.Fatalf("missing obligation err = %v, want ErrNotFound", err)
 	}
 
 	rec := &storage.ObligationRecord{
+		Origin:        authority,
 		ID:            "peer_obligation_1",
 		Kind:          "hold",
 		RequestSHA256: "sha256:aaa",
@@ -157,8 +159,8 @@ func testObligationStore(t *testing.T, drv storage.StorageDriver) {
 	if err := obs.Save(ctx, rec); err != nil {
 		t.Fatalf("Save obligation: %v", err)
 	}
-	got, err := obs.Get(ctx, rec.ID)
-	if err != nil || got.State != "applied" || got.RequestSHA256 != "sha256:aaa" {
+	got, err := obs.Get(ctx, authority, rec.ID)
+	if err != nil || got.State != "applied" || got.RequestSHA256 != "sha256:aaa" || got.Origin != authority {
 		t.Fatalf("Get obligation = (%+v, %v)", got, err)
 	}
 	// Same id + same request hash updates cleanly.
@@ -168,6 +170,7 @@ func testObligationStore(t *testing.T, drv storage.StorageDriver) {
 	}
 	// Same id + DIFFERENT request hash returns ErrObligationIDReused.
 	dup := &storage.ObligationRecord{
+		Origin:        authority,
 		ID:            rec.ID,
 		Kind:          "hold",
 		RequestSHA256: "sha256:bbb",
@@ -176,5 +179,43 @@ func testObligationStore(t *testing.T, drv storage.StorageDriver) {
 	}
 	if err := obs.Save(ctx, dup); !errors.Is(err, storage.ErrObligationIDReused) {
 		t.Fatalf("Save with different hash err = %v, want ErrObligationIDReused", err)
+	}
+	testObligationOrigins(t, obs, rec)
+}
+
+// testObligationOrigins checks the owner's id space against rec, an
+// authority record already saved.
+func testObligationOrigins(t *testing.T, obs storage.ObligationStore, rec *storage.ObligationRecord) {
+	ctx := context.Background()
+	const authority, owner = storage.ObligationOriginAuthority, storage.ObligationOriginOwner
+
+	// The owner's id space is its own: the authority's id is not found
+	// there, and the owner sending the same id with another body stores
+	// a second record, leaving the authority's as it was.
+	if _, err := obs.Get(ctx, owner, rec.ID); !errors.Is(err, storage.ErrNotFound) {
+		t.Fatalf("owner Get of an authority id err = %v, want ErrNotFound", err)
+	}
+	mine := &storage.ObligationRecord{
+		Origin:        owner,
+		ID:            rec.ID,
+		Kind:          "erase",
+		RequestSHA256: "sha256:ccc",
+		State:         "accepted",
+		StatusJSON:    `{"id":"peer_obligation_1","state":"accepted"}`,
+	}
+	if err := obs.Save(ctx, mine); err != nil {
+		t.Fatalf("owner Save of an id the authority used: %v", err)
+	}
+	got, err := obs.Get(ctx, owner, rec.ID)
+	if err != nil || got.Kind != "erase" || got.RequestSHA256 != "sha256:ccc" || got.Origin != owner {
+		t.Fatalf("owner Get = (%+v, %v)", got, err)
+	}
+	got, err = obs.Get(ctx, authority, rec.ID)
+	if err != nil || got.Kind != "hold" || got.RequestSHA256 != "sha256:aaa" || got.StatusJSON != rec.StatusJSON {
+		t.Fatalf("authority record changed by the owner's: (%+v, %v)", got, err)
+	}
+
+	if err := obs.Save(ctx, &storage.ObligationRecord{ID: "no-origin", Kind: "hold", RequestSHA256: "x", State: "applied", StatusJSON: `{}`}); err == nil {
+		t.Fatal("Save without an origin succeeded")
 	}
 }

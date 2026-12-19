@@ -86,7 +86,7 @@ Common error codes:
 - `UNAUTHORIZED` (401)
 - `INSUFFICIENT_SCOPE` (403)
 - `CREDENTIAL_FOR_OTHER_PRINCIPAL` (403: a key, sign-in link, invite or identity for another principal, asked for by anyone but the owner)
-- `OWNER_ONLY_FIELD` (403: a restricted principal set an owner-private field, the `stance`, or on `PATCH /objects/{id}` a `note` or `highlight_color`, or sent `If-Match` there (a condition on the owner-private version: `details.field` is `version`, and no version is named), or asked for an entity's stance spread; `details.field` names it; nothing is stored or counted)
+- `OWNER_ONLY_FIELD` (403: a restricted principal set an owner-private field, the `stance`, or on `PATCH /objects/{id}` a `note` or `highlight_color`, or on `PATCH /captures/note` a page's set `note`, or sent `If-Match` there (a condition on the owner-private version: `details.field` is `version`, and no version is named), or asked for an entity's stance spread; `details.field` names it; nothing is stored or counted)
 - `PRINCIPAL_REQUIRED` (403: a restricted caller with no principal sent an item capture; it has no list of its own; nothing is stored)
 - `OWNER_ONLY_SORT` (400: a restricted principal asked for `GET /objects?sort=stance`; `details.param` is `sort`; nothing is listed)
 - `INTERNAL_ERROR`
@@ -318,6 +318,7 @@ same page captured twice carries the same `source`.
 | `POST /capture/preview` | `write:objects` | `url` | nothing: a dry run of the fetch a page capture without `content` would make |
 | `GET /capture/recent` | `read:jobs` | | the last 10 URL-sourced jobs |
 | `GET /captures` | `read:objects` | `source` | nothing: the highlight captures of a page, for repaint |
+| `PATCH /captures/note` | `write:objects` | `source`, `note` | nothing: the owner's set note on a page's highlights |
 | `GET /lists/{id}/items` | `read:objects` | | nothing: the items of a list object, to skip items already captured |
 
 **Commands.** Each capture route is a `ctxt` command that sends the same
@@ -333,6 +334,7 @@ answers:
 | `POST /capture/preview` | `ctxt capture preview <url>` |
 | `GET /capture/recent` | `ctxt capture recent` |
 | `GET /captures` | `ctxt capture highlights <url>` (`--cursor C`, `--all`) |
+| `PATCH /captures/note` | `ctxt edit --page <url> --note <text>` (or `--clear-note`; `--page-file F` for the URL; `--if-version N` for `If-Match`) |
 | `GET /lists/{id}/items` | `ctxt items <list-id>` (`--source S` or `--source-file F`, `--limit N`, `--cursor C`, `--all`) |
 
 Titles, notes, selections, content, element contents, item fields, list
@@ -1011,6 +1013,15 @@ colour](#highlight-note-and-colour)). A restricted or shared viewer gets
 `object_id`, `anchor` and `created_at` only: no `note`, `stance`,
 `stance_history` or `highlight_color` key.
 
+The owner's body also carries `set_note`, the page's set note (`""` when
+none; see [`PATCH /captures/note`](#patch-capturesnote)), and
+`set_note_version`, its version (`0` when the page never had one; the
+`If-Match` of a conditional write), on every page of the lookup. When
+the set note cannot be read (a sealed note that does not open, or the
+key unavailable), `set_note` is `""` and `set_note_unavailable` says
+why; the highlights are answered all the same. Any other caller's body
+has none of the three keys.
+
 The answer always carries `X-Search-History: off`: a client that turns
 URL lookups off when a lookup response lacks the header (as after a
 history probe on `GET /search`) can rely on it here.
@@ -1031,7 +1042,9 @@ history probe on `GET /search`) can rely on it here.
     }
   ],
   "total": 1,
-  "next_cursor": null
+  "next_cursor": null,
+  "set_note": "why these three matter",
+  "set_note_version": 1
 }
 ```
 
@@ -1078,6 +1091,160 @@ Errors:
 | --- | --- | --- |
 | `400` | `INVALID_PARAM` | `source` missing, empty or over 8 KiB; `kind` other than `selection`; `history` not a boolean. `details.param` names it |
 | `500` | `LIST_FAILED` | anything else; the message is `internal error (request id <id>)` |
+
+
+### `PATCH /captures/note`
+
+The set note of one page: the owner's one note on all the highlights
+captured from it, apart from each highlight's own note. Scope
+`write:objects`.
+
+```json
+{"source": "https://example.com/article", "note": "why these three matter"}
+```
+
+| Field | Required | Meaning |
+| --- | --- | --- |
+| `source` | yes | the page's canonical URL, as `GET /captures` takes it (at most 8 KiB) |
+| `note` | yes | the set note, a string (at most 2 MiB); `""` clears it |
+
+The answer is the set note as stored: `{"source": "…", "note": "…",
+"version": 1}`, `note` `""` once cleared, with the version as the
+`ETag`. `GET /captures` carries it to the owner as `set_note` and
+`set_note_version`. A page has one set note; a new one replaces it.
+Each write, a clear included, is the next version. With `If-Match`
+(the version, quoted as the `ETag` carries it or bare) the write
+applies only while the set note is still at that version: otherwise
+`412 PRECONDITION_FAILED` with the current version in `details.version`
+and the `ETag`, and nothing is written.
+
+The set note is the owner's, like a highlight's note: a restricted
+principal, or a request no viewer was attached to, is refused with
+`403 OWNER_ONLY_FIELD`, `details.field` `note`, before anything is read
+or written, and never reads it. A page with any encrypted capture (an
+encrypted highlight, an encrypted selection, which keeps no anchor, or
+any other encrypted capture of the page) gets a sealed set note: it is sealed under the key provider and stored under
+a keyed hash of the URL, never the URL, and a plain set note the page
+held before is dropped in the same write. Without the key the write
+fails (`503 KEY_UNAVAILABLE`, naming no content) and nothing is stored.
+A sealed set note that cannot be opened is never shown: `GET /captures`
+answers `set_note_unavailable` instead. While the page's URL or any
+capture of the page is under an active hold, a set or a clear is
+refused with `409 hold_in_force` and nothing is written (see "Held
+with the page" below).
+
+How a set note lives:
+
+- **Sealed before an encrypted capture is stored.** A plain set note
+  on the page an encrypted capture lands on is sealed, and its plain
+  row dropped, before the capture is stored, on every path that stores
+  one: a local capture (`POST /analyze`, raw or through the worker, and
+  `POST /inbox`), a federation push (`POST /federation/push`), a
+  federation pull, a local federation push. Without the key the capture
+  fails closed and nothing of it is stored: the request is answered
+  `503 KEY_UNAVAILABLE`, naming no page, and succeeds once the key is
+  back. Every encrypted capture takes its page's lock (on SQLite, the
+  database's write lock) and lists the page's captures to do this. The
+  set note is sealed again once the captures are stored, for a plain
+  one a concurrent writer stored in between; a federation push whose
+  batch was stored but whose second seal fails for want of the key is
+  answered `503 KEY_UNAVAILABLE` saying the batch was stored and the set
+  note is not sealed: push the same batch again once the key is back to
+  seal it (objects already stored are not stored twice). A local push into another instance's database holds no key of
+  its own and refuses such a capture outright; push through the
+  target's daemon instead. A capture stored any other way is caught by
+  the owner's next `GET /captures` of the page, which answers
+  `set_note_unavailable` rather than the plain note while it cannot
+  seal it.
+- **Sealed for good.** A sealed set note stays sealed, and readable to
+  the owner, after the page's encrypted captures, or all of its
+  highlights, are deleted: every later write and clear keeps it sealed,
+  never plain. Without the key a write or clear of it fails (`503
+  KEY_UNAVAILABLE`) and `GET /captures` answers `set_note_unavailable`.
+- **Kept when the highlights go.** Deleting a page's highlights (an
+  ordinary delete) leaves its set note: `GET /captures` still answers
+  it, and `""` clears it.
+- **Erased with the page's content.** An erasure (`DELETE
+  /objects/by-source`, an erasure obligation) deletes the set note of
+  every page the erased objects were highlights of, plain and sealed:
+  no row keeps its text or the page's address, whatever other captures
+  the page has. The answer counts the rows in `page_notes_deleted`.
+- **Expiry keeps it until the last capture.** The expiry sweep deletes
+  a page's set note, plain and sealed, only with the page's last
+  remaining capture (a highlight or not, in any status). While another
+  capture of the page is stored, the expiry of one highlight leaves
+  the note as it is; the expiry of the last one deletes it, under the
+  same rules as an erasure (all-or-nothing, the key, holds). The
+  service's erasure of one object by id, the sweep's own step, follows
+  the same rule.
+- **Held with the page.** A page's set note is the page's, not one
+  highlight's: while the page's URL, or any capture of the page, is
+  under an active hold, the note cannot change. A set or a clear (`""`)
+  is refused with `409 hold_in_force` and nothing is written; an
+  erasure that would delete the note is refused with `409
+  hold_in_force` and erases nothing; the expiry sweep skips the page's
+  last capture as held. Erasing one highlight by source key while
+  another capture of the page is held is refused this way until the
+  hold is released. The expiry of a highlight while another capture is
+  left does not touch the note, so the note's hold does not stop it
+  (the highlight's own hold still does). The hold is
+  checked before the note is deleted, not again in the same step: a
+  hold placed between the check and the deletion does not stop it (the
+  same window as the erasure's check of the objects' own holds).
+- **All-or-nothing erasure.** An erasure deletes the set notes before
+  any object, and while the key is unavailable and any sealed set note
+  is stored (a sealed row names no page, so it may be the erased
+  page's) it erases nothing. `DELETE /objects/by-source` then answers
+  `503 KEY_UNAVAILABLE`, "nothing was erased", and `ctxt delete
+  --source-key` exits 70; the expiry sweep skips the object until the
+  key is back, and logs one warning per sweep with the count of objects
+  it left (each object at debug level). This holds for every erasure on
+  the instance that names a page, whatever page it is for, while the
+  key is down, the expiry of a highlight whose page keeps another
+  capture included (its own selection key is a page it is the last
+  capture of); an object that names no page (no source, no source key)
+  carries no set note and is erased as usual. A sealed set note stored
+  while an erasure runs, after its check, stops it the same way before
+  any object goes; the set notes it deleted before stopping stay
+  deleted. Run the erasure again once the key is back: it erases the
+  objects and their pages' set notes, sealed ones included. An erasure
+  obligation is answered `202` and stays pending (see [`POST
+  /obligations`](#post-obligations)).
+- **Set during an erasure.** A set note written for a page while an
+  erasure of its captures runs (after the note step, before the
+  captures are deleted, when the page still has a highlight) is deleted
+  by the erasure's second note step, run once the captures are gone.
+  After that the page has no highlight and takes no note (`404`). One
+  case is left: a sealed set note written in that window while the key
+  becomes unavailable before the second step cannot be named, so it is
+  not deleted. The objects are gone and the erasure stands (an erasure
+  obligation answers `applied`); the instance logs a warning, and the
+  note stays stored, sealed, until the page is erased again with the
+  key available.
+- **Cleared under its key.** A clear (`""`) keeps the row and its
+  version, emptied. While the key provider is down a plain set note is
+  cleared; a clear of a page whose set note may be sealed is refused
+  (`503 KEY_UNAVAILABLE`), never answered as cleared.
+- **Per instance.** The set note is kept by the instance it was written
+  on: federation does not push it and no sync carries it. `dpkms
+  backup` snapshots the whole SQLite database, set notes included; a
+  sealed set note opens only with the instance's key (`dpkms backup
+  --include-configs` carries the key files). On Postgres the database's
+  own backup covers them.
+
+The command is `ctxt edit --page <url> --note <text>` (or
+`--clear-note`; `--page-file F` reads the URL from a file or stdin).
+
+Errors, with nothing written:
+
+- 400 `INVALID_PARAM`: `source` missing or over 8 KiB; `details.param` is `source`.
+- 400 `INVALID_REQUEST`: a body that isn't JSON, an unknown field, `note` missing, `null` or not a string, or a `note` over 2 MiB.
+- 403 `INSUFFICIENT_SCOPE`: a key without `write:objects`.
+- 403 `OWNER_ONLY_FIELD`: any `note` (`""` included) from a restricted principal; `details.field` is `note`.
+- 400 `INVALID_REQUEST`: an `If-Match` that names no version.
+- 404 `NOT_FOUND`: a set note for a page with no highlight (clearing there is no error).
+- 412 `PRECONDITION_FAILED`: an `If-Match` naming another version; `details.version` is the current one.
+- 503 `KEY_UNAVAILABLE`: a write or clear of a sealed set note (the page has an encrypted capture, or its set note was sealed before) while the key is unavailable. The message names no content; `ctxt` exits 70 and says to restore the key and run the command again.
 
 ### `GET /lists/{id}/items`
 
@@ -1496,6 +1663,66 @@ Errors, with nothing written:
 Deletes the object and its edges. The entity pages it fed drop it as a source: a page keeps its other sources and is recompiled, and a page left with none is deleted. A hold on the object or on a page it fed refuses the delete with 409 `hold_in_force` before anything is deleted. A page that cannot be rewritten after the delete is logged and does not fail the call. Answers 204 with no body. Scope: `delete:objects`, which only `admin` tokens hold: a `writer` gets 403 `INSUFFICIENT_SCOPE`. An unknown ID is a 404 `NOT_FOUND`. REST only; gRPC has no equivalent method.
 
 To delete by filter, list the IDs with `GET /objects` and delete each one; `ctxt delete` does this.
+
+### `POST /obligations`
+
+Applies one bos.obligations/v1 obligation (erase, hold or release) as
+the owner: the documents and statuses of the access protocol's `POST
+/bos/v1/obligations`, run as the operator. Scope: `delete:objects`;
+owner only (a restricted principal is refused), and never a browser
+session: a web UI or extension session is refused with `403
+INSUFFICIENT_SCOPE` though it holds the scope. `ctxt obligation apply`
+sends it. REST only.
+
+What the owner's obligation does is the operator's, never the access
+authority's: the holds it places carry source and `placed_by`
+`operator`, its releases `released_by` `operator`, and its erasures a
+tombstone with source and `erased_by` `operator` and an audit entry with
+actor `operator`. Its ids are the owner's own: the authority's
+obligations (`/bos/v1/obligations`) are a separate id space, so an id
+one used is free for the other, never `409 id_reused` across the two,
+and neither reads the other's status. A release of a hold the authority
+placed (source `bos`) is refused with `409 hold_in_force`, checked for
+every subject before any hold is released. The rule is one-way: the
+holds the owner's obligations place are operator holds, and the access
+authority may release operator holds, so it can release them too.
+
+```json
+{"id": "ob-1", "kind": "erase", "subjects": ["https://example.com/post#sel:h1"], "effective_at": "2026-12-18T09:00:00Z", "tombstone": true}
+```
+
+`kind` is `erase`, `hold` or `release` (`anonymize` is refused with
+`kind_unsupported`); `hold` names the hold for hold and release. The
+answer is the obligation's status document:
+
+- **200, `applied`.** Done, with a receipt: `completed_at`, `counts`
+  (`objects`, and `derived` objects and pages), `absent` subjects that
+  matched nothing, and `digest` (`sha256:` over the sorted subjects,
+  joined by newlines). The same document sent again replays the stored
+  status without running it again; the same `id` with another body is
+  `409 id_reused`.
+- **202, `accepted`.** An erase accepted and pending, with a `message`
+  and no receipt. An erase is all-or-nothing: while the key is
+  unavailable and any sealed page set note is stored, it erases nothing
+  (see "Erased with the page's content" under `PATCH /captures/note`).
+  A pending erase is stored as accepted and never retried by the
+  instance: the sender sends the same document (same `id`, same body)
+  again once the key is back, which runs it again, and only a run that
+  erases everything answers `applied` with a receipt. The owner cannot
+  read a stored status: `GET /bos/v1/obligations/{id}` is the access
+  authority's alone, answers only the authority's obligations, and
+  there is no owner status route or command yet; send the document
+  again to learn where it stands (an applied one replays its receipt).
+  When a sealed note turns up while the erase runs, the subjects erased
+  before it stay erased, set notes included, and the run that completes
+  counts them as `absent`.
+
+Refusals answer the status document with `state: "failed"`, `code` and
+`message`: `400 obligation_invalid` or `kind_unsupported`, `409
+hold_in_force` (an active hold on a subject, on what erasing it would
+delete, or on its page's set note, checked for every subject before
+any is erased: nothing erased; or a release of another authority's hold, nothing
+released) or `id_reused`, `503 unavailable`. Contract: `contracts/obligation-apply.eva.yaml`.
 
 ### `POST /objects/{id}/reprocess`
 

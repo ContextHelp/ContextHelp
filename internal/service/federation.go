@@ -10,12 +10,33 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
+// ErrFederationNothingStored marks a federation accept that failed
+// before it stored anything: the plain set note of an incoming
+// encrypted capture's page could not be sealed (SealPageNotesFor).
+var ErrFederationNothingStored = errors.New("nothing was stored")
+
+// ErrFederationNoteNotSealed marks a federation accept that stored the
+// whole batch and then could not seal the plain set note a concurrent
+// writer stored on an encrypted capture's page meanwhile. The batch
+// stays stored; the same push sent again with the key seals the note
+// (objects already stored are not stored twice).
+var ErrFederationNoteNotSealed = errors.New("the batch was stored; a set note is not sealed")
+
 // FederationAccept stores incoming pushed objects, edges, and entities,
 // deduplicating by ContentHash on objects and slug-based UpsertThin on
 // entities. Mirrors LocalPusher dedup logic: GetByContentHash → skip if
 // exists, Create if not. An encrypted object is matched by id instead
 // and stored with no content hash (the pusher's is keyed under its own
 // hash key).
+//
+// The plain set note of the page of an incoming encrypted capture is
+// sealed before anything is stored (SealPageNotesFor): without the key
+// a page holding a plain note with text fails the accept with
+// keys.ErrUnavailable and ErrFederationNothingStored, and nothing is
+// stored, so no plain note lies beside the sealed content; the next
+// push of the same objects, with the key, seals it. Once the batch is
+// stored it seals again (finishAccept); that failing is
+// ErrFederationNoteNotSealed.
 //
 // Returns count of newly created objects (skipped dupes not counted).
 //
@@ -28,6 +49,9 @@ func (s *Service) FederationAccept(
 	edges []storage.Edge,
 	entities []storage.Entity,
 ) (int, error) {
+	if err := s.SealPageNotesFor(ctx, objects); err != nil {
+		return 0, fmt.Errorf("federation accept: %w: %w", ErrFederationNothingStored, err)
+	}
 	objs := s.Store(ctx).Objects()
 	edgeStore := s.Store(ctx).Edges()
 	entityStore := s.Store(ctx).Entities()
@@ -101,10 +125,27 @@ func (s *Service) FederationAccept(
 			insertedEdges[e.ID] = true
 		}
 	}
+	return created, s.finishAccept(ctx, objects, dropErrs)
+}
+
+// finishAccept seals again, once the batch is stored, the plain set note
+// a concurrent writer stored on the page of an encrypted capture in
+// objects, and reports it with the objects the accept dropped (nil when
+// neither). A seal failure alone is ErrFederationNoteNotSealed: every
+// object was stored. With dropped objects the batch was not all stored,
+// and the failure is reported with them, unmarked.
+func (s *Service) finishAccept(ctx context.Context, objects []storage.KnowledgeObject, dropErrs []error) error {
+	sealErr := s.SealPageNotesFor(ctx, objects)
 	if len(dropErrs) > 0 {
-		return created, fmt.Errorf("federation accept: %w", errors.Join(dropErrs...))
+		if sealErr != nil {
+			dropErrs = append(dropErrs, sealErr)
+		}
+		return fmt.Errorf("federation accept: %w", errors.Join(dropErrs...))
 	}
-	return created, nil
+	if sealErr != nil {
+		return fmt.Errorf("federation accept: %w: %w", ErrFederationNoteNotSealed, sealErr)
+	}
+	return nil
 }
 
 // acceptSealed prepares obj, a pushed encrypted object, and reports

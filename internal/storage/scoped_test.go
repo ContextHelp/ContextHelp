@@ -68,6 +68,7 @@ func (nilDriver) Approvals() ApprovalStore            { return nil }
 func (nilDriver) Holds() HoldStore                    { return nil }
 func (nilDriver) Tombstones() TombstoneStore          { return nil }
 func (nilDriver) Obligations() ObligationStore        { return nil }
+func (nilDriver) PageNotes() PageNoteStore            { return nil }
 
 var driverType = reflect.TypeOf((*StorageDriver)(nil)).Elem()
 
@@ -180,12 +181,12 @@ func TestRestrictedReadsNameStoreMethods(t *testing.T) {
 
 // ownerOnlyStores are the stores whose every row is the owner's (ADR-080
 // §6: jobs, pipelines, steps, registries, entitlements, metering,
-// feeds, batches, detectors, watches): a restricted viewer may neither
+// feeds, batches, detectors, watches, page notes): a restricted viewer may neither
 // read nor write them, so each must have an entry in restrictedWrites.
 var ownerOnlyStores = []string{
 	"Jobs", "Pipelines", "Steps", "Registries", "Entitlements", "Metering",
 	"Feeds", "FeedItems", "Batches", "Detectors", "Watches",
-	"Holds", "Tombstones", "Obligations",
+	"Holds", "Tombstones", "Obligations", "PageNotes",
 }
 
 // Every method of an owner-only store is classified as a refused read

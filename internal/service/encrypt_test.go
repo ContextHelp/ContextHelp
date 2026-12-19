@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -25,7 +26,10 @@ func newEncryptTestService(t *testing.T, kp keys.Provider) (*Service, *sqlite.Dr
 	if err != nil {
 		t.Fatal(err)
 	}
-	drv, err := sqlite.New(":memory:", bs)
+	// A file database: an encrypted capture seals its page's set note in
+	// a transaction of its own, which a per-connection :memory: database
+	// would not see.
+	drv, err := sqlite.New(filepath.Join(t.TempDir(), "test.db"), bs)
 	if err != nil {
 		t.Fatal(err)
 	}

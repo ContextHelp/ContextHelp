@@ -18,8 +18,17 @@ type obligationRoutes struct {
 	rcv *bosobligations.Receiver
 }
 
+// newObligationRoutes serves the access authority's obligations: the
+// access protocol's mount.
 func newObligationRoutes(svc *service.Service) obligationRoutes {
 	return obligationRoutes{rcv: bosobligations.NewReceiver(svc)}
+}
+
+// newOwnerObligationRoutes serves the owner's obligations (ctxt
+// obligation apply): recorded as the operator's, in the owner's own id
+// space.
+func newOwnerObligationRoutes(svc *service.Service) obligationRoutes {
+	return obligationRoutes{rcv: bosobligations.NewOwnerReceiver(svc)}
 }
 
 func writeObligationError(w http.ResponseWriter, id string, err error) {

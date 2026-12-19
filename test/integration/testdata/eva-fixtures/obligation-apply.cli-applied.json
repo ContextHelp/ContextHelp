@@ -1,0 +1,11 @@
+{
+  "id": "ob-cli-erase",
+  "receipt": {
+    "completed_at": "2026-01-01T09:00:00Z",
+    "counts": {
+      "objects": 1
+    },
+    "digest": "sha256:e80c5202f9b05dc828a656d14f6dcbe2b4f13f1bcb478d8ae6f028a66fcdb1ef"
+  },
+  "state": "applied"
+}

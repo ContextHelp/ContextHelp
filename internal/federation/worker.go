@@ -107,6 +107,15 @@ func New(cfg config.Config, src storage.StorageDriver) (*WorkerSet, error) {
 	return ws, nil
 }
 
+// SetPageNoteSealer makes every pull worker seal, with f, the plain set
+// note of the page of each encrypted capture it pulls before storing
+// it (PullSyncer.SetPageNoteSealer). Call it before Start.
+func (ws *WorkerSet) SetPageNoteSealer(f PageNoteSealer) {
+	for _, w := range ws.pullers {
+		w.syncer.SetPageNoteSealer(f)
+	}
+}
+
 // Len returns the number of active workers, push and pull.
 func (ws *WorkerSet) Len() int { return len(ws.workers) + len(ws.pullers) }
 

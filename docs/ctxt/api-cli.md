@@ -67,6 +67,7 @@ go build -o dpkms cmd/dpkms/main.go
 | `ctxt show <id>` | Display knowledge object details (supports clipboard fallback) |
 | `ctxt export <id>` | Print a knowledge object as JSON or YAML |
 | `ctxt delete` | Remove knowledge objects |
+| `ctxt obligation apply` | Apply an erase, hold or release obligation |
 | `ctxt edit` | Modify knowledge object metadata |
 | `ctxt reprocess` | Re-run an enrichment step on an object, as a dpkms job |
 | `ctxt link` | Create, list and delete typed links between objects |
@@ -430,6 +431,23 @@ ctxt delete <selector> --confirm-token=<sha>
 
 ---
 
+## `ctxt obligation apply`
+
+Apply one bos.obligations/v1 obligation document (erase, hold or release) to the dpkms instance as the owner (`POST /api/v1/obligations`; needs `delete:objects`; a browser session is refused). What it does is the operator's: its holds, releases and erasures (tombstone and audit) carry source and actor `operator`, never the access authority's `bos`. Its ids are the owner's own, apart from the authority's: an id the authority used is free here. The owner cannot read an obligation's stored status (that route is the authority's); run the same command again to see where it stands.
+
+```bash
+ctxt obligation apply <file|-> --confirm-token=<sha>
+```
+
+The document is read from a file, or stdin for `-`: `{"id", "kind", "subjects", "effective_at"}`, plus `"hold"` for hold and release and `"tombstone"` for an erase. The command prints what it acted on and the receipt's subject digest; `--format json` prints the status document as the instance answers it.
+
+- **Replays.** The same document sent again replays the stored status; the same id with another body exits 4.
+- **Pending erase.** An erase is all-or-nothing: while the instance's key is unavailable and a sealed page set note is stored it erases nothing, the obligation is accepted and pending with no receipt, and the command exits 70. Nothing retries it: run the same command with the same document once the key is back, and it runs again.
+- **Refusals.** An active hold on a subject, on what erasing it would delete, or on its page's set note (the page's URL or any capture of the page held), checked for every subject before any is erased, exits 4 and erases nothing; a release of a hold the access authority placed exits 4 and releases nothing (the other way round is allowed: the holds this command places are operator holds, which the access authority may release); an invalid document exits 2.
+- **Confirmation.** kit's `--confirm` policy applies: the command refuses without `--confirm-token=<sha>` and prints the token to echo back.
+
+---
+
 ## `ctxt edit`
 
 Modify a knowledge object's metadata on the dpkms instance (`PATCH /api/v1/objects/{id}`; needs `write:objects`, held by `writer` and `admin`).
@@ -452,6 +470,19 @@ Editable fields:
 | `--color <name>` / `--clear-color` | Sets or removes a highlight's colour: `yellow`, `cyan` or `pink` (the owner's only) |
 
 `--title` and `--summary` both set the first summary, so they can't be combined (exit 2); nor can a flag and its `--clear-` form. No field is exit 2, an unknown ID exit 3, a reader token exit 5. An empty `--note` or a colour outside the set is exit 2 before any request. Only a highlight (a selection captured with its anchor) takes a colour; dpkms refuses one on any other object (exit 2), and refuses a note on an encrypted object (exit 2). The stance, note and colour are the instance owner's: any other principal is refused (exit 5) and nothing is written. So is the version: another principal's `--if-version` is refused (exit 5), naming no version. `ctxt show` prints the colour, and `ctxt capture highlights` lists it, for the owner.
+
+### A page's set note
+
+```bash
+ctxt edit --page <url> --note <text>
+ctxt edit --page <url> --clear-note
+```
+
+`--page` edits the set note of a page instead of an object: the one note on all the highlights captured from that page (`PATCH /api/v1/captures/note`; needs `write:objects`). Give the page's canonical URL, as `ctxt capture highlights` takes it, and no id; `--page-file F` reads the URL from a file (`-` for stdin) to keep it out of shell history. Only `--note` or `--clear-note`, and `--if-version`, go with `--page`: an id, any other field, neither or both is exit 2 before any request. `--if-version N` applies the edit only while the set note is still at version N (`ctxt capture highlights` prints it); otherwise nothing is written and the command exits 4 naming the current version. A page with no highlight takes no set note (exit 3). The set note is the instance owner's: any other principal is refused (exit 5) and nothing is written. On a page with any encrypted capture (an encrypted highlight or selection included) the instance seals the set note, and it stays sealed after those captures are gone. Without the instance's key an edit of a sealed set note, a `--clear-note` included, fails and nothing is written: exit 70, saying to restore the key and run the command again. While the page's URL or any capture of the page is under an active hold, `--note` and `--clear-note` are refused and nothing is written: exit 4, saying to see the hold with `ctxt hold list` and release it with `ctxt hold release` first. The edit prints the new version; `--format json` prints `{"source", "note", "version"}` as the instance answers it.
+
+`ctxt capture highlights <url>` prints the owner's set note above the highlights (`Set note (version N): …`, or `Set note: unavailable: …` when it cannot be read), and its `--format json` carries `set_note`, `set_note_version` and, when it cannot be read, `set_note_unavailable`; any other principal gets none of them.
+
+The set note stays on the instance it was written on (no federation, no sync), outlives the page's highlights when they are deleted, and is erased with them by `ctxt delete --source-key`. Expiry keeps it while the page has another capture: the expiry of one highlight leaves the note, and the expiry of the page's last capture deletes it. The erase is all-or-nothing: while the instance's key is unavailable and any sealed set note is stored, it erases nothing and exits 70, saying to restore the key and run the command again. While the page's URL or any capture of the page is under an active hold, an erase that would delete its set note is refused (exit 4) and erases nothing. See [`PATCH /captures/note`](../api/api-rest.md#patch-capturesnote) for how it is sealed and erased.
 
 ---
 

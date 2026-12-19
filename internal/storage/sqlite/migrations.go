@@ -471,6 +471,13 @@ var migrations = []migration{
 	// (indexsig.ProjectionVersion v6); the re-projection then finds the
 	// masked bodies current and only stamps the rows.
 	{Version: 90, Name: MaskedPIIMigration, fn: migrate090MaskedPII},
+	// Migration 091: page_notes, the owner's note on each page's
+	// highlights. New table only.
+	{Version: 91, fn: migrate091PageNotes},
+	// Migration 092: bos_obligations.origin (the access authority or
+	// the owner) and the (origin, id) key: each origin has its own id
+	// space. Table rebuild; stored rows take the authority's origin.
+	{Version: 92, fn: migrate092ObligationOrigin},
 }
 
 // MaskedPIIMigration names the migration that moves the masked index's

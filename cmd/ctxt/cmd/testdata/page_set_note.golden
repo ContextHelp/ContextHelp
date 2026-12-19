@@ -1,0 +1,24 @@
+$ ctxt edit --page https://example.com/articles/burns --note HL-SET-NOTE-CANARY why these two matter
+Updated the set note of https://example.com/articles/burns
+  note: HL-SET-NOTE-CANARY why these two matter
+  version: 1
+$ ctxt capture highlights https://example.com/articles/burns
+Set note (version 1): HL-SET-NOTE-CANARY why these two matter
+
+╭───────────┬───────────────────┬────────┬───────┬──────────────────────┬──────────────────────╮
+│ ID        │ Quote             │ Stance │ Color │ Note                 │ Created              │
+├───────────┼───────────────────┼────────┼───────┼──────────────────────┼──────────────────────┤
+│ hl-first  │ the burn is short │ agree  │ pink  │ HL-OWNER-NOTE-CANARY │ 2026-01-02T15:00:00Z │
+│ hl-second │ coast for months  │        │       │                      │ 2026-01-02T16:00:00Z │
+╰───────────┴───────────────────┴────────┴───────┴──────────────────────┴──────────────────────╯
+$ ctxt edit --page https://example.com/articles/burns --clear-note
+Updated the set note of https://example.com/articles/burns
+  note: (cleared)
+  version: 2
+$ ctxt capture highlights https://example.com/articles/burns
+╭───────────┬───────────────────┬────────┬───────┬──────────────────────┬──────────────────────╮
+│ ID        │ Quote             │ Stance │ Color │ Note                 │ Created              │
+├───────────┼───────────────────┼────────┼───────┼──────────────────────┼──────────────────────┤
+│ hl-first  │ the burn is short │ agree  │ pink  │ HL-OWNER-NOTE-CANARY │ 2026-01-02T15:00:00Z │
+│ hl-second │ coast for months  │        │       │                      │ 2026-01-02T16:00:00Z │
+╰───────────┴───────────────────┴────────┴───────┴──────────────────────┴──────────────────────╯

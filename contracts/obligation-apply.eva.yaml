@@ -1,0 +1,92 @@
+# `POST /api/v1/obligations` response contract — Tier-1 deterministic.
+#
+# The status document of an obligation the owner applied (mirrors
+# internal/bosobligations.Status; `ctxt obligation apply`). The request
+# is a bos.obligations/v1 document: {"id", "kind" (erase, hold,
+# release), "subjects", "effective_at", "hold" for hold and release,
+# "tombstone"}. The access protocol's POST /bos/v1/obligations answers
+# the same documents for the access authority; the owner's obligations
+# run as the operator, in their own id space (an id the authority used
+# is free here), and a browser session is refused (403).
+#
+#   - 200, state "applied": done, with a receipt (completed_at, counts,
+#     absent subjects, digest: SHA-256 over the sorted subjects). The
+#     same document sent again replays the stored status, receipt
+#     included, without running it again.
+#   - 202, state "accepted": an erase accepted and pending, with a
+#     message and no receipt. An erase is all-or-nothing: while the
+#     instance's key is unavailable and a sealed page set note is
+#     stored, it erases nothing. Nothing retries it on its own: the
+#     sender sends the same document (same id, same body) again once
+#     the key is back, and the erase runs again; only then is it
+#     "applied" with a receipt.
+#
+# Refusals (400 obligation_invalid or kind_unsupported, 409
+# hold_in_force (a subject or its page's set note held; a release of a
+# hold the access authority placed) or id_reused, 503 unavailable) answer a status document
+# with state "failed", code and message; not covered here.
+#
+# Fixtures: obligation-apply.cli-{pending,applied}.json are recorded by
+# TestObligationApply_ErasePendingThenApplied (cmd/ctxt/cmd) from
+# `ctxt obligation apply --format json` against an in-process dpkms:
+# the erase pending while the key is down, then the same document sent
+# again with the key. Re-record with EVA_RECORD=1 go test -tags fts5
+# ./cmd/ctxt/cmd/ -run TestObligationApply_ErasePendingThenApplied.
+name: ctxt-obligation-apply-0.1
+provider: dpkms
+evaluators:
+  - name: json_schema_valid
+    mode: binary
+    schema:
+      type: object
+      required: [id, state]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+        state:
+          enum: [applied, accepted]
+        receipt:
+          type: object
+          required: [completed_at, counts, digest]
+          additionalProperties: false
+          properties:
+            completed_at:
+              type: string
+              minLength: 1
+            counts:
+              type: object
+              required: [objects]
+              additionalProperties: false
+              properties:
+                objects:
+                  type: integer
+                  minimum: 0
+                derived:
+                  type: object
+                  additionalProperties:
+                    type: integer
+                    minimum: 0
+            absent:
+              type: array
+              items:
+                type: string
+            digest:
+              type: string
+              pattern: '^sha256:[0-9a-f]{64}$'
+        message:
+          type: string
+      anyOf:
+        # Applied: a receipt.
+        - required: [receipt]
+          properties:
+            state:
+              const: applied
+        # Pending: a message, no receipt.
+        - required: [message]
+          not:
+            required: [receipt]
+          properties:
+            state:
+              const: accepted

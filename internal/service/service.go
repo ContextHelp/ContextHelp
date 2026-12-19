@@ -874,9 +874,19 @@ func (s *Service) analyzeRaw(ctx context.Context, req AnalyzeRequest, detectedTy
 			return "", fmt.Errorf("analyze raw: %w", err)
 		}
 	}
+	// An encrypted capture's page keeps no plain set note: it is sealed
+	// before the capture is stored, or the capture fails.
+	if err := s.SealPageNotesFor(ctx, []storage.KnowledgeObject{*obj}); err != nil {
+		return "", fmt.Errorf("analyze raw: %w", err)
+	}
 	cctx, rawEv := s.announce(ctx, events.TopicObjectRawStored, "service.analyze", obj.ID, obj)
 	if err := s.Store(cctx).Objects().Create(cctx, obj); err != nil {
 		return "", fmt.Errorf("analyze raw: store: %w", err)
+	}
+	// Again once stored: a note a concurrent writer stored plain in
+	// between is sealed too.
+	if err := s.SealPageNotesFor(ctx, []storage.KnowledgeObject{*obj}); err != nil {
+		return "", fmt.Errorf("analyze raw: %w", err)
 	}
 	if err := blob.Ensure(ctx, s.Store(cctx).Blobs(), obj); err != nil {
 		return "", fmt.Errorf("analyze raw: store: %w", err)

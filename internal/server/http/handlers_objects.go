@@ -36,8 +36,8 @@ func setVersionETag(w http.ResponseWriter, version int64) {
 	}
 }
 
-// parseIfMatch reads the If-Match header as an object version: a
-// version, quoted as the ETag carries it or bare. Absent or "*" is no
+// parseIfMatch reads the If-Match header as a version (an object's, a
+// page set note's): quoted as the ETag carries it or bare. Absent or "*" is no
 // condition (0); anything else is an error.
 func parseIfMatch(r *http.Request) (int64, error) {
 	h := strings.TrimSpace(r.Header.Get("If-Match"))
@@ -49,7 +49,7 @@ func parseIfMatch(r *http.Request) (int64, error) {
 	}
 	v, err := strconv.ParseInt(h, 10, 64)
 	if err != nil || v <= 0 {
-		return 0, errors.New(`If-Match: want an object version, as the ETag carries it ("3") or bare (3)`)
+		return 0, errors.New(`If-Match: want a version, as the ETag carries it ("3") or bare (3)`)
 	}
 	return v, nil
 }
@@ -62,6 +62,15 @@ var objectErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
 	{name: "ErrObjectHeld", is: []error{storage.ErrObjectHeld}, status: http.StatusConflict, code: "hold_in_force"},
 	{name: "ErrSourceErased", is: []error{storage.ErrSourceErased}, status: http.StatusGone, code: "source_erased"},
 }}
+
+// eraseErrors is DELETE /objects/by-source's table: an erase refused
+// because a sealed set note cannot be named while the key is down
+// erased nothing (service.ErrSealedPageNoteUnerasable), then the object
+// answers.
+var eraseErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	{name: "ErrSealedPageNoteUnerasable", is: []error{service.ErrSealedPageNoteUnerasable}, status: http.StatusServiceUnavailable, code: "KEY_UNAVAILABLE",
+		message: "a sealed set note cannot be erased while the key is unavailable: nothing was erased"},
+}}.with(objectErrors.rules...)
 
 // patchObjectErrors is PATCH /objects/{id}'s table: a stale If-Match is
 // matched first, since VersionMismatchError unwraps to
@@ -177,7 +186,7 @@ func DeleteBySource(svc *service.Service) http.HandlerFunc {
 			Source:    q.Get("source"),
 		})
 		if err != nil {
-			objectErrors.write(w, r, err)
+			eraseErrors.write(w, r, err)
 			return
 		}
 		WriteJSON(w, http.StatusOK, res)

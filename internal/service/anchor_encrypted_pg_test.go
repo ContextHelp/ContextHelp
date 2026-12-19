@@ -102,3 +102,51 @@ func TestNoteSealedOnRepeat_Postgres(t *testing.T) {
 func TestRestrictedNoteKeepsOwnerNote_Postgres(t *testing.T) {
 	RunRestrictedNoteKeepsOwnerNote(t, freshPostgres)
 }
+
+func TestErasePageNotes_Postgres(t *testing.T) {
+	RunErasePageNotes(t, freshPostgres)
+}
+
+func TestEraseSealedNoteStoredAfterCheck_Postgres(t *testing.T) {
+	RunEraseSealedNoteStoredAfterCheck(t, freshPostgres)
+}
+
+func TestPlainNoteSealedWhenPageTurnsEncrypted_Postgres(t *testing.T) {
+	RunPlainNoteSealedWhenPageTurnsEncrypted(t, freshPostgres)
+}
+
+func TestSealedNoteStaysSealedAfterHighlightsDeleted_Postgres(t *testing.T) {
+	RunSealedNoteStaysSealedAfterHighlightsDeleted(t, freshPostgres)
+}
+
+func TestClearPageNoteKeyDown_Postgres(t *testing.T) {
+	RunClearPageNoteKeyDown(t, freshPostgres)
+}
+
+func TestPageNoteConcurrentWrites_Postgres(t *testing.T) {
+	RunPageNoteConcurrentWrites(t, freshPostgres)
+}
+
+func TestEncryptedCaptureSealsPageNote_Postgres(t *testing.T) {
+	RunEncryptedCaptureSealsPageNote(t, freshPostgres)
+}
+
+func TestPageNoteErasureRespectsHolds_Postgres(t *testing.T) {
+	RunPageNoteErasureRespectsHolds(t, freshPostgres)
+}
+
+func TestNoteSetDuringEraseGoes_Postgres(t *testing.T) {
+	RunNoteSetDuringEraseGoes(t, freshPostgres)
+}
+
+func TestEraseNamingNoPageSkipsSealedCheck_Postgres(t *testing.T) {
+	RunEraseNamingNoPageSkipsSealedCheck(t, freshPostgres)
+}
+
+func TestPageNoteSetRefusedUnderHold_Postgres(t *testing.T) {
+	RunPageNoteSetRefusedUnderHold(t, freshPostgres)
+}
+
+func TestExpiryKeepsNoteUntilLastCapture_Postgres(t *testing.T) {
+	RunExpiryKeepsNoteUntilLastCapture(t, freshPostgres)
+}

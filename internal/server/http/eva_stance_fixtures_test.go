@@ -223,21 +223,36 @@ func TestEvaStanceFixtures(t *testing.T) {
 	service.WithSuggestEmbedder(func(context.Context) (bool, bool) { return true, false })(f.Svc)
 	f.Svc.Cfg.Providers.Suggest.AllowHosted = false
 
+	// The page's set note: the owner sets it (page-note-set); a
+	// restricted principal's write is refused, naming note.
+	code, raw = rec.do(http.MethodPatch, "/api/v1/captures/note", map[string]any{"source": highlight, "note": "why this page matters"})
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	rec.keep("page-note-set.json", raw)
+	code, raw = evaPeer(t, peer, SetPageNote(f.Svc), http.MethodPatch, "/api/v1/captures/note", map[string]any{"source": highlight, "note": "peer note"}, nil)
+	require.Equal(t, http.StatusForbidden, code, "%s", raw)
+	assert.Equal(t, CodeOwnerOnlyField, errorCode(t, raw))
+	assert.Contains(t, string(raw), `"field":"note"`)
+
 	// Page captures: the owner's rows carry note, stance, history and
-	// colour; anyone else's carry none of the four keys.
+	// colour, and the body the page's set note; anyone else's carry none
+	// of the four keys and no set note.
 	lookup := "/api/v1/captures?source=" + highlight + "&kind=selection"
 	code, raw = rec.do(http.MethodGet, lookup, nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
+	assert.Contains(t, string(raw), `"set_note":"why this page matters"`)
 	rec.keep("page-captures-owner.json", raw)
 	code, raw = rec.do(http.MethodGet, "/api/v1/captures?source=https://example.com/articles/unseen", nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
 	rec.keep("page-captures-empty.json", raw)
 	code, raw = evaPeer(t, peer, PageCaptures(f.Svc), http.MethodGet, lookup, nil, nil)
 	require.Equal(t, http.StatusOK, code, "%s", raw)
-	for _, key := range []string{`"stance"`, `"stance_history"`, `"note"`, `"highlight_color"`} {
+	for _, key := range []string{`"stance"`, `"stance_history"`, `"note"`, `"highlight_color"`, `"set_note"`, "why this page matters"} {
 		assert.NotContains(t, string(raw), key)
 	}
 	rec.keep("page-captures-restricted.json", raw)
+	code, raw = rec.do(http.MethodPatch, "/api/v1/captures/note", map[string]any{"source": highlight, "note": ""})
+	require.Equal(t, http.StatusOK, code, "%s", raw)
+	rec.keep("page-note-cleared.json", raw)
 
 	// Entity stance spread: the owner's counts; a restricted principal
 	// is refused.

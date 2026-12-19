@@ -46,6 +46,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/bosaccess"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings"
+	"github.com/ideacrafterslabs/ctxt/internal/keys"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	httpserver "github.com/ideacrafterslabs/ctxt/internal/server/http"
 	"github.com/ideacrafterslabs/ctxt/internal/server/stack"
@@ -145,6 +146,7 @@ type options struct {
 	transcript               *Transcript
 	profiles                 *config.ProfileConfig
 	writable                 bool
+	keyProvider              keys.Provider
 }
 
 // Option configures Start.
@@ -157,6 +159,14 @@ type Option func(*options)
 // API key. Server.Token returns each key.
 func WithKeys() Option {
 	return func(o *options) { o.keys = true }
+}
+
+// WithKeyProvider gives the instance kp as its storage key provider,
+// what an unlocked keys section builds in a real one: the instance
+// seals and opens with it. A provider that fails stands for a key
+// that is down.
+func WithKeyProvider(kp keys.Provider) Option {
+	return func(o *options) { o.keyProvider = kp }
 }
 
 // WithAuthMethods makes the instance protected behind a chain of
@@ -334,6 +344,7 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
 		StrictSharing:   true,
 		Authority:       o.authority,
 		ContentProvider: o.content,
+		KeyProvider:     o.keyProvider,
 	})
 	if err != nil {
 		t.Fatalf("dpkmstest: build stack: %v", err)

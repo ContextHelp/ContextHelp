@@ -870,6 +870,28 @@ var pgMigrations = []pgMigration{
 	// projection version is bumped with it (indexsig.ProjectionVersion
 	// v6); the re-projection then only stamps the rows.
 	{Version: 71, Name: "masked index pii columns", fn: migrateMaskedPII},
+	// Migration 72 (mirrors SQLite 091): page_notes, the owner's note on
+	// each page's highlights, one row per page key (the canonical URL,
+	// or a keyed hash of it for a sealed note).
+	{Version: 72, Name: "page notes", Statements: []string{
+		`CREATE TABLE IF NOT EXISTS page_notes (
+			page_key   TEXT PRIMARY KEY,
+			note       TEXT NOT NULL,
+			sealed     BOOLEAN NOT NULL DEFAULT FALSE,
+			version    BIGINT NOT NULL CHECK (version > 0),
+			updated_at TIMESTAMPTZ NOT NULL
+		)`,
+	}},
+	// Migration 73 (mirrors SQLite 092): bos_obligations.origin (the
+	// access authority or the owner) and the (origin, id) key, so each
+	// origin has its own id space. Stored rows came through the access
+	// protocol's mount and take the authority's origin.
+	{Version: 73, Name: "obligation origin", Statements: []string{
+		`ALTER TABLE bos_obligations ADD COLUMN IF NOT EXISTS origin TEXT NOT NULL DEFAULT 'bos'`,
+		`ALTER TABLE bos_obligations ALTER COLUMN origin DROP DEFAULT`,
+		`ALTER TABLE bos_obligations DROP CONSTRAINT IF EXISTS bos_obligations_pkey`,
+		`ALTER TABLE bos_obligations ADD PRIMARY KEY (origin, id)`,
+	}},
 }
 
 // dropMaskedPIIVectors deletes every vector of an object whose stored
