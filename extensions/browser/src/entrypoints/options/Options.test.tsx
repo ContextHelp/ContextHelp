@@ -1499,6 +1499,20 @@ describe('settings pages, design values', () => {
     }
   });
 
+  it('Defaults: help lines 12/16 as drawn there (Privacy keeps 12/17)', async () => {
+    await onPage('Defaults');
+    for (const text of [/^Pick the selected one again for none/, /^Page and element captures start with/, /^How every stance picker draws/]) {
+      const help = await screen.findByText(text);
+      expect(c(help)).toEqual(expect.arrayContaining(['text-label', 'leading-4']));
+      expect(c(help)).not.toContain('leading-[17px]');
+    }
+  });
+
+  it('Privacy: help lines stay 12/17, as drawn there', async () => {
+    await onPage('Privacy');
+    expect(c(screen.getByText(/^Default removes secrets only/))).toContain('leading-[17px]');
+  });
+
   it('Open ctxt in: group label 13/16 bold, tiles 8px apart, the picked tile edged in the ring colour; the panel drawing has its strip', async () => {
     await onPage('Open ctxt in');
     const group = screen.getByRole('radiogroup');

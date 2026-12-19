@@ -101,6 +101,9 @@ const same = (a: Draft, b: Draft) =>
  * and pipeline lists come from the server; when a list cannot be loaded
  * the field takes a typed name.
  */
+/** As drawn on this page: help on a 16px line (Privacy draws 17). */
+const HELP = 'leading-4';
+
 export function DefaultsPage({ view, onSaved, onBack }: { view: SettingsView; onSaved: (v: SettingsView) => void; onBack: () => void }) {
   const settings = settingsService.get();
   const api = useMemo(() => apiService.get(), []);
@@ -231,7 +234,7 @@ export function DefaultsPage({ view, onSaved, onBack }: { view: SettingsView; on
             disabled={!f.live('defaultHighlightStance')}
           />
           {f.unreadable('defaultHighlightStance', LABELS.defaultHighlightStance)}
-          <FieldHelp>Pick the selected one again for none. Page and element captures have their own default.</FieldHelp>
+          <FieldHelp className={HELP}>Pick the selected one again for none. Page and element captures have their own default.</FieldHelp>
         </Field>
         <Field>
           <FieldLabel id="defaultStance">{LABELS.defaultStance}</FieldLabel>
@@ -244,7 +247,7 @@ export function DefaultsPage({ view, onSaved, onBack }: { view: SettingsView; on
             disabled={!f.live('defaultStance')}
           />
           {f.unreadable('defaultStance', LABELS.defaultStance)}
-          <FieldHelp>Page and element captures start with this stance. Pick the selected one again for none.</FieldHelp>
+          <FieldHelp className={HELP}>Page and element captures start with this stance. Pick the selected one again for none.</FieldHelp>
         </Field>
         <Field>
           <FieldLabel>{LABELS.stanceStyle}</FieldLabel>
@@ -257,7 +260,7 @@ export function DefaultsPage({ view, onSaved, onBack }: { view: SettingsView; on
               classes={STANCE_STYLE_PICKER_CLASSES}
             />
           </RatingStyles>
-          <FieldHelp>How every stance picker draws the five stances: on pages, in the side panel and here.</FieldHelp>
+          <FieldHelp className={HELP}>How every stance picker draws the five stances: on pages, in the side panel and here.</FieldHelp>
         </Field>
       </SettingsPage>
     </StanceStyleProvider>
