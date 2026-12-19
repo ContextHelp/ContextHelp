@@ -884,9 +884,15 @@ func (s *Service) analyzeRaw(ctx context.Context, req AnalyzeRequest, detectedTy
 		return "", fmt.Errorf("analyze raw: store: %w", err)
 	}
 	// Again once stored: a note a concurrent writer stored plain in
-	// between is sealed too.
+	// between is sealed too. The object is stored, so everything that
+	// follows the store runs whatever this meets, and the capture is
+	// answered stored (as a federation push is). A note left plain is
+	// sealed by the owner's next read or set of it: the page has an
+	// encrypted capture now. The log names no page.
 	if err := s.SealPageNotesFor(ctx, []storage.KnowledgeObject{*obj}); err != nil {
-		return "", fmt.Errorf("analyze raw: %w", err)
+		code := keys.Code(err)
+		slog.Warn("analyze raw: the capture is stored; a set note on its page is left for the owner's next read to seal", "object_id", obj.ID, "code", code)
+		slog.Debug("analyze raw: late seal", "object_id", obj.ID, "err", err)
 	}
 	if err := blob.Ensure(ctx, s.Store(cctx).Blobs(), obj); err != nil {
 		return "", fmt.Errorf("analyze raw: store: %w", err)
