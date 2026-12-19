@@ -676,8 +676,9 @@ later full-tab page) and in-page UI. They never import from
   extension, Latin and Latin Extended only (`src/ui/fonts.css` declares the
   `@fontsource-variable/*` faces for those two subsets; other scripts use the
   system faces; no font is fetched from the network). Those subsets carry
-  no ✓ (U+2713), so a suggested chip draws its check (a 12px svg at
-  Inter's regular stroke) rather than letting a system face set a taller,
+  no ✓ (U+2713), so a suggested chip draws Inter's own ✓ outline as an
+  inline svg sized in em (the check and a space wide, one Inter line
+  tall, on the baseline) rather than letting a system face set a taller,
   heavier one. Captured content (page titles, quotes) is set in
   `font-serif` (Georgia); controls stay sans. Text is drawn with greyscale
   antialiasing (`-webkit-font-smoothing: antialiased`,
