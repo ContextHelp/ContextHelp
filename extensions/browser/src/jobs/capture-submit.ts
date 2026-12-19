@@ -1,6 +1,6 @@
 import { Job, type BackoffPolicy, type JobConstructor } from '@exo/jobs';
 import type { ApiClient } from '../api/client';
-import { Rejected, Unauthorized } from '../api/errors';
+import { Rejected, Unauthorized, Unreachable } from '../api/errors';
 import type {
   CaptureBase,
   CaptureElementRequest,
@@ -27,6 +27,9 @@ import { isPositionSelector } from '../models/selection-draft';
 import { SettingsUnavailable } from '../models/settings';
 import { redactQueryValues } from '../url/list-query';
 import { CAPTURE_BACKOFF, retryAfterDelay } from './retry-delay';
+
+/** Why a capture waits when the server was not reached (network, timeout): Recent's words. */
+export const UNREACHABLE = 'server unreachable';
 
 /** Registry and queue key. Set as the class name too, so minified builds keep it. */
 export const CAPTURE_SUBMIT = 'capture.submit';
@@ -296,8 +299,9 @@ export async function submitCapture({ captures, connect }: CaptureSubmitDeps, ca
       await captures.transition(captureId, 'rejected', { error: rejectionText(capture, e) });
       return;
     }
-    // Kept for the outbox: why the capture is still waiting, and why it failed.
-    await captures.recordError(captureId, e instanceof Error ? e.message : String(e));
+    // Kept for the outbox: why the capture is still waiting, and why it failed. A server not
+    // reached reads as Recent shows it, without the transport's reason.
+    await captures.recordError(captureId, e instanceof Unreachable ? UNREACHABLE : e instanceof Error ? e.message : String(e));
     throw e;
   }
 }

@@ -320,7 +320,8 @@ describe('capture submit', () => {
     await w.jobs.submit([c.id]);
     await w.jobs.settled();
     expect((await w.captures.get(c.id))?.state).toBe('queued');
-    expect((await w.captures.get(c.id))?.error).toMatch(/unreachable/);
+    // Shown under the row in Recent: the design's words, not the transport's reason.
+    expect((await w.captures.get(c.id))?.error).toBe('server unreachable');
 
     await advance(w, HOUR);
     w.server.mode = 'up';
@@ -408,7 +409,7 @@ describe('capture submit', () => {
     expect(posts(w)).toHaveLength(8);
     const failed = await w.captures.get(c.id);
     expect(failed?.state).toBe('failed');
-    expect(failed?.error).toMatch(/unreachable/);
+    expect(failed?.error).toBe('server unreachable');
     expect(w.alarms.pending()).toEqual([]);
   });
 
