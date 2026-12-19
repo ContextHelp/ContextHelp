@@ -321,3 +321,25 @@ describe.each(PICKERS)('picked state without colour: %s picker in %s', (size, st
     });
   });
 });
+
+/**
+ * Thumbs and faces, as drawn: the picked tile is told by its ring (a 2px
+ * edge in the stance colour, over its tint), with no bar under the glyph.
+ */
+describe.each(SIZES.flatMap((size) => (['thumbs', 'face'] as const).map((style) => [size, style] as const)))(
+  'picked tile, ring only: %s picker in %s',
+  (size, style) => {
+    it('no bar under the glyph: the picked tile paints no ::after', async () => {
+      const { container, unmount } = render(
+        <StanceStyleProvider value={style}>
+          <StancePicker value="neutral" onChange={() => {}} size={size} />
+        </StanceStyleProvider>,
+      );
+      const css = await sheetFor(container, 'light');
+      const picked = container.querySelector('[role="radio"][aria-checked="true"]')!;
+      expect(resting(picked, 'content', afterRules(css))).toBe('none');
+      expect(resting(picked, 'border-color', css)).toBe('var(--exo-rating-stroke)');
+      unmount();
+    });
+  },
+);

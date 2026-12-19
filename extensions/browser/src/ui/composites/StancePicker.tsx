@@ -40,8 +40,9 @@ const ROOT_CLASS: Record<StancePickerSize, string> = { full: 'flex-wrap', compac
  * Utilities on the control's items per style. Icon and label: no tint
  * behind the icon, so each stance's icon keeps >= 3:1 against the surface
  * as a swatch does; the outline stays. Face: the picked face is ringed on
- * its own edge (border and a 1px inset shadow, 2px in all) and barred in
- * its stance colour over a tint of it (--stance-tint); the others keep
+ * its own edge (border and a 1px inset shadow, 2px in all) in its stance
+ * colour over a tint of it (--stance-tint), no bar under the glyph (the
+ * control's own bar is turned off), as drawn; the others keep
  * full contrast (no fade). Keyboard focus is the shared focus ring, 2px
  * clear of the tile: outside the picked ring, in --ring, its gap
  * transparent over whatever surface the picker sits on; the focused face
@@ -56,7 +57,7 @@ const FACE_ITEM = cn(
   'data-[state=on]:bg-[color-mix(in_oklch,var(--exo-rating-stroke)_var(--stance-tint),var(--background))]',
   'data-[state=on]:border-[var(--exo-rating-stroke)]',
   'data-[state=on]:shadow-[inset_0_0_0_1px_var(--exo-rating-stroke)]',
-  'data-[state=on]:after:bg-[var(--exo-rating-stroke)]',
+  'data-[state=on]:after:content-none',
 );
 
 const ITEM_CLASS: Partial<Record<StanceStyle, string>> = {
@@ -67,13 +68,14 @@ const ITEM_CLASS: Partial<Record<StanceStyle, string>> = {
 
 /**
  * Extra item utilities for the face style in the side panel: tiles filled
- * with the surface (--card), 18px icons on the 36px tiles. The picked tint
+ * with the surface (--card), 18px icons on the 36px tiles, a heavier
+ * stroke on the picked one. The picked tint
  * mixes over --secondary (white; the surface in dark), as the design's
  * picked tile: over the light surface agree and lean agree would fall
  * under 3:1 on their own tint.
  */
 const COMPACT_FACE_ITEM = cn(
-  'bg-card [&_svg]:size-[18px]',
+  'bg-card [&_svg]:size-[18px] data-[state=on]:[&_svg]:stroke-[2.2]',
   'data-[state=on]:bg-[color-mix(in_oklch,var(--exo-rating-stroke)_var(--stance-tint),var(--secondary))]',
 );
 
