@@ -3,9 +3,9 @@ import { GRANT_DENIED, SERVER_CHANGED } from '../models/captures';
 import type { CaptureState, CaptureSummary, ServerCapture } from './source';
 
 /**
- * What a row offers: retry for failures and refusals, discard for
- * refusals, server failures and server cancellations, resend and discard
- * for held.
+ * What a row offers: retry for failures, refusals and queued captures,
+ * discard for refusals, queued captures, server failures and server
+ * cancellations, resend and discard for held.
  */
 export type RecentAction = 'retry' | 'resend' | 'discard';
 
@@ -72,12 +72,13 @@ export interface RecentRow {
  * is discarded only: the server re-runs failed jobs on replay, not
  * cancelled ones. A refused one is retried or discarded; refused before it
  * had content (site access not granted), it has nothing to send: discard
- * only.
+ * only. A queued one (waiting for its next try) is tried now or discarded.
  */
 function actionsOf(c: CaptureSummary, row: RecentRow): RecentAction[] {
   if (row.state === 'held') return ['resend', 'discard'];
   if (row.state !== c.state) return [];
   if (row.state === 'cancelled') return ['discard'];
+  if (row.state === 'queued') return ['retry', 'discard'];
   if (row.state === 'failed') return row.serverFailed ? ['retry', 'discard'] : ['retry'];
   if (row.state === 'rejected') return c.error === GRANT_DENIED ? ['discard'] : ['retry', 'discard'];
   return [];

@@ -285,7 +285,7 @@ export interface ServerAccess {
 
 export interface CaptureWorkerDeps {
   captures: CaptureStore;
-  jobs: Pick<CaptureJobs, 'submit' | 'retry' | 'resend'>;
+  jobs: Pick<CaptureJobs, 'submit' | 'retry' | 'resend' | 'discard'>;
   server: () => Promise<ServerAccess>;
   tabs: TabAccess;
   tabInfo: TabInfo;
@@ -1034,7 +1034,7 @@ export class CaptureWorker implements CaptureService {
   }
 
   discard(captureId: string): Promise<void> {
-    return this.deps.captures.discard(captureId);
+    return this.deps.jobs.discard(captureId);
   }
 
   list(): Promise<Capture[]> {

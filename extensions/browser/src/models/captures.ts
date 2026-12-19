@@ -599,12 +599,16 @@ export function createCaptureStore({
 
     /**
      * Drop a capture and its body. Not while the submit job may be using
-     * it; held against a submit, retry or resend of the same capture.
+     * it (queued or sent); held against a submit, retry or resend of the
+     * same capture. `queued: true` lets a queued one go: only the job
+     * registry passes it, which never runs a discard alongside a try.
      */
-    discard(id: string): Promise<void> {
+    discard(id: string, { queued = false }: { queued?: boolean } = {}): Promise<void> {
       return exclusive(id, async () => {
         const c = await load(id);
-        if (IN_FLIGHT.includes(c.state)) throw new Error(`capture: ${id} is in flight (${c.state})`);
+        if (IN_FLIGHT.includes(c.state) && !(queued && c.state === 'queued')) {
+          throw new Error(`capture: ${id} is in flight (${c.state})`);
+        }
         await captures.delete(id);
         await payloads.delete(id);
       });

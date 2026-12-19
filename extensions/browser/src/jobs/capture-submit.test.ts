@@ -851,7 +851,7 @@ describe('daily capture limit', () => {
     expect(await w.captures.get(c.id)).toMatchObject({ state: 'held', serverOrigin: 'http://h:1' });
   });
 
-  it('two retries at once of a capture the server failed: counted once, the second refused as no longer failed', async () => {
+  it('two retries at once of a capture the server failed: counted once, the second a try of the queued capture, sent once', async () => {
     const w = world();
     const c = await staged(w);
     await w.jobs.submit([c.id]);
@@ -861,7 +861,7 @@ describe('daily capture limit', () => {
 
     const [a, b] = await Promise.allSettled([w.jobs.retry(c.id), w.jobs.retry(c.id)]);
     expect(a).toEqual({ status: 'fulfilled', value: { ok: true } });
-    expect(b).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: expect.stringMatching(/invalid transition/) }) });
+    expect(b).toEqual({ status: 'fulfilled', value: { ok: true } });
     await w.jobs.settled();
     expect(await w.limit.used('http://h:1')).toBe(2);
     expect(posts(w)).toHaveLength(2);

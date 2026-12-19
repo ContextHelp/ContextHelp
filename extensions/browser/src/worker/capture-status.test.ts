@@ -48,9 +48,10 @@ function job(id: string, extra: Partial<Job> = {}): Job {
 function world() {
   const clock = createFakeClock({ start: 1_000_000 });
   const adapter = createMemoryStorageAdapter();
-  const server = { url: A, recent: [] as Job[], posts: [] as Array<{ origin: string; key: unknown }>, gets: [] as string[] };
+  const server = { url: A, down: false, recent: [] as Job[], posts: [] as Array<{ origin: string; key: unknown }>, gets: [] as string[] };
   let n = 0;
   const fetchImpl = (async (url: string, init: RequestInit) => {
+    if (server.down) throw new TypeError('Failed to fetch');
     const { origin, pathname } = new URL(url);
     const respond = (status: number, body: unknown) => {
       const text = JSON.stringify(body);
@@ -91,7 +92,7 @@ function world() {
     isOwner: async () => true,
     now: clock.now,
   });
-  return { server, captures, jobs, worker, setLimit: (v: number) => (dailyLimit = v) };
+  return { server, clock, captures, jobs, worker, setLimit: (v: number) => (dailyLimit = v) };
 }
 
 async function sent(w: ReturnType<typeof world>, serverOrigin = A) {
@@ -180,6 +181,83 @@ describe('capture service: retry, resend, discard', () => {
     await w.captures.transition(c.id, 'held', { error: 'server-changed' });
     await w.worker.discard(c.id);
     expect(await w.captures.get(c.id)).toBeNull();
+  });
+
+  it('retry of a queued capture sends it now, same key, and the waiting attempt sends nothing more', async () => {
+    const w = world();
+    w.server.down = true;
+    await w.worker.submit([(await w.captures.stage(PAGE, 'body')).id]);
+    await w.jobs.settled();
+    const [c] = await w.captures.list();
+    expect(c).toMatchObject({ state: 'queued', error: 'server unreachable' });
+    w.server.down = false;
+    w.setLimit(1);
+    await w.worker.retry(c!.id);
+    expect(w.server.posts).toEqual([{ origin: A, key: c!.idempotencyKey }]);
+    expect((await w.captures.get(c!.id))?.state).toBe('sent');
+    w.clock.advance(3_600_000);
+    await w.jobs.drain();
+    expect(w.server.posts).toHaveLength(1);
+  });
+
+  it('retry of a queued capture with the server still unreachable keeps it queued, nothing counted', async () => {
+    const w = world();
+    w.server.down = true;
+    await w.worker.submit([(await w.captures.stage(PAGE, 'body')).id]);
+    await w.jobs.settled();
+    const [c] = await w.captures.list();
+    w.setLimit(1);
+    await w.worker.retry(c!.id);
+    expect(await w.captures.get(c!.id)).toMatchObject({ state: 'queued', error: 'server unreachable' });
+    w.server.down = false;
+    w.clock.advance(3_600_000);
+    await w.jobs.drain();
+    expect(w.server.posts).toEqual([{ origin: A, key: c!.idempotencyKey }]);
+  });
+
+  it('retry of a queued capture staged for another server holds it for review; nothing is sent', async () => {
+    const w = world();
+    w.server.down = true;
+    await w.worker.submit([(await w.captures.stage(PAGE, 'body')).id]);
+    await w.jobs.settled();
+    const [c] = await w.captures.list();
+    w.server.down = false;
+    w.server.url = B;
+    await w.worker.retry(c!.id);
+    expect(await w.captures.get(c!.id)).toMatchObject({ state: 'held', error: 'server-changed', serverOrigin: A });
+    expect(w.server.posts).toEqual([]);
+  });
+
+  it('retry of a capture held for review is refused; it stays held and nothing is sent', async () => {
+    const w = world();
+    const c = await w.captures.stage({ ...PAGE, serverOrigin: B }, 'body');
+    await w.captures.transition(c.id, 'queued');
+    await w.captures.transition(c.id, 'held', { error: 'server-changed' });
+    await expect(w.worker.retry(c.id)).rejects.toThrow();
+    await w.jobs.settled();
+    expect((await w.captures.get(c.id))?.state).toBe('held');
+    expect(w.server.posts).toEqual([]);
+  });
+
+  it('discard drops a queued capture; its waiting attempt sends nothing', async () => {
+    const w = world();
+    w.server.down = true;
+    await w.worker.submit([(await w.captures.stage(PAGE, 'body')).id]);
+    await w.jobs.settled();
+    const [c] = await w.captures.list();
+    await w.worker.discard(c!.id);
+    expect(await w.captures.get(c!.id)).toBeNull();
+    w.server.down = false;
+    w.clock.advance(3_600_000);
+    await w.jobs.drain();
+    expect(w.server.posts).toEqual([]);
+  });
+
+  it('discard of a sent capture is still refused', async () => {
+    const w = world();
+    const c = await sent(w);
+    await expect(w.worker.discard(c.id)).rejects.toThrow(/in flight/);
+    expect((await w.captures.get(c.id))?.state).toBe('sent');
   });
 
   it('pages cannot report job outcomes: the served capture service has no such method', () => {
