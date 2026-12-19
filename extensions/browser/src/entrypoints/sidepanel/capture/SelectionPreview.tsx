@@ -99,7 +99,12 @@ export function SelectionPreview({ peek }: { peek: SelectionPeek | null | undefi
   if (peek === null) return <p className="text-label text-muted-foreground">{SELECTION_HINT}</p>;
   if (!text) {
     return (
-      <EmptyState icon={SelectIcon} title="Select text on the page" note="Want passages to stay marked? Use Highlight.">
+      <EmptyState
+        icon={SelectIcon}
+        title="Select text on the page"
+        // As drawn here: the note on an 18px line (the Element prompt's is 16).
+        note={<span className="block leading-[18px]">Want passages to stay marked? Use Highlight.</span>}
+      >
         Selection captures the text you have selected right now, as a one-off quote. Nothing is left marked on the page.
       </EmptyState>
     );
