@@ -1,0 +1,170 @@
+package service
+
+import (
+	"context"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/ideacrafterslabs/ctxt/internal/keys"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
+)
+
+// lockWatch counts key provider calls made while a page's lock is held.
+type lockWatch struct {
+	held      atomic.Int32
+	underLock atomic.Int32
+}
+
+type lockWatchNotes struct {
+	storage.PageNoteStore
+	w *lockWatch
+}
+
+func (n lockWatchNotes) Locked(ctx context.Context, page string, fn func(context.Context) error) error {
+	return n.PageNoteStore.Locked(ctx, page, func(ctx context.Context) error {
+		n.w.held.Add(1)
+		defer n.w.held.Add(-1)
+		return fn(ctx)
+	})
+}
+
+type lockWatchDriver struct {
+	storage.StorageDriver
+	w *lockWatch
+}
+
+func (d lockWatchDriver) PageNotes() storage.PageNoteStore {
+	return lockWatchNotes{PageNoteStore: d.StorageDriver.PageNotes(), w: d.w}
+}
+
+func (d lockWatchDriver) InstanceKeys() storage.InstanceKeyStore {
+	return d.StorageDriver.(storage.InstanceKeysProvider).InstanceKeys()
+}
+
+type lockWatchKeys struct {
+	keys.Provider
+	w *lockWatch
+}
+
+func (k lockWatchKeys) note() {
+	if k.w.held.Load() > 0 {
+		k.w.underLock.Add(1)
+	}
+}
+
+func (k lockWatchKeys) Current(ctx context.Context) (string, error) {
+	k.note()
+	return k.Provider.Current(ctx)
+}
+
+func (k lockWatchKeys) Wrap(ctx context.Context, id string, m, aad []byte) ([]byte, string, error) {
+	k.note()
+	return k.Provider.Wrap(ctx, id, m, aad)
+}
+
+func (k lockWatchKeys) Unwrap(ctx context.Context, id string, w, aad []byte) ([]byte, error) {
+	k.note()
+	return k.Provider.Unwrap(ctx, id, w, aad)
+}
+
+// Nothing under a page's lock calls the key provider: the key material
+// a note step needs is fetched before the lock is taken, and a failure
+// met under the lock is not retried there. Covers the set (sealed,
+// plain, clear), the owner's read that seals a plain note, the seal of
+// an encrypted capture's page and the erasure, with the provider up and
+// down.
+func TestPageNoteLockCallsNoKeyProvider(t *testing.T) {
+	const page = "https://example.com/key-before-lock"
+	env := func(t *testing.T, down bool) (*Service, storage.StorageDriver, keys.Provider, *lockWatch) {
+		t.Helper()
+		w := &lockWatch{}
+		base := storageutil.NewTestDriver(t)
+		kp := memKeys(t)
+		prov := kp
+		if down {
+			prov = downKeys{kp}
+		}
+		drv := lockWatchDriver{StorageDriver: base, w: w}
+		return noteSvc(drv, lockWatchKeys{Provider: prov, w: w}), base, kp, w
+	}
+	t.Run("up: sealed set, clear, read, capture seal, erase", func(t *testing.T) {
+		svc, drv, kp, w := env(t, false)
+		storeHighlight(t, drv, kp, page, "kl-enc")
+		_, err := svc.SetPageNote(ownerCtx(), page, "sealed", 0)
+		require.NoError(t, err)
+		n, err := svc.SetPageNote(ownerCtx(), page, "", 0)
+		require.NoError(t, err)
+		require.NoError(t, drv.PageNotes().Put(ownerCtx(), storage.PageNote{Key: page, Note: "plain", Version: n.Version + 1, UpdatedAt: time.Now()}, ""))
+		assert.Equal(t, "plain", pageNoteOf(ownerCtx(), t, svc, page).SetNote)
+		require.NoError(t, drv.PageNotes().Put(ownerCtx(), storage.PageNote{Key: page, Note: "plain again", Version: n.Version + 5, UpdatedAt: time.Now()}, ""))
+		require.NoError(t, svc.SealPageNotesFor(ownerCtx(), []storage.KnowledgeObject{{Source: page, Encrypted: true}}))
+		_, err = svc.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: page})
+		require.NoError(t, err)
+		assert.Zero(t, w.underLock.Load(), "key provider calls under a page's lock")
+	})
+	t.Run("down: sealed set, plain set, erase", func(t *testing.T) {
+		svc, drv, kp, w := env(t, true)
+		storeHighlight(t, drv, kp, page, "kl-enc")
+		_, err := svc.SetPageNote(ownerCtx(), page, "sealed", 0)
+		require.ErrorIs(t, err, keys.ErrUnavailable)
+		const plainPage = "https://example.com/key-before-lock-plain"
+		storeHighlight(t, drv, nil, plainPage, "kl-plain")
+		_, err = svc.SetPageNote(ownerCtx(), plainPage, "plain", 0)
+		require.NoError(t, err)
+		_, err = svc.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: plainPage})
+		require.NoError(t, err)
+		assert.Zero(t, w.underLock.Load(), "key provider calls (retries) under a page's lock")
+	})
+}
+
+// blockingKeys holds Wrap, once armed, until released.
+type blockingKeys struct {
+	keys.Provider
+	armed   atomic.Bool
+	entered chan struct{}
+	release chan struct{}
+}
+
+func (b *blockingKeys) Wrap(ctx context.Context, id string, m, aad []byte) ([]byte, string, error) {
+	if b.armed.CompareAndSwap(true, false) {
+		close(b.entered)
+		<-b.release
+	}
+	return b.Provider.Wrap(ctx, id, m, aad)
+}
+
+// A slow key provider does not hold a page's lock: on SQLite that lock
+// is the database write lock, and an unrelated capture written while a
+// set note waits on the key provider is stored at once, never refused
+// with "database is locked".
+func TestSlowKeyProviderLeavesUnrelatedWrites(t *testing.T) {
+	drv := storageutil.NewTestDriver(t)
+	kp := memKeys(t)
+	gate := &blockingKeys{Provider: kp, entered: make(chan struct{}), release: make(chan struct{})}
+	svc := noteSvc(drv, gate)
+	const page = "https://example.com/slow-key"
+	storeHighlight(t, drv, kp, page, "sk-enc")
+	_ = sealedKeyOf(t, svc, page) // the content hash key exists: only the seal waits
+	gate.armed.Store(true)
+	done := make(chan error, 1)
+	go func() { _, err := svc.SetPageNote(ownerCtx(), page, "sealed", 0); done <- err }()
+	select {
+	case <-gate.entered:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the set note never reached the key provider")
+	}
+	start := time.Now()
+	at := start.UTC()
+	err := drv.Objects().Create(ownerCtx(), &storage.KnowledgeObject{ID: "sk-other", Type: "note", RawContent: "x", Source: "elsewhere",
+		ContentHash: "sha256:sk-other", Status: storage.ObjectStatusActive, CreatedAt: at, UpdatedAt: at})
+	elapsed := time.Since(start)
+	close(gate.release)
+	require.NoError(t, err, "an unrelated write while the key provider is slow")
+	assert.Less(t, elapsed, 2*time.Second)
+	require.NoError(t, <-done)
+}
