@@ -7,8 +7,10 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	uri "hop.top/cite/scheme"
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
+	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing/sharingtest"
@@ -123,37 +125,121 @@ func RunRestrictedRepeatKeepsRow(t *testing.T, newDriver func(*testing.T) storag
 
 func TestRestrictedRepeatKeepsRow(t *testing.T) { RunRestrictedRepeatKeepsRow(t, sqliteDriver) }
 
-// RunRestrictedFillStubKeepsOwnerNote: a restricted principal's keyed
-// page capture fills the stub page object it names; the job completes,
-// the stub takes the body and loses its mark, and the owner's note stays.
-func RunRestrictedFillStubKeepsOwnerNote(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
-	e, drain, _ := rsWorkerEnv(t, newDriver(t))
-	const page = "https://example.com/wb-stub"
+// wbStub is a stub page object for page, owned by the instance owner,
+// that the restricted writer is granted whole.
+func wbStub(t *testing.T, drv storage.StorageDriver, id, page string, owner func(*storage.KnowledgeObject)) *storage.KnowledgeObject {
+	t.Helper()
 	stub := &storage.KnowledgeObject{
-		ID: "wb-stub", Type: stubPageType, Source: page, SourceKey: page, Status: storage.ObjectStatusActive,
-		ContentHash: storageutil.ContentHash("", page), InboxNote: "owner note",
-		Metadata: map[string]any{storage.MetadataPageStub: true}, CreatedAt: wbAt, UpdatedAt: wbAt,
+		ID: id, Type: stubPageType, Source: page, SourceKey: page, Status: storage.ObjectStatusActive,
+		ContentHash: storageutil.ContentHash("", page),
+		Metadata:    map[string]any{storage.MetadataPageStub: true}, CreatedAt: wbAt, UpdatedAt: wbAt,
 	}
-	require.NoError(t, e.drv.Objects().Create(ownerCtx(), stub))
-	wbGrantWhole(t, e.drv, stubPageType)
+	owner(stub)
+	require.NoError(t, drv.Objects().Create(ownerCtx(), stub))
+	wbGrantWhole(t, drv, stubPageType)
+	return stub
+}
+
+// wbFillJob is the restricted writer's keyed page capture of page.
+func wbFillJob(t *testing.T, drv storage.StorageDriver, id, page string, mark func(*storage.Job)) *storage.Job {
+	t.Helper()
 	now := time.Now().UTC()
 	job := &storage.Job{
-		ID: "wb-stub-job", Type: "ingest:text", Payload: "the page body", Pipeline: "text.short",
+		ID: id, Type: "ingest:text", Payload: "the page body", Pipeline: "text.short",
 		UserSourceKey: page, UserPrincipal: wbViewer, UserNote: "viewer note",
+		UserHints: []string{"viewerhint"}, UserExpiresAt: ptrTime(wbAt.Add(time.Hour)), UserExpiryScope: "viewer scope",
 		Status: storage.JobPending, MaxRetries: 3, CreatedAt: now, UpdatedAt: now,
 	}
-	require.NoError(t, e.drv.Jobs().Create(context.Background(), job))
+	if mark != nil {
+		mark(job)
+	}
+	require.NoError(t, drv.Jobs().Create(context.Background(), job))
+	return job
+}
+
+func ptrTime(t time.Time) *time.Time { return &t }
+
+var ownerFriend = uri.URI{Scheme: "ctxt", Namespace: "entity", ID: "team/owner-friend"}
+
+// RunRestrictedFillStubKeepsOwnerFields: a restricted principal's keyed
+// page capture fills the stub page object it names; the job completes and
+// the stub takes the body and loses its mark. Every field the owner set
+// on the stub stays: classes, expiry and its scope, reminder, session,
+// registry influences, note, and the owner's tags and mentions, to which
+// the writer's hints are added as a restricted repeat adds them. The
+// writer's own expiry does not replace the owner's.
+func RunRestrictedFillStubKeepsOwnerFields(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	e, drain, _ := rsWorkerEnv(t, newDriver(t))
+	const page = "https://example.com/wb-stub"
+	wbStub(t, e.drv, "wb-stub", page, func(o *storage.KnowledgeObject) {
+		wbOwnerFields(o)
+		o.Tags = []storage.Tag{{Label: "owner-tag", Source: "user"}}
+		o.Mentions = []uri.URI{ownerFriend}
+	})
+	job := wbFillJob(t, e.drv, "wb-stub-job", page, nil)
 	done := drain(job.ID)
 	assert.Equal(t, "wb-stub", done.ResultID)
 
-	row, err := e.drv.Objects().Get(ownerCtx(), "wb-stub")
-	require.NoError(t, err)
+	row := assertOwnerFieldsKept(t, e.drv, "wb-stub")
 	assert.Equal(t, "the page body", row.RawContent)
 	assert.Nil(t, row.Metadata[storage.MetadataPageStub], "still marked a stub")
-	assert.Equal(t, "owner note", row.InboxNote, "owner note replaced")
 	assert.Equal(t, 1, row.ReinforcementCount)
+	assert.True(t, row.ExpiresAt.Equal(wbAt.Add(30*24*time.Hour)), "the writer's expiry replaced the owner's")
+	assert.Contains(t, labels(row.Tags), "owner-tag", "owner tags erased")
+	assert.Contains(t, labels(row.Tags), "viewerhint", "the writer's hint is added")
+	assert.Contains(t, row.Mentions, ownerFriend, "owner mentions erased")
 }
 
-func TestRestrictedFillStubKeepsOwnerNote(t *testing.T) {
-	RunRestrictedFillStubKeepsOwnerNote(t, sqliteDriver)
+func TestRestrictedFillStubKeepsOwnerFields(t *testing.T) {
+	RunRestrictedFillStubKeepsOwnerFields(t, sqliteDriver)
+}
+
+// A restricted principal's fill that would change the stub's sealing
+// (an encrypted stub filled in clear, or a plain stub filled sealed) is
+// refused for good: the owner's choice of sealing is kept, and keeping it
+// would need the body sealed or opened under it. The stub is unchanged.
+func TestRestrictedFillStubRefusesSealingChange(t *testing.T) {
+	for name, tc := range map[string]struct {
+		owner func(*storage.KnowledgeObject)
+		mark  func(*storage.Job)
+	}{
+		"encrypted stub, plain fill": {owner: func(o *storage.KnowledgeObject) { o.Encrypted = true }},
+		"plain stub, sealed fill":    {owner: func(*storage.KnowledgeObject) {}, mark: func(j *storage.Job) { j.UserEncrypt = true }},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e, _, pool := rsWorkerEnv(t, sqliteDriver(t))
+			const page = "https://example.com/wb-sealed-stub"
+			before := wbStub(t, e.drv, "wb-sealed-stub", page, tc.owner)
+			job := wbFillJob(t, e.drv, "wb-sealed-job", page, tc.mark)
+			done := runJobToEnd(t, e.svc, pool, job.ID)
+
+			assert.Equal(t, storage.JobFailed, done.Status)
+			assert.Equal(t, 0, done.RetryCount, "the refusal is permanent")
+			row, err := e.drv.Objects().Get(ownerCtx(), "wb-sealed-stub")
+			require.NoError(t, err)
+			assert.Equal(t, before.Encrypted, row.Encrypted, "the stub's sealing changed")
+			assert.Empty(t, row.RawContent, "the stub was filled")
+			assert.Equal(t, true, row.Metadata[storage.MetadataPageStub])
+		})
+	}
+}
+
+// runJobToEnd runs pool until job id is completed or failed, and returns it.
+func runJobToEnd(t *testing.T, svc *Service, pool *jobs.WorkerPool, id string) *storage.Job {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	go func() {
+		for ctx.Err() == nil {
+			if got, _ := svc.Queue.Get(ctx, id); got != nil && (got.Status == storage.JobCompleted || got.Status == storage.JobFailed) {
+				cancel()
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}()
+	_ = pool.Start(ctx)
+	got, err := svc.Queue.Get(context.Background(), id)
+	require.NoError(t, err)
+	return got
 }
