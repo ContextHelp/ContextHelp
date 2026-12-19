@@ -32,6 +32,24 @@ describe('SelectionPreview', () => {
     expect(selectionSendable(peek)).toBe(false);
   });
 
+  it("the empty state's mark is the design's: 30px, four lines, the lower two at 40%", () => {
+    render(<SelectionPreview peek={{ text: '', length: 0 }} />);
+    const svg = screen.getByRole('region', { name: 'Select text on the page' }).querySelector('svg')!;
+    expect(svg.getAttribute('aria-hidden')).toBe('true');
+    expect(svg.getAttribute('viewBox')).toBe('0 0 24 24');
+    const cls = (svg.getAttribute('class') ?? '').split(/\s+/);
+    expect(cls).toContain('size-[30px]');
+    expect(cls).not.toContain('size-8');
+    expect(cls).toContain('text-foreground');
+    expect(svg.getAttribute('stroke')).toBe('currentColor');
+    expect(svg.getAttribute('stroke-width')).toBe('1.6');
+    const paths = Array.from(svg.querySelectorAll('path')).map((p) => [p.getAttribute('d'), p.getAttribute('opacity')]);
+    expect(paths).toEqual([
+      ['M5 5h14M5 9h9', null],
+      ['M5 14h14M5 18h6', '0.4'],
+    ]);
+  });
+
   it('the page cannot be read: only what is sent, no empty state', () => {
     render(<SelectionPreview peek={null} />);
     expect(screen.getByText(SELECTION_HINT)).toBeTruthy();
