@@ -1753,6 +1753,23 @@ delete, or on the set note of a page it would erase that has one,
 checked for every subject before any is erased: nothing erased; or a release of another authority's hold, nothing
 released) or `id_reused`, `503 unavailable`. Contract: `contracts/obligation-apply.eva.yaml`.
 
+### Holds: `GET`, `POST /holds`, `DELETE /holds/{hold_id}`
+
+A hold stops every change to, and every deletion of, the objects it covers until it is released. Scope: `delete:objects`; the routes are the owner's (a restricted principal gets 403 `NOT_SHARED`). CLI: `ctxt hold list|place|release`.
+
+- `GET /holds` lists active holds, filtered by `object_id`, `source_key`, `hold_id` or `source`.
+- `POST /holds` takes `{"object_id" | "source_key", "hold_id", "reason", "source"?, "placed_by"?}` and answers 201 with the holds placed. A `source_key` with no stored object yet places an address-level hold on the key.
+- `DELETE /holds/{hold_id}` takes `object_id`, `source_key`, `source` and `reason` as query parameters and answers `{"hold_id", "released"}`.
+
+Each hold carries the source it was placed under, and only that source releases it:
+
+- **Operator holds** (`source` empty or `operator`, the default) are placed and released by any caller the routes admit.
+- **Authority holds** (`source` `bos`) are placed and released only by the access authority: the peer principal bound by `sharing.authority.principal` (with `sharing.authority.scope`), the same check that guards the `/bos/v1` access routes. The authority acts through `POST /bos/v1/obligations` (kinds `hold` and `release`); on a private instance, which has no authentication, the owner is the authority when one is bound.
+
+Any other caller acts as the operator. Asking for the authority's source (`source=bos`, or any source other than `operator`), or naming the authority as `placed_by`, is refused with 403 `NOT_AUTHORITY` and nothing is placed or released. Releasing an authority hold without its source is refused with 403 `FORBIDDEN`. The rule is enforced in the service, so the CLI and every other surface answer the same.
+
+`DELETE /objects/by-source?source_key=<key>&tombstone=true` follows the same rule: an erasure records the operator as its source and actor, and `source=bos` from a caller that is not the authority is 403 `NOT_AUTHORITY` with nothing erased.
+
 ### `POST /objects/{id}/reprocess`
 
 Queues a job that re-runs one enrichment step on a stored object and writes the result back to it. The job runs on the dpkms host with that host's providers and configuration. Scope: `write:objects`. REST only; gRPC has no equivalent method.
