@@ -22,6 +22,7 @@
   --color-muted: var(--muted);
   --color-muted-foreground: var(--muted-foreground);
   --color-muted-foreground-strong: var(--muted-foreground-strong);
+  --color-muted-foreground-raised: var(--muted-foreground-raised);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
   --color-accent-pressed: var(--accent-pressed);
