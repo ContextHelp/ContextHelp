@@ -1,5 +1,5 @@
 import { GRANTED_TIMEOUT_MS, configure, expect, grants, test } from './fixtures';
-import { settingsPage } from './settings';
+import { savePage, settingsPage, settingsRoot } from './settings';
 
 // A failed "Test connection" says so beside the button, marks the field to
 // fix (aria-invalid, the message under it as its description) and moves
@@ -49,5 +49,38 @@ test.describe('against the server', () => {
     await expect(token).toBeFocused();
     await expect(options.getByLabel('Server URL')).not.toHaveAttribute('aria-invalid', 'true');
     expect(server.proxy.requests('GET', '/api/v1/profiles').map((r) => r.status)).toContain(401);
+  });
+});
+
+// Settings in the panel top it: the app header (mark, server pill, gear)
+// is not drawn while they show. Back bar 0-51, the cards 16px under it;
+// the Defaults card with no default stance on one line.
+test.describe('settings in the side panel, against the server', () => {
+  test.use({ exoGrants: grants() });
+  test.describe.configure({ timeout: GRANTED_TIMEOUT_MS });
+
+  test('settings draw no app header: the Back bar tops the panel and the cards start 16px under it', async ({ extension, server }) => {
+    await configure(extension, server, { lookups: false });
+    const panel = await extension.context.newPage();
+    await panel.setViewportSize({ width: 380, height: 800 });
+    await panel.goto(extension.getURL('sidepanel.html'));
+    await panel.getByRole('button', { name: 'Settings' }).click();
+    const options = panel.getByRole('region', { name: 'Settings' });
+    await expect(options.getByRole('heading', { level: 1, name: 'Settings' })).toBeFocused();
+    await expect(panel.getByRole('img', { name: 'ctxt' })).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: 'Settings', exact: true })).toHaveCount(0);
+    // No default stance for highlights (pick the picked one again for none).
+    await settingsPage(options, 'Defaults');
+    await options.getByRole('radiogroup', { name: 'Default stance for highlights' }).getByRole('radio', { checked: true }).click();
+    await savePage(options);
+    await settingsRoot(options);
+    const nav = options.getByRole('navigation', { name: 'Settings pages' });
+    await expect(nav.getByRole('button', { name: 'Defaults', exact: true })).toContainText('no default stance');
+    const at = await options.evaluate((root) => {
+      const bar = root.querySelector('header')!.getBoundingClientRect();
+      const cards = Array.from(root.querySelectorAll('nav button'), (b) => b.getBoundingClientRect());
+      return { barTop: bar.top, barBottom: bar.bottom, firstCard: cards[0].top, defaults: cards[1].height };
+    });
+    expect(at).toEqual({ barTop: 0, barBottom: 51, firstCard: 67, defaults: 66 });
   });
 });
