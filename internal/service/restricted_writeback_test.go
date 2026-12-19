@@ -12,6 +12,7 @@ import (
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing/sharingtest"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -54,6 +55,11 @@ func wbOwnerFields(o *storage.KnowledgeObject) {
 	o.SessionID = "ses-wb"
 	o.RegistryInfluences = []string{"reg-wb"}
 	o.InboxNote = "owner note"
+	if o.Metadata == nil {
+		o.Metadata = map[string]any{}
+	}
+	o.Metadata[storageutil.MetadataDataKey] = map[string]any{"owner": "kept"}
+	o.Metadata[storage.MetadataSittingID] = "sit-wb"
 }
 
 // assertOwnerFieldsKept checks the row still holds what wbOwnerFields set.
@@ -68,6 +74,11 @@ func assertOwnerFieldsKept(t *testing.T, drv storage.StorageDriver, id string) *
 	assert.Equal(t, "ses-wb", row.SessionID, "session erased")
 	assert.Equal(t, []string{"reg-wb"}, row.RegistryInfluences, "registry influences erased")
 	assert.Equal(t, "owner note", row.InboxNote, "owner note replaced")
+	// A restricted principal sees only active objects (storage.ViewerScope):
+	// active is the status its owner gave every row it writes back.
+	assert.Equal(t, storage.ObjectStatusActive, row.Status, "owner status replaced")
+	assert.Equal(t, map[string]any{"owner": "kept"}, row.Metadata[storageutil.MetadataDataKey], "owner data erased")
+	assert.Equal(t, "sit-wb", row.Metadata[storage.MetadataSittingID], "owner sitting erased")
 	return row
 }
 
@@ -192,6 +203,45 @@ func RunRestrictedFillStubKeepsOwnerFields(t *testing.T, newDriver func(*testing
 
 func TestRestrictedFillStubKeepsOwnerFields(t *testing.T) {
 	RunRestrictedFillStubKeepsOwnerFields(t, sqliteDriver)
+}
+
+// RunRestrictedFillStubKeepsPipelineClasses: the classes the pipeline
+// assigns to a restricted principal's fill of a stub are stored with the
+// owner's: a filled body that matches a class rule keeps that class, so
+// the policies and ceilings that exclude it still apply. The metadata the
+// pipeline derives from the body is stored too, beside the owner's keys;
+// a status the pipeline sets does not replace the owner's.
+func RunRestrictedFillStubKeepsPipelineClasses(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	e, drain, _ := rsWorkerEnv(t, newDriver(t))
+	e.svc.Pipes.Upsert("text.short", &pipeline.Pipeline{PipelineName: "text.short", Steps: []pipeline.PipelineStep{
+		rbTagger(),
+		funcStep{"wordcount", []string{"Metadata"}, func(d *storage.KnowledgeObject) {
+			if d.Metadata == nil {
+				d.Metadata = map[string]any{}
+			}
+			d.Metadata["wb_words"] = "three"
+			d.Status = storage.ObjectStatusInbox
+		}},
+		steps.NewContentClasses([]sharing.ClassRule{{Class: "confidential", Tag: "the"}}),
+	}})
+	const page = "https://example.com/wb-class-stub"
+	wbStub(t, e.drv, "wb-class-stub", page, wbOwnerFields)
+	job := wbFillJob(t, e.drv, "wb-class-job", page, nil)
+	done := drain(job.ID)
+	assert.Equal(t, "wb-class-stub", done.ResultID)
+
+	row, err := e.drv.Objects().Get(ownerCtx(), "wb-class-stub")
+	require.NoError(t, err)
+	assert.Contains(t, row.Classes, "confidential", "the class the filled body matches is dropped")
+	assert.Contains(t, row.Classes, "health", "the owner's class is dropped")
+	assert.Equal(t, "three", row.Metadata["wb_words"], "the pipeline's metadata is dropped")
+	assert.Equal(t, map[string]any{"owner": "kept"}, row.Metadata[storageutil.MetadataDataKey], "owner data erased")
+	assert.Nil(t, row.Metadata[storage.MetadataPageStub], "still marked a stub")
+	assert.Equal(t, storage.ObjectStatusActive, row.Status, "the pipeline's status replaced the owner's")
+}
+
+func TestRestrictedFillStubKeepsPipelineClasses(t *testing.T) {
+	RunRestrictedFillStubKeepsPipelineClasses(t, sqliteDriver)
 }
 
 // A restricted principal's fill that would change the stub's sealing
