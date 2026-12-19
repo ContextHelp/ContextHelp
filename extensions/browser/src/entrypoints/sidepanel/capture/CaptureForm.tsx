@@ -609,8 +609,9 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
         {!owner && <Help id={`${ids}-note-hint`}>{RESTRICTED_NOTE_HINT}</Help>}
         <TagChips chips={created.chipsIn(note)} label="New in note" />
       </Field>
-      <Field>
-        <span id={`${ids}-stance`} className={LABEL}>
+      {/* As drawn: the tiles 6px under the label's 16px line. */}
+      <div className="grid gap-1.5 text-sm">
+        <span id={`${ids}-stance`} className={`${LABEL} leading-4`}>
           Stance <span className="font-normal text-muted-foreground">(optional)</span>
         </span>
         <StancePicker
@@ -619,7 +620,7 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
           labelledBy={`${ids}-stance`}
           onChange={(v) => edit(setPickedStance)({ ...pickedStance, [kind]: v })}
         />
-      </Field>
+      </div>
         </div>
       )}
       {unreadable && <Help>{UNAVAILABLE_TEXT.defaultProfile}</Help>}
