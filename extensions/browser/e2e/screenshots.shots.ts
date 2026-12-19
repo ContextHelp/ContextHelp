@@ -181,14 +181,14 @@ test('side panel: capture form per kind, captured before and related, profile sw
   site,
   page,
 }) => {
-  // The page itself was captured once; another page shares a mention with
-  // what the hints will name. Mentions stay off the page's own object: the
-  // panel cannot show that object's mentions yet.
+  // The page itself was captured once, with a mention another page shares:
+  // the open Captured before banner lists that page under Related.
   await seed(server, {
     url: site.article,
     title: TITLE,
     content: `# ${TITLE}\n\nReading slowly is a habit, not a talent.`,
     hints: ['reading', 'research'],
+    mentions: [MENTION],
   });
   await seed(server, {
     url: 'https://example.com/essays/margins',
@@ -214,14 +214,13 @@ test('side panel: capture form per kind, captured before and related, profile sw
     }
 
     await panel.getByRole('tab', { name: 'Page' }).click();
-    await hints.fill(`${MENTION} `);
-    await hints.press('Escape');
-    await expect(panel.getByText('shared mention')).toBeVisible();
-    await expect(panel.getByText('same page')).toBeVisible();
-    await panel.getByRole('region', { name: 'Captured before' }).evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    const banner = panel.getByRole('region', { name: 'Captured before' });
+    await banner.getByRole('button', { name: 'Details' }).click();
+    await expect(banner.getByRole('list', { name: 'Related' })).toBeVisible();
+    await banner.evaluate((e) => e.scrollIntoView({ block: 'start' }));
     await settle(panel);
     await shot(panel, `seen-before-related${suffix}`);
-    await hints.fill('');
+    await banner.getByRole('button', { name: 'Hide details' }).click();
     await settle(panel);
 
     await panel.evaluate(() => window.scrollTo(0, 0));

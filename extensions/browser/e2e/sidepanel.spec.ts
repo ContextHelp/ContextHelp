@@ -23,7 +23,7 @@ test(
     // Stub providers write no summary, so the object is named by its source.
     await expect(banner.getByRole('list', { name: 'Captures from this page' })).toContainText(site.article);
     await expect(banner.getByRole('button', { name: 'Hide details' })).toBeFocused();
-    // The form's own Related (what the draft relates to) stays below.
-    await expect(panel.getByRole('region', { name: 'Related' })).toHaveCount(1);
+    // No Related section under the form: Related shows only inside the open banner.
+    await expect(panel.getByRole('region', { name: 'Related' })).toHaveCount(0);
   },
 );
