@@ -39,6 +39,7 @@ const (
 	CodeHoldInForce       = "hold_in_force"
 	CodeObligationUnknown = "obligation_unknown"
 	CodeUnavailable       = "unavailable"
+	CodeNotPermitted      = "not_permitted"
 )
 
 // Request is an incoming bos.obligations/v1 obligation document.
@@ -175,6 +176,25 @@ func NewOwnerReceiver(svc *service.Service) *Receiver {
 	return &Receiver{svc: svc, origin: storage.ObligationOriginOwner}
 }
 
+// errNotPermitted refuses a caller the receiver does not act for. It
+// names nothing.
+var errNotPermitted = &Error{HTTPStatus: http.StatusForbidden, Code: CodeNotPermitted, Message: "not permitted"}
+
+// callerAllowed is the owner receiver's caller check: its obligations
+// run as the owner, over everything the instance holds, so only the
+// owner (the unrestricted viewer) may send them. The authority's
+// receiver is reached through the access protocol's mount, which
+// authenticates the authority peer.
+func (r *Receiver) callerAllowed(ctx context.Context) error {
+	if r.origin != storage.ObligationOriginOwner {
+		return nil
+	}
+	if v, ok := sharing.FromContext(ctx); ok && v.IsUnrestricted() {
+		return nil
+	}
+	return errNotPermitted
+}
+
 // reason is the hold reason recorded for obligation id.
 func (r *Receiver) reason(id string) string {
 	if r.origin == storage.ObligationOriginOwner {
@@ -184,7 +204,12 @@ func (r *Receiver) reason(id string) string {
 }
 
 // Apply executes (or replays) req under an unrestricted owner context.
+// The owner's receiver runs it for the owner only (callerAllowed): any
+// other caller is refused, not permitted, before anything is read.
 func (r *Receiver) Apply(ctx context.Context, req Request) (Status, int, error) {
+	if err := r.callerAllowed(ctx); err != nil {
+		return Status{}, http.StatusForbidden, err
+	}
 	if err := validateRequest(req); err != nil {
 		return Status{}, http.StatusBadRequest, err
 	}
@@ -286,6 +311,9 @@ func (r *Receiver) Apply(ctx context.Context, req Request) (Status, int, error) 
 
 // Status returns the persisted Status document for obligation id.
 func (r *Receiver) Status(ctx context.Context, id string) (Status, error) {
+	if err := r.callerAllowed(ctx); err != nil {
+		return Status{}, err
+	}
 	ownerCtx := sharing.WithViewer(ctx, sharing.Unrestricted)
 	rec, err := r.svc.Store(ownerCtx).Obligations().Get(ownerCtx, r.origin, id)
 	if errors.Is(err, storage.ErrNotFound) {
