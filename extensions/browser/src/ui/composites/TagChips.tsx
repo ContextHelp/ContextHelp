@@ -1,4 +1,4 @@
-import { Check, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { Badge } from '../primitives/badge';
 
@@ -33,35 +33,38 @@ export function TagChips({ chips, label, onAccept, onDismiss, onRemove, classNam
             <Badge
               variant="outline"
               data-state={c.state}
-              className={cn('gap-1 pr-1', suggested && 'border-dashed border-border-stronger px-[9px] py-1 text-foreground hover:bg-info-bg')}
+              // Suggested: the design's text '✓ #tag ×' in 12/16, the marks drawn by the buttons, no gaps.
+              className={cn(
+                'gap-1 pr-1',
+                suggested &&
+                  'gap-0 overflow-visible border-dashed border-border-stronger px-[9px] py-1 text-label leading-4 font-normal text-foreground hover:bg-info-bg',
+              )}
             >
               {suggested && onAccept ? (
                 <button
                   type="button"
-                  className="inline-flex items-center gap-1 rounded-sm outline-none focus-visible:focus-ring focus-visible:-outline-offset-2"
+                  className="rounded-sm whitespace-pre outline-none before:content-['✓_'] focus-visible:focus-ring focus-visible:-outline-offset-2"
                   aria-label={`Add ${c.value}`}
                   onClick={() => onAccept(c.value)}
                 >
-                  <Check aria-hidden className="size-3" />
                   {c.value}
                 </button>
               ) : (
                 <span>{c.value}</span>
               )}
               {c.isNew && (
-                <span className="rounded-sm bg-primary px-1 text-[10px] font-semibold text-primary-foreground uppercase">
+                <span className={cn('rounded-sm bg-primary px-1 text-[10px] font-semibold text-primary-foreground uppercase', suggested && 'ml-1')}>
                   new
                 </span>
               )}
               {suggested && onDismiss && (
                 <button
                   type="button"
-                  className="rounded-sm outline-none focus-visible:focus-ring focus-visible:-outline-offset-2"
+                  // An empty 24px square centred on the × takes the clicks; nothing of it is drawn.
+                  className="relative rounded-sm whitespace-pre outline-none before:content-['_×'] after:absolute after:top-1/2 after:left-1/2 after:size-6 after:-translate-1/2 after:content-[''] focus-visible:focus-ring focus-visible:-outline-offset-2"
                   aria-label={`Dismiss ${c.value}`}
                   onClick={() => onDismiss(c.value)}
-                >
-                  <X aria-hidden className="size-3" />
-                </button>
+                />
               )}
               {!suggested && onRemove && (
                 <button
