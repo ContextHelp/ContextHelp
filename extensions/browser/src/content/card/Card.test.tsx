@@ -8,7 +8,7 @@ import type { SelectionDefaults, SelectionDraft } from '../../services/page-capt
 import { MAX_ANCHOR_EXACT_BYTES, MAX_TITLE_CHARS } from '../../models/selection-draft';
 import { classesIn, installDomShims } from '../../ui/testing/dom';
 import type { Stance, StanceStyle } from '../../ui/stance';
-import { CARD_ARM_MS, shownDate, startCard, type CardController } from './mount';
+import { CARD_ARM_MS, lineBoxes, shownDate, startCard, type CardController } from './mount';
 import { CARD_GAP, placeCard, type Box } from './place';
 import { stanceName } from '../../ui/testing/stance';
 
@@ -805,6 +805,57 @@ describe('preview', () => {
     select();
     await release();
     expect(w.root().innerHTML).not.toMatch(/#[0-9a-f]{3,8}\b|rgb\(/i);
+  });
+
+  /** The page stylesheet that hides the page's own selection paint, if present. */
+  const hidingSelection = () =>
+    Array.from(document.querySelectorAll('style')).filter((el) =>
+      /::selection\s*\{\s*background-color:\s*transparent\s*!important/.test(el.textContent ?? ''),
+    );
+
+  it("the page's own selection paints nothing under the preview: one band, no grey around it", async () => {
+    w = world('neutral');
+    select();
+    await release();
+    expect(hidingSelection()).toHaveLength(1);
+  });
+
+  it("the page's own selection comes back when the card closes", async () => {
+    w = world('neutral');
+    select();
+    await release();
+    fireEvent.keyDown(noteField(w.root()), { key: 'Escape' });
+    expect(hidingSelection()).toEqual([]);
+  });
+
+  it("the page's own selection comes back once the passage is added", async () => {
+    w = world('neutral');
+    select();
+    await release();
+    await enter(w.root());
+    expect(w.staged).toHaveLength(1);
+    expect(previews(w.root())).toEqual([]);
+    expect(hidingSelection()).toEqual([]);
+  });
+
+  it('a second card over the first leaves one such stylesheet', async () => {
+    w = world('neutral');
+    select();
+    await release();
+    select('after it');
+    await release();
+    expect(hidingSelection()).toHaveLength(1);
+  });
+});
+
+describe('lineBoxes: each preview rect spans its whole line, as the design draws one band', () => {
+  it.each([
+    ['a 20px glyph box on a 28px line grows 4px each way', 28, { top: 128, left: 10, width: 90, height: 20 }, { top: 124, left: 10, width: 90, height: 28 }],
+    ['a box as tall as its line stays', 20, { top: 128, left: 10, width: 90, height: 20 }, { top: 128, left: 10, width: 90, height: 20 }],
+    ['a box taller than the line (a block in the range) stays', 28, { top: 0, left: 0, width: 300, height: 80 }, { top: 0, left: 0, width: 300, height: 80 }],
+    ['no line height known (normal) leaves it', Number.NaN, { top: 128, left: 10, width: 90, height: 20 }, { top: 128, left: 10, width: 90, height: 20 }],
+  ])('%s', (_name, lh, rect, want) => {
+    expect(lineBoxes([rect], lh)).toEqual([want]);
   });
 });
 

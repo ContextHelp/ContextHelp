@@ -63,9 +63,35 @@ export interface CardController {
 
 const box = (r: DOMRect | DOMRectReadOnly): Box => ({ top: r.top, left: r.left, width: r.width, height: r.height });
 
-function browserRects(range: Range): { bounds: Box; rects: Box[] } {
-  return { bounds: box(range.getBoundingClientRect()), rects: Array.from(range.getClientRects(), box) };
+/**
+ * Each rect grown to a line of `lineHeight`, centred on its glyph box: the
+ * preview is one band over the whole line, as the design draws it. A rect
+ * already as tall, or no known line height (`normal`), is left as it is.
+ */
+export function lineBoxes(rects: Box[], lineHeight: number): Box[] {
+  return rects.map((r) =>
+    Number.isFinite(lineHeight) && lineHeight > r.height
+      ? { ...r, top: r.top - (lineHeight - r.height) / 2, height: lineHeight }
+      : r,
+  );
 }
+
+function browserRects(range: Range): { bounds: Box; rects: Box[] } {
+  const start = range.startContainer;
+  const el = start instanceof Element ? start : start.parentElement;
+  const view = el?.ownerDocument.defaultView;
+  const lineHeight = el && view ? parseFloat(view.getComputedStyle(el).lineHeight) : Number.NaN;
+  return {
+    bounds: box(range.getBoundingClientRect()),
+    rects: lineBoxes(Array.from(range.getClientRects(), box), lineHeight),
+  };
+}
+
+/**
+ * While the preview shows, the page paints no selection of its own: its
+ * grey (an unfocused selection) would show around the preview band.
+ */
+const HIDE_SELECTION_CSS = '::selection{background-color:transparent!important}';
 
 /** A selection inside a text field or an editable region is editing, not reading. */
 function isEditing(node: Node | null): boolean {
@@ -129,6 +155,19 @@ export function startCard({
   const view = doc.defaultView ?? window;
   let current: { host: HTMLElement; mount: ShadowMount; back: HTMLElement | null; added: boolean } | null = null;
   let opening = 0;
+  let hiding: HTMLStyleElement | null = null;
+
+  /** The page's own selection paint off (while a preview shows) or back on. */
+  function hideSelection(on: boolean) {
+    if (!on) {
+      hiding?.remove();
+      hiding = null;
+    } else if (!hiding) {
+      hiding = doc.createElement('style');
+      hiding.textContent = HIDE_SELECTION_CSS;
+      (doc.head ?? doc.documentElement).append(hiding);
+    }
+  }
 
   /**
    * Remove the card. Closed by the user (Close, Cancel, Done, Esc), a card
@@ -143,6 +182,7 @@ export function startCard({
     current.mount.unmount();
     host.remove();
     current = null;
+    hideSelection(false);
     if (refocus && focused && back?.isConnected) back.focus({ preventScroll: true });
   }
 
@@ -190,6 +230,7 @@ export function startCard({
     const mount = mountInShadow(host, { css });
     const card = { host, mount, back, added: false };
     current = card;
+    hideSelection(true);
     const shownAt = now();
     const armed = () => gesture !== undefined || now() - shownAt >= CARD_ARM_MS;
 
@@ -202,6 +243,8 @@ export function startCard({
       mode?.start({ captureId, range, stance, stanceStyle });
       // The card now says it was added: capture mode's next selection may close it.
       card.added = true;
+      // Its preview is gone (capture mode marks the passage); a newer card keeps its own.
+      if (current === card) hideSelection(false);
     };
     const wall = today();
     const capturedAt = shownDate(defaults.capturedAt, wall);
