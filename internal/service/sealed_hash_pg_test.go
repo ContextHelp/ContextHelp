@@ -19,3 +19,7 @@ func TestSealedInboxContentHash_Postgres(t *testing.T) {
 func TestSealedBinaryBlobKey_Postgres(t *testing.T) {
 	RunSealedBinaryBlobKey(t, freshPostgres)
 }
+
+func TestFederationAccept_ResendAfterAFailedLookupSettles_Postgres(t *testing.T) {
+	RunFederationAcceptResendAfterAFailedLookupSettles(t, freshPostgres)
+}
