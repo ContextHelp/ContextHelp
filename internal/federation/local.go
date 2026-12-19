@@ -308,7 +308,14 @@ func (p *LocalPusher) pushObject(ctx context.Context, objs storage.ObjectStore, 
 		o := *obj
 		o.ContentHash = ""
 		obj = &o
-		if existing, _ := objs.Get(ctx, obj.ID); existing != nil {
+		existing, err := objs.Get(ctx, obj.ID)
+		if err != nil && !errors.Is(err, storage.ErrNotFound) {
+			// Pushed blind, a held row would be skipped as a concurrent
+			// insert and keep the hash it must drop: the batch fails, to
+			// be tried again.
+			return false, fmt.Errorf("federation local push: look up encrypted object %s: %w", obj.ID, err)
+		}
+		if existing != nil {
 			if err := storageutil.DropSealedHash(ctx, objs, existing); err != nil {
 				return false, fmt.Errorf("federation local push: %w", err)
 			}
