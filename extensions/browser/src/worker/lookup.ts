@@ -572,11 +572,12 @@ export class LookupWorker implements LookupService {
     // More found than the first answer holds: the rest, read for the earliest date and the page object.
     // (A first answer short of the limit holds all there is.)
     const more = res.data.length >= LOOKUP_LIMIT && res.total > res.data.length;
-    const all = more ? await this.rest(again.ctx, url, scope.profile, res, epoch) : res.data;
-    if (all === null) {
+    const read = more ? await this.rest(again.ctx, url, scope.profile, res, epoch) : { all: res.data, complete: true };
+    if (read === null) {
       this.refuse(scope.serverOrigin);
       return { blocked: 'history-recorded' };
     }
+    const { all } = read;
     if (epoch !== this.epoch) return this.stale(url);
     // A page capture to the profile updates the object under the URL's key there; with no profile the server picks one.
     const keyed = scope.profile ? await this.keyed(again.ctx, url, scope.profile, all, more ? res.total : all.length) : undefined;
@@ -585,14 +586,17 @@ export class LookupWorker implements LookupService {
       return { blocked: 'history-recorded' };
     }
     if (epoch !== this.epoch) return this.stale(url);
+    // A request that failed on the way leaves the answer partial: returned, never kept.
+    const complete = read.complete && keyed !== 'failed';
     const capturedAt = earliest(all);
     // The page object is read through the lookup (objectIds names what may be read): kept with the first answer's.
-    const objectIds = keyed && !ids.includes(keyed.id) ? [...ids, keyed.id] : ids;
-    const found = { ...(keyed ? { keyedId: keyed.id } : {}), ...(capturedAt ? { capturedAt } : {}) };
+    const page = keyed === 'failed' ? undefined : keyed;
+    const objectIds = page && !ids.includes(page.id) ? [...ids, page.id] : ids;
+    const found = { ...(page ? { keyedId: page.id } : {}), ...(capturedAt ? { capturedAt } : {}) };
     const answer = { url, total: res.total, objectIds, ...found };
     // The page was dropped meanwhile: the answer may predate what dropped
     // it, so it goes to those who asked before, and is not kept.
-    if (flight.dropped) return answer;
+    if (flight.dropped || !complete) return answer;
     await this.deps.store.put({ urlNormalized: url, total: res.total, objectIds, ...found, ...scope });
     // Wiped or dropped while it was being written: not kept either.
     if (epoch !== this.epoch || flight.dropped) {
@@ -607,7 +611,7 @@ export class LookupWorker implements LookupService {
    * page by page after it (search has no order to ask the earliest of),
    * up to LOOKUP_DATES_MAX. Null when a page comes back without the
    * history opt-out. A later page that fails ends the read with what was
-   * read so far. Stops before a page once the kept answers changed
+   * read so far, marked not complete. Stops before a page once the kept answers changed
    * since `epoch` (lookups turned off): the URL is not sent again, and the
    * caller drops what was read.
    */
@@ -617,7 +621,7 @@ export class LookupWorker implements LookupService {
     profile: string,
     first: LookupResponse,
     epoch: number,
-  ): Promise<LookupResponse['data'] | null> {
+  ): Promise<{ all: LookupResponse['data']; complete: boolean } | null> {
     const all = [...first.data];
     const end = Math.min(first.total, LOOKUP_DATES_MAX);
     while (all.length < end) {
@@ -627,20 +631,21 @@ export class LookupWorker implements LookupService {
         page = await ctx.api.lookup(lookupQuery(url), { limit: LOOKUP_PAGE, offset: all.length, ...(profile ? { profile } : {}) });
       } catch {
         // A later page failing keeps the first answer and what was read.
-        break;
+        return { all, complete: false };
       }
       if (!page.historyOff) return null;
       if (page.data.length === 0) break;
       all.push(...page.data);
     }
-    return all;
+    return { all, complete: true };
   }
 
   /**
    * The page object: the one stored under the URL as source key in
    * `profile`. Among the objects read when they are all of them; else
    * asked for by key and profile, one object. Null when that answer
-   * comes back without the history opt-out.
+   * comes back without the history opt-out; `failed` when it does not
+   * come back at all.
    */
   private async keyed(
     ctx: LookupContext,
@@ -648,11 +653,17 @@ export class LookupWorker implements LookupService {
     profile: string,
     read: LookupResponse['data'],
     total: number,
-  ): Promise<{ id: string } | undefined | null> {
+  ): Promise<{ id: string } | undefined | null | 'failed'> {
     const isPage = (o: LookupResponse['data'][number]) => o.source_key === url && o.profile_id === profile;
     const found = read.find(isPage);
     if (found || read.length >= total || /["\\]/.test(profile)) return found;
-    const res = await ctx.api.lookup(`source_key=="${url}";profile=="${profile}"`, { limit: 1, profile });
+    let res: LookupResponse;
+    try {
+      res = await ctx.api.lookup(`source_key=="${url}";profile=="${profile}"`, { limit: 1, profile });
+    } catch (err) {
+      warn('page object by key', err);
+      return 'failed';
+    }
     if (!res.historyOff) return null;
     return res.data.find(isPage);
   }

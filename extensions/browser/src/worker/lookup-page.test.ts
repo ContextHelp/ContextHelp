@@ -559,6 +559,41 @@ describe('more objects found than the first answer holds', () => {
     });
   });
 
+  it('a later page failing, with a profile set: the answer is returned but not kept, so the next look asks again', async () => {
+    const w = paged('work');
+    w.api.lookup.mockImplementation(async (q: string, o?: { limit?: number; offset?: number }) => {
+      if (o?.offset) throw new Error('network');
+      return answer(q, o);
+    });
+    await expect(w.worker.page(PAGE)).resolves.toMatchObject({ total: 8, keyedId: 'p1' });
+    const asked = w.pageCalls().length;
+    await w.worker.page(PAGE);
+    expect(w.pageCalls().length).toBeGreaterThan(asked);
+  });
+
+  it('the by-key lookup failing, with a profile set: the first answer comes back without a page object, and is not kept', async () => {
+    const w = paged('work');
+    w.api.lookup.mockImplementation(async (q: string, o?: { limit?: number; offset?: number }) => {
+      if (o?.offset) return { data: [], total: 8, historyOff: true };
+      if (q.startsWith('source_key==')) throw new Error('network');
+      return answer(q, o);
+    });
+    const found = await w.worker.page(PAGE);
+    expect(found).toMatchObject({ url: PAGE, total: 8, objectIds: ['h1', 'h2', 'h3', 'h4', 'h5'] });
+    expect(found).not.toHaveProperty('keyedId');
+    const asked = w.pageCalls().length;
+    await w.worker.page(PAGE);
+    expect(w.pageCalls().length).toBeGreaterThan(asked);
+  });
+
+  it('every page read, with a profile set: the answer is kept, and the next look asks nothing', async () => {
+    const w = paged('work');
+    await w.worker.page(PAGE);
+    const asked = w.pageCalls().length;
+    await w.worker.page(PAGE);
+    expect(w.pageCalls()).toHaveLength(asked);
+  });
+
   it('the first answer holds every object: one lookup, no more', async () => {
     const w = world({ profile: 'work' }, (q) => (isProbe(q) ? {} : { data: ALL.slice(5, 7), total: 2 }));
     await expect(w.worker.page(PAGE)).resolves.toMatchObject({ keyedId: 'p1', capturedAt: '2026-02-01T10:00:00Z' });
