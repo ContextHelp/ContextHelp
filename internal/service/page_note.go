@@ -379,8 +379,8 @@ func (s *Service) sealPlainPageNote(ctx context.Context, drv storage.StorageDriv
 }
 
 // SealPageNotesFor seals, as the system (the instance's own driver,
-// whoever stores the captures), the plain note of every page an
-// encrypted capture in objs lands on, a highlight or not
+// whoever stores the captures: captureSeal), the plain note of every
+// page an encrypted capture in objs lands on, a highlight or not
 // (storage.EncryptedCapturePages; sealPlainPageNote), each under its
 // page's lock. Every path that stores such a capture (a local capture,
 // raw, inbox or through the worker, and federation) calls it before it
@@ -389,25 +389,60 @@ func (s *Service) sealPlainPageNote(ctx context.Context, drv storage.StorageDriv
 // nothing is stored; and once a note is sealed every later write of it
 // stays sealed. It calls it again once the captures are stored, for a
 // note a concurrent writer stored plain in between. The error names no
-// page.
+// page. A page with no plain note costs one keyed read under its lock:
+// its captures are not listed and the key provider is not called.
 func (s *Service) SealPageNotesFor(ctx context.Context, objs []storage.KnowledgeObject) error {
 	pages := storage.EncryptedCapturePages(objs)
 	if len(pages) == 0 {
 		return nil
 	}
-	store := s.store.PageNotes()
+	cs := captureSeal{drv: s.store}
 	for _, page := range pages {
-		k := s.noteKeysFor(ctx, page, true)
-		err := store.Locked(ctx, page, func(ctx context.Context) error {
-			_, err := s.sealPlainPageNote(ctx, s.store, page, true, k)
-			return err
-		})
-		k.close()
-		if err != nil {
+		if err := s.sealForCapture(ctx, cs, page); err != nil {
 			return fmt.Errorf("seal the set note of an encrypted capture's page: %w", err)
 		}
 	}
 	return nil
+}
+
+// captureSeal is the instance's own driver for the seal step of an
+// encrypted capture, whoever stores it: the step only moves a plain
+// note under its sealed key and reports nothing of it.
+type captureSeal struct{ drv storage.StorageDriver }
+
+// sealForCapture seals the plain note of page, if any. Under the page's
+// lock it first reads the plain note: none, and it is done. One found,
+// it fetches the key material outside the lock (noteKeysFor: nothing
+// under a lock calls the key provider) and seals under the lock again,
+// reading the page afresh.
+func (s *Service) sealForCapture(ctx context.Context, cs captureSeal, page string) error {
+	store := cs.drv.PageNotes()
+	var k *noteKeys
+	defer func() {
+		if k != nil {
+			k.close()
+		}
+	}()
+	for {
+		needKeys := false
+		err := store.Locked(ctx, page, func(ctx context.Context) error {
+			plain, err := getPageNote(ctx, store, page)
+			if err != nil || plain == nil {
+				return err
+			}
+			if k == nil {
+				needKeys = true
+				return nil
+			}
+			_, err = s.sealPlainPageNote(ctx, cs.drv, page, true, *k)
+			return err
+		})
+		if err != nil || !needKeys {
+			return err
+		}
+		fetched := s.noteKeysFor(ctx, page, true)
+		k = &fetched
+	}
 }
 
 // pagesOf names the pages whose highlights o can be (storage.PagesOf).
