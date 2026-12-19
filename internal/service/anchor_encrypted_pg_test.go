@@ -146,3 +146,7 @@ func TestEraseNamingNoPageSkipsSealedCheck_Postgres(t *testing.T) {
 func TestPageNoteSetRefusedUnderHold_Postgres(t *testing.T) {
 	RunPageNoteSetRefusedUnderHold(t, freshPostgres)
 }
+
+func TestExpiryKeepsNoteUntilLastCapture_Postgres(t *testing.T) {
+	RunExpiryKeepsNoteUntilLastCapture(t, freshPostgres)
+}

@@ -96,10 +96,10 @@ func hasSealed(t *testing.T, drv storage.StorageDriver) bool {
 	return has
 }
 
-// RunErasePageNotes: erasing a page's highlight, by source key or by
-// id, deletes the page's set note, plain and sealed: no row keeps the
-// note's text or the page's address. Without the key a sealed row is
-// left and the erasure says so; the plain one is deleted all the same.
+// RunErasePageNotes: erasing a page's highlight by source key, or its
+// last capture by id, deletes the page's set note, plain and sealed: no
+// row keeps the note's text or the page's address. Without the key
+// nothing is erased.
 func RunErasePageNotes(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
 	t.Run("by source key, plain note", func(t *testing.T) {
 		drv := newDriver(t)
@@ -122,7 +122,7 @@ func RunErasePageNotes(t *testing.T, newDriver func(*testing.T) storage.StorageD
 		kp := memKeys(t)
 		svc := noteSvc(drv, kp)
 		const page = "https://example.com/erase-sealed"
-		storeHighlight(t, drv, nil, page, "es-plain")
+		plain := storeHighlight(t, drv, nil, page, "es-plain")
 		enc := storeHighlight(t, drv, kp, page, "es-enc")
 		_, err := svc.SetPageNote(ownerCtx(), page, "sealed note on erased content", 0)
 		require.NoError(t, err)
@@ -130,6 +130,11 @@ func RunErasePageNotes(t *testing.T, newDriver func(*testing.T) storage.StorageD
 		require.NotNil(t, noteRow(t, drv, key), "fixture: the note is sealed")
 
 		res, err := svc.EraseObject(ownerCtx(), enc.ID, "test")
+		require.NoError(t, err)
+		assert.Zero(t, res.PageNotesDeleted, "the plain highlight is left: the note stays")
+		require.NotNil(t, noteRow(t, drv, key), "sealed for good once the encrypted capture is gone")
+
+		res, err = svc.EraseObject(ownerCtx(), plain.ID, "test")
 		require.NoError(t, err)
 		assert.Equal(t, 1, res.PageNotesDeleted)
 		assert.Nil(t, noteRow(t, drv, key))

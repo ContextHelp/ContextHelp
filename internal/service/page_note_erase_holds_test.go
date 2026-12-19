@@ -16,9 +16,11 @@ import (
 
 // RunPageNoteErasureRespectsHolds: a page's set note is held while any
 // capture of the page, or the page key itself, is under an active hold.
-// Erasing or expiring another capture of the page is then refused
-// (storage.ErrObjectHeld), nothing erased, the note kept; once the hold
-// is released the erasure deletes the capture and the note.
+// An erasure by source key of another capture of the page is then
+// refused (storage.ErrObjectHeld), nothing erased, the note kept; once
+// the hold is released the erasure deletes the capture and the note.
+// The expiry or erasure by id of one capture while another is left
+// does not touch the note, so the note's hold does not stop it.
 func RunPageNoteErasureRespectsHolds(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
 	t.Run("a held capture of the page", func(t *testing.T) {
 		drv := newDriver(t)
@@ -28,19 +30,11 @@ func RunPageNoteErasureRespectsHolds(t *testing.T, newDriver func(*testing.T) st
 		h2 := storeHighlight(t, drv, nil, page, "hs-2")
 		_, err := svc.SetPageNote(ownerCtx(), page, "held page note", 0)
 		require.NoError(t, err)
-		require.NoError(t, drv.Objects().SetExpiry(ownerCtx(), h1.ID, time.Now().Add(-time.Hour), ""))
 		_, err = svc.PlaceHold(ownerCtx(), PlaceHoldOptions{ObjectID: h2.ID, HoldID: "lh-sibling", Reason: "litigation"})
 		require.NoError(t, err)
 
 		_, err = svc.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: h1.SourceKey, Tombstone: true})
 		require.ErrorIs(t, err, storage.ErrObjectHeld, "by source key")
-		_, err = svc.EraseObject(ownerCtx(), h1.ID, "test")
-		require.ErrorIs(t, err, storage.ErrObjectHeld, "by id")
-		sweep, err := svc.SweepExpired(ownerCtx(), time.Now(), 10)
-		require.NoError(t, err)
-		assert.Equal(t, 1, sweep.SkippedHeld, "expiry skips it as held")
-		assert.Empty(t, sweep.DeletedIDs)
-
 		_, err = drv.Objects().Get(ownerCtx(), h1.ID)
 		require.NoError(t, err, "nothing erased")
 		require.NotNil(t, noteRow(t, drv, page), "the held page keeps its note")
@@ -48,9 +42,14 @@ func RunPageNoteErasureRespectsHolds(t *testing.T, newDriver func(*testing.T) st
 		require.NoError(t, err)
 		assert.False(t, erased)
 
+		res, err := svc.EraseObject(ownerCtx(), h1.ID, "test")
+		require.NoError(t, err, "by id: the note stays with h2, its hold is not in the way")
+		assert.Zero(t, res.PageNotesDeleted)
+		require.NotNil(t, noteRow(t, drv, page))
+
 		_, err = svc.ReleaseHold(ownerCtx(), ReleaseHoldOptions{ObjectID: h2.ID, HoldID: "lh-sibling", Reason: "settled"})
 		require.NoError(t, err)
-		res, err := svc.EraseObject(ownerCtx(), h1.ID, "test")
+		res, err = svc.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: h2.SourceKey})
 		require.NoError(t, err)
 		assert.Equal(t, 1, res.PageNotesDeleted)
 		assert.Nil(t, noteRow(t, drv, page))
@@ -81,10 +80,9 @@ func RunPageNoteErasureRespectsHolds(t *testing.T, newDriver func(*testing.T) st
 		keyed := noteSvc(drv, kp)
 		const page = "https://example.com/held-sealed"
 		h1 := storeHighlight(t, drv, kp, page, "hz-1")
-		h2 := storeHighlight(t, drv, kp, page, "hz-2")
 		_, err := keyed.SetPageNote(ownerCtx(), page, "held sealed note", 0)
 		require.NoError(t, err)
-		_, err = keyed.PlaceHold(ownerCtx(), PlaceHoldOptions{ObjectID: h2.ID, HoldID: "lh-sealed", Reason: "litigation"})
+		_, err = keyed.PlaceHold(ownerCtx(), PlaceHoldOptions{SourceKey: page, HoldID: "lh-sealed", Reason: "litigation"})
 		require.NoError(t, err)
 
 		down := noteSvc(drv, downKeys{kp})

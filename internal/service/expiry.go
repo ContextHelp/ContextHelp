@@ -62,10 +62,14 @@ func (s *Service) ClearObjectExpiry(ctx context.Context, id string) error {
 // EraseObject erases a single object by ID along with its derived closure
 // (derives_from / discovered_by), scrubs or deletes affected entity pages and
 // topic_index entries, deletes the set notes of the pages the erased
-// objects were highlights of (erasePageNotes), deletes unreferenced blobs
-// immediately (grace=0), and enforces all-or-nothing hold protection
-// across the closure and the set note rule (eraseNotesFirst). Unlike
-// EraseBySourceKey, it does not write an erasure tombstone.
+// objects were the last captures of (pagesLeftBare, erasePageNotes),
+// deletes unreferenced blobs immediately (grace=0), and enforces
+// all-or-nothing hold protection across the closure and, for the notes
+// it deletes, the set note rule (eraseNotesFirst). A page with another
+// capture left keeps its note, and that note's holds do not stop the
+// erasure. Unlike EraseBySourceKey, it does not write an erasure
+// tombstone, and an erasure by source key deletes the note of every
+// page it names, other captures left or not.
 func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseResult, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -88,7 +92,10 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 	if err := checkClosureHolds(ctx, drv.Holds(), closureOrder, affectedPages); err != nil {
 		return nil, err
 	}
-	notePages := erasedPages(ctx, drv.Objects(), closureOrder, "")
+	notePages, err := s.pagesLeftBare(ctx, erasedPages(ctx, drv.Objects(), closureOrder, ""), closureSet)
+	if err != nil {
+		return nil, fmt.Errorf("erase object %s: %w", id, err)
+	}
 	if res.PageNotesDeleted, err = s.eraseNotesFirst(ctx, notePages); err != nil {
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
