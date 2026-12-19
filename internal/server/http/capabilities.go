@@ -69,19 +69,22 @@ func needs(capability string, shape sharing.Shape) routeAccess {
 var routeAccessTable = map[string]routeAccess{
 	"GET /whoami": routeNone,
 
-	"GET /objects":                 routeObjects,
-	"GET /objects/facets":          routeObjects,
-	"GET /tags":                    routeObjects,
-	"GET /objects/{id}":            routeObjects,
-	"GET /objects/{id}/related":    routeObjects,
-	"PATCH /objects/{id}":          routeObjects,
-	"PUT /objects/{id}/expiry":     routeNone,
-	"DELETE /objects/{id}/expiry":  routeNone,
-	"DELETE /objects/{id}":         routeNone,
-	"DELETE /objects/by-source":    routeNone,
-	"GET /holds":                   routeNone,
-	"POST /holds":                  routeNone,
-	"DELETE /holds/{hold_id}":      routeNone,
+	"GET /objects":                routeObjects,
+	"GET /objects/facets":         routeObjects,
+	"GET /tags":                   routeObjects,
+	"GET /objects/{id}":           routeObjects,
+	"GET /objects/{id}/related":   routeObjects,
+	"PATCH /objects/{id}":         routeObjects,
+	"PUT /objects/{id}/expiry":    routeNone,
+	"DELETE /objects/{id}/expiry": routeNone,
+	"DELETE /objects/{id}":        routeNone,
+	"DELETE /objects/by-source":   routeNone,
+	"GET /holds":                  routeNone,
+	"POST /holds":                 routeNone,
+	"DELETE /holds/{hold_id}":     routeNone,
+	// An obligation runs as the owner (bosobligations.Receiver): never
+	// for a restricted viewer.
+	"POST /obligations":            routeOwnerOnly,
 	"POST /objects/{id}/reprocess": routeNone,
 
 	// Suggestions read as GET /tags and GET /entities do; feedback is

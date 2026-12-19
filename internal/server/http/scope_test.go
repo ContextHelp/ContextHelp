@@ -418,6 +418,9 @@ var uiSessionRouteSet = []string{
 	"GET /api/v1/holds",
 	"POST /api/v1/holds",
 	"DELETE /api/v1/holds/{hold_id}",
+	// An obligation erases or holds as the two routes above do, under
+	// the same scope.
+	"POST /api/v1/obligations",
 	"GET /api/v1/jobs",
 	"GET /api/v1/jobs/{id}",
 	"GET /api/v1/jobs/stats",
