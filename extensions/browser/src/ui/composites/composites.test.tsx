@@ -832,6 +832,38 @@ describe('TagChips', () => {
   });
 });
 
+describe('TagChips: a suggested chip as the design draws it', () => {
+  const suggested = () => {
+    const { container } = render(
+      <TagChips label="Suggested" chips={[{ value: '#reading', state: 'suggested' }]} onAccept={() => undefined} onDismiss={() => undefined} />,
+    );
+    return container.querySelector('[data-state=suggested]') as HTMLElement;
+  };
+
+  it("is the text '✓ #reading ×' in 12/16 at regular weight, 4 by 9 inside the dashed line, with no icons and no gaps", () => {
+    const chip = suggested();
+    expect(chip.querySelector('svg')).toBeNull();
+    const cls = chip.className.split(/\s+/);
+    expect(cls).toEqual(expect.arrayContaining(['px-[9px]', 'py-1', 'font-normal', 'text-label', 'leading-4']));
+    expect(cls.filter((c) => /^gap-/.test(c) && c !== 'gap-0')).toEqual([]);
+    expect(cls).not.toContain('pr-1');
+    const add = screen.getByRole('button', { name: 'Add #reading' });
+    const dismiss = screen.getByRole('button', { name: 'Dismiss #reading' });
+    expect(add.className.split(/\s+/)).toEqual(expect.arrayContaining(["before:content-['✓_']", 'whitespace-pre']));
+    expect(dismiss.className.split(/\s+/)).toEqual(expect.arrayContaining(["before:content-['_×']", 'whitespace-pre']));
+    // The marks are drawn: the chip reads as its value.
+    expect(chip.textContent).toBe('#reading');
+  });
+
+  it('its dismiss button answers a 24 by 24 square around the ×, drawn as nothing', () => {
+    suggested();
+    const dismiss = screen.getByRole('button', { name: 'Dismiss #reading' });
+    expect(dismiss.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['relative', 'after:absolute', 'after:size-6', 'after:top-1/2', 'after:left-1/2', 'after:-translate-1/2', "after:content-['']"]),
+    );
+  });
+});
+
 describe('Autocomplete', () => {
   const ITEMS: AutocompleteItem[] = [
     { value: '#Go', count: 5 },
