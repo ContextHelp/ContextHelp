@@ -107,8 +107,8 @@ func TestErasePageNotes_Postgres(t *testing.T) {
 	RunErasePageNotes(t, freshPostgres)
 }
 
-func TestEraseKeyFailsAfterCheck_Postgres(t *testing.T) {
-	RunEraseKeyFailsAfterCheck(t, freshPostgres)
+func TestEraseSealedNoteStoredAfterCheck_Postgres(t *testing.T) {
+	RunEraseSealedNoteStoredAfterCheck(t, freshPostgres)
 }
 
 func TestPlainNoteSealedWhenPageTurnsEncrypted_Postgres(t *testing.T) {
@@ -129,4 +129,16 @@ func TestPageNoteConcurrentWrites_Postgres(t *testing.T) {
 
 func TestEncryptedCaptureSealsPageNote_Postgres(t *testing.T) {
 	RunEncryptedCaptureSealsPageNote(t, freshPostgres)
+}
+
+func TestPageNoteErasureRespectsHolds_Postgres(t *testing.T) {
+	RunPageNoteErasureRespectsHolds(t, freshPostgres)
+}
+
+func TestNoteSetDuringEraseGoes_Postgres(t *testing.T) {
+	RunNoteSetDuringEraseGoes(t, freshPostgres)
+}
+
+func TestEraseNamingNoPageSkipsSealedCheck_Postgres(t *testing.T) {
+	RunEraseNamingNoPageSkipsSealedCheck(t, freshPostgres)
 }

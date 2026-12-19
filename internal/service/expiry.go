@@ -26,7 +26,10 @@ type ExpirySweepResult struct {
 	DerivedDeletedIDs []string `json:"derived_deleted_ids,omitempty"`
 	RedactedIDs       []string `json:"redacted_ids,omitempty"`
 	SkippedHeld       int      `json:"skipped_held"`
-	Errors            int      `json:"errors"`
+	// KeyUnavailable counts the objects left because a sealed set note
+	// cannot be erased while the key is down; each counts in Errors too.
+	KeyUnavailable int `json:"key_unavailable"`
+	Errors         int `json:"errors"`
 }
 
 // SetExpirySpanLocator installs an optional LLM-backed SpanLocator used for
@@ -108,6 +111,12 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 		}
 	}
 
+	again, err := s.eraseNotesAfter(ctx, notePages)
+	res.PageNotesDeleted += again
+	if err != nil {
+		return nil, fmt.Errorf("erase object %s: %w", id, err)
+	}
+
 	scrubbed, deletedPages, err := s.scrubEntityPagesForErasure(ctx, drv, affectedPages, closureSet)
 	if err != nil {
 		return nil, fmt.Errorf("erase object %s: scrub entity pages: %w", id, err)
@@ -149,6 +158,9 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 // Objects with a non-empty natural-language ExpiryScope are selectively
 // redacted in place and their ExpiresAt/ExpiryScope cleared.
 // Objects under an active hold are skipped cleanly until the hold is released.
+// Objects left because the key is down (ErrSealedPageNoteUnerasable)
+// count as errors and in KeyUnavailable, logged once per sweep with
+// their count.
 func (s *Service) SweepExpired(ctx context.Context, now time.Time, limit int) (*ExpirySweepResult, error) {
 	if now.IsZero() {
 		now = time.Now().UTC()
@@ -172,6 +184,11 @@ func (s *Service) SweepExpired(ctx context.Context, now time.Time, limit int) (*
 					continue
 				}
 				out.Errors++
+				if errors.Is(eerr, ErrSealedPageNoteUnerasable) {
+					out.KeyUnavailable++
+					slog.Debug("expiry sweep: object left until the key is available", "object_id", obj.ID)
+					continue
+				}
 				slog.Warn("expiry sweep: erase failed", "object_id", obj.ID, "error", eerr)
 				continue
 			}
@@ -191,6 +208,12 @@ func (s *Service) SweepExpired(ctx context.Context, now time.Time, limit int) (*
 			continue
 		}
 		out.RedactedIDs = append(out.RedactedIDs, obj.ID)
+	}
+	// One warning per sweep for what the key being down left: the
+	// sweep runs every interval, and the objects are named at debug.
+	if out.KeyUnavailable > 0 {
+		slog.Warn("expiry sweep: expired objects left until the key is available: a sealed set note cannot be erased",
+			"count", out.KeyUnavailable)
 	}
 	return out, nil
 }

@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -503,15 +504,23 @@ func (s *Service) SealedPageNotesErasable(ctx context.Context) error {
 }
 
 // eraseNotesFirst runs an erasure's set note step before it deletes
-// any object: it checks that every sealed note can be named
-// (SealedPageNotesErasable), then deletes the notes of pages
-// (erasePageNotes). A sealed note that cannot be named, found by the
-// check or by the deletion (stored after the check), stops the erasure
-// with ErrSealedPageNoteUnerasable while the objects are all still
-// stored: they name the page, so the erasure run again once the key is
-// back finds its note. Notes deleted before the stop stay deleted;
-// erasing them was the intent.
+// any object. An erasure that names no page meets no note: nothing is
+// checked. Otherwise it refuses, nothing deleted, while a page's note is
+// held (checkPageNoteHolds: storage.ErrObjectHeld); checks that every
+// sealed note can be named (SealedPageNotesErasable); then deletes the
+// notes of pages (erasePageNotes). A sealed note that cannot be named,
+// found by the check or by the deletion (stored after the check), stops
+// the erasure with ErrSealedPageNoteUnerasable while the objects are
+// all still stored: they name the page, so the erasure run again once
+// the key is back finds its note. Notes deleted before the stop stay
+// deleted; erasing them was the intent.
 func (s *Service) eraseNotesFirst(ctx context.Context, pages []string) (int, error) {
+	if len(pages) == 0 {
+		return 0, nil
+	}
+	if err := s.checkPageNoteHolds(ctx, pages); err != nil {
+		return 0, err
+	}
 	if err := s.SealedPageNotesErasable(ctx); err != nil {
 		return 0, err
 	}
@@ -523,6 +532,68 @@ func (s *Service) eraseNotesFirst(ctx context.Context, pages []string) (int, err
 		return deleted, ErrSealedPageNoteUnerasable
 	}
 	return deleted, nil
+}
+
+// eraseNotesAfter runs an erasure's set note step again once its
+// objects are deleted: a note set for one of the pages after the first
+// step, while the page's captures were still stored (SetPageNote
+// allows it then), is deleted too. Once the captures are gone a note
+// can no longer be set for a page left with no highlight. A sealed note
+// the key cannot name now is left and logged: the objects are gone and
+// the erasure stands.
+func (s *Service) eraseNotesAfter(ctx context.Context, pages []string) (int, error) {
+	deleted, sealedUnavailable, err := s.erasePageNotes(ctx, pages)
+	if sealedUnavailable {
+		slog.Warn("erase: a sealed set note stored during the erasure could not be named: the key became unavailable")
+	}
+	return deleted, err
+}
+
+// checkPageNoteHolds refuses an erasure of the notes of pages while one
+// is held: the page key itself (an address-level hold or a capture
+// stored under it), or any capture of the page (storage.ObjectFilter
+// PageSource), has an active hold. A page's note is the page's, not one
+// capture's: a hold on any of its captures holds it. Read as the system
+// (the instance's own driver).
+func (s *Service) checkPageNoteHolds(ctx context.Context, pages []string) error {
+	holds := s.store.Holds()
+	if holds == nil {
+		return nil
+	}
+	for _, page := range pages {
+		active, err := holds.ListActiveBySourceKey(ctx, page)
+		if err != nil {
+			return fmt.Errorf("check holds on a page's set note: %w", err)
+		}
+		if len(active) > 0 {
+			return &storage.HoldError{ObjectID: active[0].ObjectID, Holds: active}
+		}
+		var pos *storage.ObjectPosition
+		for {
+			rows, _, err := s.store.Objects().List(ctx, storage.ObjectFilter{
+				PageSource: page, Status: storage.ObjectStatusAll,
+				Sort: storage.SortCreatedID, Dir: "asc", AfterKey: pos, Limit: MaxPageHighlights,
+			})
+			if err != nil {
+				return fmt.Errorf("check holds on a page's set note: %w", err)
+			}
+			for _, o := range rows {
+				active, err := holds.ListActive(ctx, o.ID)
+				if err != nil {
+					return fmt.Errorf("check holds on a page's set note: %w", err)
+				}
+				if len(active) > 0 {
+					return &storage.HoldError{ObjectID: o.ID, Holds: active}
+				}
+			}
+			if len(rows) < MaxPageHighlights {
+				break
+			}
+			last := rows[len(rows)-1]
+			pos = &storage.ObjectPosition{CreatedAt: last.CreatedAt, ID: last.ID}
+		}
+	}
+	return nil
 }
 
 // erasePageNotes deletes, as the system (the instance's own driver),

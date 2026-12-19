@@ -154,17 +154,18 @@ type lateSealedDriver struct {
 
 func (d lateSealedDriver) PageNotes() storage.PageNoteStore { return d.notes }
 
-// A sealed note the key cannot name that turns up after the obligation
-// checked for one (caught by the erase's own check, or by its note
-// deletion) leaves the obligation pending with no receipt and the
-// subject whole; the same obligation sent again with the key erases the
-// subject and the note and says applied. Never applied with the note
-// left.
-func TestEraseObligation_KeyFailsAfterCheckStaysPending(t *testing.T) {
-	RunKeyFailsAfterCheckStaysPending(t, storageutil.NewTestDriver)
+// The key is down throughout, and a sealed note is stored just after
+// the obligation checked that none is (the store answers the check as it
+// stood before the write). The note the key cannot name, caught by the
+// erase's own check or by its note deletion, leaves the obligation
+// pending with no receipt and the subject whole; the same obligation
+// sent again with the key erases the subject and the note and says
+// applied. Never applied with the note left.
+func TestEraseObligation_SealedNoteStoredAfterCheckStaysPending(t *testing.T) {
+	RunSealedNoteStoredAfterCheckStaysPending(t, storageutil.NewTestDriver)
 }
 
-func RunKeyFailsAfterCheckStaysPending(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+func RunSealedNoteStoredAfterCheckStaysPending(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
 	for _, tc := range []struct {
 		name     string
 		falseFor int
