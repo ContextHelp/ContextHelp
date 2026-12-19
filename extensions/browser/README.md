@@ -288,7 +288,8 @@ build default is used.
 ### Settings
 
 The settings root lists four pages; each row says what its page holds now
-("Home (active) · 1 server", "Profile research · no default stance · server
+("Home (active) · 1 server", the server named as the header pill names it,
+so by its host while it has no name; "Profile research · no default stance · server
 pipeline", "Side panel", "Page lookups off · redaction default · domains").
 A page has a save bar at its foot: "No unsaved changes" with Save off,
 "Unsaved changes" with Cancel and Save, "Fix 1 field to save" while a field
@@ -1167,7 +1168,7 @@ fixtures and the options, side panel and badge helpers.
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
 | `recent` | Recent captures: Sent with Open in ctxt, Failed (the proxy refuses the send with a 422) with Retry and Discard, Queued (the proxy drops the send) with Retry and Discard, Retry sending it once the server answers again, a server job dated ten months back under Earlier, one status width on every row, a row action's tooltip on keyboard focus, Discard drops a row; no captures: "No captures yet" and no search field; a search with no match offers the server search, then Clear search by keyboard returns focus to the field; after a server change, two captures held for the first server in their own group with the note, Discard and Send, the new server's capture under "Active server", and nothing sent to either server (no attempt on the first server after the change, dropped ones included). With `SHOTS_DIR` set it writes each state as PNGs, light and dark | runs |
 | `stance` | side panel picker: picked by click, key and arrow, painted from the stance tokens, sent with the capture; settings Defaults: two pickers on one copy of the control stylesheet, faces by default; picker bar (closed shadow root): picked by click, key and arrow; options Stance style saved: the open side panel's picker redraws in it; the bar opened again after Done draws the style saved meanwhile, as does the card; the card's Done (added state) is closed with Esc before the bar is used | runs |
-| `shell` | the panel at 380 px, light and dark: mark, server pill and gear; Capture / Recent nav (selected tab semibold, its underline on the bar's line; arrow keys walk it, focus staying on the tab); on Capture the footer at the panel's bottom with "Saving to {server} › {profile}" (40 px) and the form's submit, which submits it; Recent and settings without footer; Tab from the nav reaches a control in the view (main landmark, its tab panel no tab stop), the scroll padding is the footer's drawn height and the view's last control scrolls clear of the footer; the profile list opens from the footer, Esc back to it; the pill per state: online, connecting… (a server that never answers), token rejected, unreachable, and no connection alert while settings show; a named server in the pill and in "Saving to", its host again once the name is cleared; long server and profile names cut with an ellipsis, the whole name on hover, nothing wider than the panel | runs |
+| `shell` | the panel at 380 px, light and dark: mark, server pill and gear; Capture / Recent nav (selected tab semibold, its underline on the bar's line; arrow keys walk it, focus staying on the tab); on Capture the footer at the panel's bottom with "Saving to {server} › {profile}" (40 px) and the form's submit, which submits it; Recent and settings without footer; Tab from the nav reaches a control in the view (main landmark, its tab panel no tab stop), the scroll padding is the footer's drawn height and the view's last control scrolls clear of the footer; the profile list opens from the footer, Esc back to it; the pill per state: online, connecting… (a server that never answers), token rejected, unreachable, and no connection alert while settings show; a named server in the pill and in "Saving to", its host again once the name is cleared, also in the settings root's Servers row; the token-rejected alert's "Open settings" painted in the red (edge and text) over the alert's fill; long server and profile names cut with an ellipsis, the whole name on hover, nothing wider than the panel | runs |
 | `strict-redaction` | Strict: emails, both phone forms and IPv4, full and compressed IPv6 in page text reach dpkms as `<EMAIL>`, `<PHONE>`, `<IP>`, Default's secrets too; Default: secrets replaced, personal data as written; Off: everything as written; a postal address under Strict is a known gap: no rule exists for it, so that test is red by design, never skipped | runs; the postal-address test fails |
 | `in-page-card` | the card on a selection, light and dark: profile in the title, "Captured before, just now." for a page seeded in dpkms, owner's note label, Close, "Stance · keys 1 to 5", the URL line, picked face ringed, no face faded; keyboard focus on Capture: the keys line, a 2px solid ring, Tab wraps to Close, Esc closes; Capture: "Added to your capture", Done focused, nothing on the server, Enter closes, capture mode on; lookups off: no captured-before line; a script-made release opens no card, and the card sits in a closed root the page cannot read (empty host) or reach into with keys and clicks dispatched at the host (the trust check on events inside the card is unit-tested) | runs |
 
@@ -2480,15 +2481,19 @@ Designed at 380 px wide; every control's hit area is at least 32 px.
   none is saved; "connection unknown" when one may be saved but cannot be
   named (the setting cannot be read, no host is left in it) or the session
   cannot be read. An address that is no URL ("example.com:8080") is named
-  by its host; the worker cuts any scheme, credentials, path and query, so
-  neither reaches a page. "No name set" is an empty name or the install
+  by its host; any scheme, credentials, path and query are cut, so
+  neither reaches a page. One rule (`serverName`,
+  `src/models/server-name.ts`) names the server in the pill, in "Saving to"
+  and in the settings root's Servers row. "No name set" is an empty name or the install
   default ("default"; a dev or staging build's badge), which is also what a
   cleared name field saves. The test is kept per saved server address (a new server
   is "connecting…", never the old one's state) and runs again on any
   settings change and when settings in the panel close. It is a status,
   read out whole ("Server Home, online"). Unreachable, a
   rejected token, no access and a server error also say so under the
-  header, with a way to options; not while settings show. The gear opens settings in the panel.
+  header, with "Open settings": the red notice's outlined button (red edge
+  and text on the alert's own fill, never a white or neutral fill; hover
+  and disabled in the red too); not while settings show. The gear opens settings in the panel.
 - Nav: Capture / Recent as underlined tabs; arrow keys move and open the
   tab reached, focus staying on it. A view reached from another (an object,
   an entity) selects neither tab and has its Back; there a tab opens on
