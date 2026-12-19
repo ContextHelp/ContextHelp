@@ -1105,7 +1105,7 @@ captured from it, apart from each highlight's own note. Scope
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `source` | yes | the page's canonical URL, as `GET /captures` takes it (at most 8 KiB) |
+| `source` | yes | the page's canonical URL, as `GET /captures` takes it: an http or https address (at most 8 KiB) |
 | `note` | yes | the set note, a string (at most 2 MiB); `""` clears it |
 
 The answer is the set note as stored: `{"source": "…", "note": "…",
@@ -1121,9 +1121,10 @@ and the `ETag`, and nothing is written.
 The set note is the owner's, like a highlight's note: a restricted
 principal, or a request no viewer was attached to, is refused with
 `403 OWNER_ONLY_FIELD`, `details.field` `note`, before anything is read
-or written, and never reads it. A page with any encrypted capture (an
-encrypted highlight, an encrypted selection, which keeps no anchor, or
-any other encrypted capture of the page) gets a sealed set note: it is sealed under the key provider and stored under
+or written, and never reads it. A page with any encrypted capture, in
+any status (an encrypted highlight, an encrypted selection, which keeps
+no anchor, or any other encrypted capture of the page, in the inbox,
+raw or discarded included) gets a sealed set note: it is sealed under the key provider and stored under
 a keyed hash of the URL, never the URL, and a plain set note the page
 held before is dropped in the same write. Without the key the write
 fails (`503 KEY_UNAVAILABLE`, naming no content) and nothing is stored.
@@ -1144,9 +1145,16 @@ How a set note lives:
   fails closed and nothing of it is stored: the request is answered
   `503 KEY_UNAVAILABLE`, naming no page, and succeeds once the key is
   back. Every encrypted capture takes its page's lock (on SQLite, the
-  database's write lock) and lists the page's captures to do this. The
+  database's write lock) and reads the page's plain set note; only when
+  one is stored does it fetch the key and seal it. Nothing under a
+  page's lock calls the key provider: the key material a set note step
+  needs is fetched before the lock is taken, so a slow key service
+  never holds the write lock, and a failure is met once. The
   set note is sealed again once the captures are stored, for a plain
-  one a concurrent writer stored in between; a federation push whose
+  one a concurrent writer stored in between. A raw capture (`POST
+  /analyze` with `raw`) whose second seal fails is stored with
+  everything that follows its store, and answered as stored; the plain
+  set note left is sealed by the owner's next read or write of it. A federation push whose
   batch was stored but whose second seal fails for want of the key is
   answered `503 KEY_UNAVAILABLE` saying the batch was stored and the set
   note is not sealed: push the same batch again once the key is back to
@@ -1169,6 +1177,16 @@ How a set note lives:
   every page the erased objects were highlights of, plain and sealed:
   no row keeps its text or the page's address, whatever other captures
   the page has. The answer counts the rows in `page_notes_deleted`.
+  Only an http or https address is a page: a source label
+  (`slack:general`, `cli`) names none, and erasing objects under it
+  touches no set note.
+- **The owner's erasure only.** The set notes are the owner's, and only
+  the owner's erasure (the owner's own requests, the expiry sweep and
+  erasure obligations, which run as the owner) has a set note step. Any
+  other principal's erasure (a non-owner administrator holding
+  `delete:objects`, say) deletes only what it may see and never a set
+  note: it checks no hold on one, its refusals name nothing it cannot
+  see, and its `page_notes_deleted` is `0`.
 - **Expiry keeps it until the last capture.** The expiry sweep deletes
   a page's set note, plain and sealed, only with the page's last
   remaining capture (a highlight or not, in any status). While another
@@ -1185,7 +1203,12 @@ How a set note lives:
   hold_in_force` and erases nothing; the expiry sweep skips the page's
   last capture as held. Erasing one highlight by source key while
   another capture of the page is held is refused this way until the
-  hold is released. The expiry of a highlight while another capture is
+  hold is released. An erasure meets these holds only on a page that
+  has a set note: a plain or sealed row (a cleared one included) or,
+  while the key is unavailable and a sealed set note is stored on the
+  instance, any page (that note may be its). On a page with no set
+  note, the holds on its captures are their own and stop only the
+  erasure of the held capture. The expiry of a highlight while another capture is
   left does not touch the note, so the note's hold does not stop it
   (the highlight's own hold still does). The hold is
   checked before the note is deleted, not again in the same step: a
@@ -1209,7 +1232,9 @@ How a set note lives:
   deleted. Run the erasure again once the key is back: it erases the
   objects and their pages' set notes, sealed ones included. An erasure
   obligation is answered `202` and stays pending (see [`POST
-  /obligations`](#post-obligations)).
+  /obligations`](#post-obligations)). An object that cannot be read
+  while the erasure collects the pages of what it deletes fails the
+  erasure before anything is deleted.
 - **Set during an erasure.** A set note written for a page while an
   erasure of its captures runs (after the note step, before the
   captures are deleted, when the page still has a highlight) is deleted
@@ -1237,7 +1262,7 @@ The command is `ctxt edit --page <url> --note <text>` (or
 
 Errors, with nothing written:
 
-- 400 `INVALID_PARAM`: `source` missing or over 8 KiB; `details.param` is `source`.
+- 400 `INVALID_PARAM`: `source` missing, over 8 KiB, or not an http or https address; `details.param` is `source`.
 - 400 `INVALID_REQUEST`: a body that isn't JSON, an unknown field, `note` missing, `null` or not a string, or a `note` over 2 MiB.
 - 403 `INSUFFICIENT_SCOPE`: a key without `write:objects`.
 - 403 `OWNER_ONLY_FIELD`: any `note` (`""` included) from a restricted principal; `details.field` is `note`.
@@ -1720,8 +1745,8 @@ answer is the obligation's status document:
 Refusals answer the status document with `state: "failed"`, `code` and
 `message`: `400 obligation_invalid` or `kind_unsupported`, `409
 hold_in_force` (an active hold on a subject, on what erasing it would
-delete, or on its page's set note, checked for every subject before
-any is erased: nothing erased; or a release of another authority's hold, nothing
+delete, or on the set note of a page it would erase that has one,
+checked for every subject before any is erased: nothing erased; or a release of another authority's hold, nothing
 released) or `id_reused`, `503 unavailable`. Contract: `contracts/obligation-apply.eva.yaml`.
 
 ### `POST /objects/{id}/reprocess`
