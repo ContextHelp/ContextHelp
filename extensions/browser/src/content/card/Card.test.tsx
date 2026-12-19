@@ -968,6 +968,9 @@ describe('cancel', () => {
     select();
     await release();
     const host = w.host()!;
+    // Secondary text at rest; pressed (the fill too dark for it), the label turns ink as on hover.
+    const cancel = within(w.root()).getByRole('button', { name: 'Cancel' });
+    expect(cancel.className.split(/\s+/)).toEqual(expect.arrayContaining(['text-muted-foreground', 'hover:text-accent-foreground', 'active:text-accent-foreground']));
     fireEvent.click(within(w.root()).getByRole('button', { name: 'Cancel' }));
     expect(host.isConnected).toBe(false);
   });

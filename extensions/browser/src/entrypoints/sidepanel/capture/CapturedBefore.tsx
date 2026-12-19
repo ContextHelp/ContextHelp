@@ -51,7 +51,9 @@ export interface CapturedBeforeProps {
   now?: number;
 }
 
-const SUB = 'text-label font-semibold text-muted-foreground';
+/** Secondary text on the raised details panel: the stronger token (the design's is under 4.5:1 there, dark). */
+const ON_PANEL = 'text-muted-foreground-strong';
+const SUB = `text-label font-semibold ${ON_PANEL}`;
 
 /**
  * The Page tab's "Captured before" banner: when the page was captured and
@@ -134,7 +136,7 @@ function Details({ id, object, keyed, mentions, now }: { id: string; object: Kno
             >
               {row.title}
             </Button>
-            <span className="shrink-0 text-label text-muted-foreground">{relativeTime(object.created_at, now)}</span>
+            <span className={`shrink-0 text-label ${ON_PANEL}`}>{relativeTime(object.created_at, now)}</span>
           </div>
           {highlights.map((h) => (
             <div role="listitem" key={h.id} className="flex min-w-0 items-center gap-2">
@@ -142,7 +144,7 @@ function Details({ id, object, keyed, mentions, now }: { id: string; object: Kno
               <span title={h.quote} className="min-w-0 grow truncate font-serif text-small leading-4 text-foreground">
                 {h.quote}
               </span>
-              <span className="shrink-0 text-label text-muted-foreground">{relativeTime(h.capturedAt, now)}</span>
+              <span className={`shrink-0 text-label ${ON_PANEL}`}>{relativeTime(h.capturedAt, now)}</span>
             </div>
           ))}
         </div>
@@ -184,7 +186,7 @@ function Details({ id, object, keyed, mentions, now }: { id: string; object: Kno
                         className="block min-h-6 max-w-full truncate rounded-sm text-left font-serif text-small leading-6 font-normal text-foreground hover:underline focus-visible:focus-ring"
                         onClick={() => navigate({ kind: 'object', id: o.id })}
                       >
-                        {r.title} <span className="text-muted-foreground">· {relativeTime(o.created_at, now)}</span>
+                        {r.title} <span className={ON_PANEL}>· {relativeTime(o.created_at, now)}</span>
                       </Button>
                     </div>
                   );

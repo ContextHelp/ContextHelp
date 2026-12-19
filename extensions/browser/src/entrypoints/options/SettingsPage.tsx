@@ -80,7 +80,7 @@ export function SaveBar({ dirty, invalid, message, onCancel }: SaveBarProps) {
         <Button
           type="button"
           variant="ghost"
-          className="px-3.5 text-body font-medium text-muted-foreground"
+          className="px-3.5 text-body font-medium text-muted-foreground active:text-accent-foreground"
           onClick={() => {
             save.current?.focus();
             onCancel();

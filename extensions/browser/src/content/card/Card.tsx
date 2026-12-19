@@ -335,7 +335,7 @@ export function CaptureCard({
                     {URL_LINE}
                   </p>
                 )}
-                <Button variant="ghost" size="sm" className="text-small text-muted-foreground" onClick={onCancel}>
+                <Button variant="ghost" size="sm" className="text-small text-muted-foreground active:text-accent-foreground" onClick={onCancel}>
                   Cancel
                 </Button>
                 {/* aria-disabled, not disabled, while staging: the focused button keeps focus. */}
