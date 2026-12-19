@@ -377,7 +377,9 @@ unreachable or rejects the token, open no tab: the panel shows the
 settings root in place of the capture form and the header, in a region
 named "Settings": the app header (mark, server pill, gear), nav and
 footer are not drawn while they show, so their Back bar tops the panel
-(0-51 px) and the cards start 16 px under it. A bad connection's alert
+(0-51 px) and the cards start 16 px under it. Back is as wide as its
+content; the title is centred in the rest of the bar, before a 64 px block
+at its right end. A bad connection's alert
 still shows above the Back bar, with no way to settings. The root's Back
 returns to the form. The form's draft is kept. Focus moves to the
 settings' title, and closing them returns it to the gear; a route
@@ -640,7 +642,9 @@ later full-tab page) and in-page UI. They never import from
   the edge of fields, checkboxes, radios and the switch's off track: their
   only boundary, so 3:1 on every surface. Hover (`--accent`), pressed
   (`--accent-pressed`, a 1.1:1 step past hover), `--raised` and
-  `--disabled` are four different values in each scheme. `--success-border`
+  `--disabled` are four different values in each scheme. `--raised` is the
+  design's raised token (white light, #2a323e dark); hover stays a visible
+  step from it, so a hovered kind tab never reads as the selected one. `--success-border`
   edges the Captured before banner; `--border-dashed` frames an empty place
   (the pick prompt, empty lists); `--picker-clear-edge` and `--picker-count`
   are the picker bar's Clear edge and count line; `--elevation-pop`, `-card` and `-bar`
@@ -670,7 +674,10 @@ later full-tab page) and in-page UI. They never import from
 - Type: Inter (`font-sans`) and JetBrains Mono (`font-mono`) ship with the
   extension, Latin and Latin Extended only (`src/ui/fonts.css` declares the
   `@fontsource-variable/*` faces for those two subsets; other scripts use the
-  system faces; no font is fetched from the network). Captured content (page titles, quotes) is set in
+  system faces; no font is fetched from the network). Those subsets carry
+  no ✓ (U+2713), so a suggested chip draws its check (a 12px svg at
+  Inter's regular stroke) rather than letting a system face set a taller,
+  heavier one. Captured content (page titles, quotes) is set in
   `font-serif` (Georgia); controls stay sans. Shadow roots cannot declare a
   face, so in-page UI falls back to the system faces. Chrome gives extension
   pages an unlayered `body` font of its own; `styles.css` (extension pages
@@ -724,7 +731,10 @@ later full-tab page) and in-page UI. They never import from
   (`src/ui/stance.ts`).
 - `IconButton` (`src/ui/composites/IconButton.tsx`) is every icon-only
   action: a 28px face (radius 8, 1px line, 15px icon) in a 32px hit area, so
-  faces stay 4px apart with no gap between buttons. Its `label` is required
+  faces stay 4px apart with no gap between buttons. `quiet` (the in-page
+  card's Close) draws no face at rest and a 14px icon in the secondary ink.
+  Where a design sets the face on a row's padding (a staged element's
+  remove), the wrapper takes the hit area's 2px back each side. Its `label` is required
   (an empty one throws; `aria-label` is not accepted) and is both its name
   and its tooltip, shown on hover and on keyboard focus (`Tooltip`, which
   stays hoverable; Esc hides it). `destructive` draws the line and the icon
@@ -1136,11 +1146,11 @@ fixtures and the options, side panel and badge helpers.
 | Spec | Checks | State |
 | --- | --- | --- |
 | `surface` | side panel and the settings root render; no popup; Open ctxt in offers Side panel (chosen) and Window, no Brave hint; with default settings the worker leaves the toolbar click to the browser's side panel; a stored choice that fails the check reads as side panel; the sidebar's "Open settings" shows settings in the panel in place of the capture form, no tab, focus on their title, Back from a page to its row and from the root to the form | runs |
-| `settings` | the root, light and dark: four rows with summaries, cards in the scheme's tokens; Tab and Enter open a page, Back returns focus to its row; save bar clean, dirty, Cancel; Open ctxt in tiles, arrows, saved; Privacy: switches, domain chips, presets, review on, kept after a reload; Defaults against dpkms: profile and pipeline lists, the picker open, saved; Strict: an email in a note reaches dpkms as `<EMAIL>` | runs |
+| `settings` | the root, light and dark: four rows with summaries, cards in the scheme's tokens; Tab and Enter open a page, Back returns focus to its row; a page's header: Back as wide as its content, the title centred before the 64 px end; save bar clean, dirty, Cancel; Open ctxt in tiles, arrows, saved; Privacy: switches, domain chips, presets, review on, kept after a reload; Defaults against dpkms: profile and pipeline lists, the picker open (its trigger 40 px closed, 41 px open), saved; Strict: an email in a note reaches dpkms as `<EMAIL>` | runs |
 | `options` | Test connection on the Servers page, in the side panel with a server URL that is not valid and on the options page with a token dpkms rejects (401): the result beside the button, the field marked invalid with its message, and focused; settings in the panel draw no app header (Back bar 0-51, cards from 67, a one-line Defaults card 66 tall); on Defaults the open Pipeline list pushes the stance defaults down, 18 px under it | runs |
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
-| `element-tab` | the Element tab per drawn state (a picture of each in the output directory): empty (Pick an element, Capture 0 elements off); picking (the panel's card with Done picking focused, Finish picking first off; in the page the bar, 500 px, centred near the bottom, "n staged" counting, numbered outlines; a click on a staged element removes it; Done picking takes the bar off); the bar's Clear empties the list and picking goes on, Done (Esc) and Esc end it, the list kept, no alert; one staged (row with Remove, no Clear all; Capture element sends one POST with hint and note, once); three staged (numbered rows, Clear all, "Hints · applied to all 3"; Capture 3 elements sends one POST, elements in order, each selector of tag names and positions only, no id, class or attribute value of the page, each naming its element alone); Remove keeps focus in the list, Clear all puts it on Pick an element; nothing sent before Capture; on a page of custom (`my-widget`), unknown (`jane123`) and SVG elements, the custom and unknown ones go as `*:nth-child(n)` steps and their names never in a selector, an SVG tag by its name | runs |
+| `element-tab` | the Element tab per drawn state (a picture of each in the output directory): empty (Pick an element, Capture 0 elements off); picking (the panel's card with Done picking focused, Finish picking first off; in the page the bar, 500 px, centred near the bottom, "n staged" counting, numbered outlines; a click on a staged element removes it; Done picking takes the bar off); the bar's Clear empties the list and picking goes on, Done (Esc) and Esc end it, the list kept, no alert; one staged (row with Remove, its face 10 px inside the row edge, no Clear all; Capture element sends one POST with hint and note, once); three staged (numbered rows, Clear all, "Hints · applied to all 3"; Capture 3 elements sends one POST, elements in order, each selector of tag names and positions only, no id, class or attribute value of the page, each naming its element alone); Remove keeps focus in the list, Clear all puts it on Pick an element; nothing sent before Capture; on a page of custom (`my-widget`), unknown (`jane123`) and SVG elements, the custom and unknown ones go as `*:nth-child(n)` steps and their names never in a selector, an SVG tag by its name | runs |
 | `capture` | Capture page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; ctxt in a popup window follows the last focused normal window and takes a route handed for it; Capture page with a mention, in a tab and in a popup window: the panel keeps "Captured.", the Recent tab and the mention in Captured before's Details, no alert | runs |
 | `badge` | badge `1` within 1.5 s of revisiting a captured page, green with "Captured 1 time"; lookups off: grey dash; a page captured here counted once its job settles, no reload; captured while dpkms is down: amber "1 capture queued" over the count; wrong token: red `!` | runs |
 | `menus` | the five context menu items exist and the quick note is gone (titles are pinned in unit tests: no browser API reads them); the keyboard commands say "Capture the current page" / "Capture the selected text" | runs |
