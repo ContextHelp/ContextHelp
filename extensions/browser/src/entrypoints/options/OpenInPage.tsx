@@ -22,8 +22,8 @@ function Picture({ value }: { value: OpenIn }) {
         </>
       ) : (
         <>
-          <rect x="0" y="0" width="42" height="30" rx="4" className="fill-muted" />
-          <rect x="28" y="12" width="28" height="28" rx="4" className="fill-border" />
+          <rect x="0" y="0" width="42" height="30" rx="5" className="fill-muted" />
+          <rect x="28" y="12" width="28" height="28" rx="5" className="fill-border" />
         </>
       )}
     </svg>
@@ -71,7 +71,7 @@ export function OpenInPage({ view, onSaved, onBack }: { view: SettingsView; onSa
   return (
     <SettingsPage title="Open ctxt in" onBack={onBack} onSubmit={save} dirty={dirty}
       saveBar={{ invalid: f.errorCount, message, onCancel: cancel }}>
-      <Field>
+      <Field className="gap-4">
         <FieldLabel id="openIn-label" className="text-small/4 font-bold">
           {LABELS.openIn}
         </FieldLabel>
