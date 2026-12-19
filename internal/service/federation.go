@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -44,6 +45,7 @@ func (s *Service) FederationAccept(
 
 	created := 0
 	insertedEdges := make(map[string]bool)
+	var dropErrs []error
 
 	for i := range objects {
 		// A peer's stance is never taken: the stance is the owner's of
@@ -51,16 +53,13 @@ func (s *Service) FederationAccept(
 		objects[i] = storage.WithoutOwnerPrivate(objects[i])
 		obj := &objects[i]
 		if obj.Encrypted {
-			// An encrypted object's content hash is keyed under the
-			// pushing instance's hash key, meaningless here: it is matched
-			// by id only and stored with no content hash. One already
-			// here drops the hash it was stored with (dropSealedHash).
-			obj.ContentHash = ""
-			if existing, _ := objs.Get(ctx, obj.ID); existing != nil {
-				if err := s.dropSealedHash(ctx, obj.ID); err != nil {
-					return created, fmt.Errorf("federation accept: %w", err)
-				}
-				continue // already present
+			present, err := s.acceptSealed(ctx, objs, obj)
+			if err != nil {
+				dropErrs = append(dropErrs, err)
+				continue
+			}
+			if present {
+				continue
 			}
 		}
 		if obj.ContentHash != "" {
@@ -97,7 +96,31 @@ func (s *Service) FederationAccept(
 			insertedEdges[e.ID] = true
 		}
 	}
+	if len(dropErrs) > 0 {
+		return created, fmt.Errorf("federation accept: %w", errors.Join(dropErrs...))
+	}
 	return created, nil
+}
+
+// acceptSealed prepares obj, a pushed encrypted object, and reports
+// whether this store already holds it. Its content hash is keyed under
+// the pushing instance's hash key, meaningless here: it is matched by id
+// only and stored with no content hash. One already here drops the hash
+// it was stored with (dropSealedHash). A failed lookup or drop is
+// reported for obj alone: the caller goes on with the rest of the batch.
+func (s *Service) acceptSealed(ctx context.Context, objs storage.ObjectStore, obj *storage.KnowledgeObject) (present bool, err error) {
+	obj.ContentHash = ""
+	existing, err := objs.Get(ctx, obj.ID)
+	if errors.Is(err, storage.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("look up encrypted object %s: %w", obj.ID, err)
+	}
+	if existing == nil {
+		return false, nil
+	}
+	return true, s.dropSealedHash(ctx, obj.ID)
 }
 
 // dropSealedHash blanks the content hash of the stored encrypted object

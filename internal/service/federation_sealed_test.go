@@ -1,12 +1,14 @@
 package service
 
 import (
+	"context"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
 // A pushed encrypted object's content hash is keyed under the pushing
@@ -70,4 +72,55 @@ func TestFederationAccept_EncryptedRePushDropsTheStoredHash(t *testing.T) {
 	kept, err := svc.store.Objects().Get(ctx, "open-1")
 	require.NoError(t, err)
 	require.Equal(t, "open-hash", kept.ContentHash, "a plaintext row was touched")
+}
+
+// changedOnUpdate is a store where every conditional write of object id
+// finds the row changed since it was read, as a concurrent write does.
+type changedOnUpdate struct {
+	storage.StorageDriver
+	id string
+}
+
+func (d changedOnUpdate) Objects() storage.ObjectStore {
+	return changedObjects{d.StorageDriver.Objects(), d.id}
+}
+
+type changedObjects struct {
+	storage.ObjectStore
+	id string
+}
+
+func (o changedObjects) UpdateUnchanged(ctx context.Context, obj *storage.KnowledgeObject, seq int64) error {
+	if obj.ID == o.id {
+		return storage.ErrObjectChanged
+	}
+	return o.ObjectStore.UpdateUnchanged(ctx, obj, seq)
+}
+
+// A re-pushed encrypted object whose stored hash cannot be dropped (the
+// row changed under the write) does not stop the batch: the objects
+// after it are still stored, and the failure is reported, naming the
+// object, once the batch is done.
+func TestFederationAccept_DropFailureKeepsTheBatchGoing(t *testing.T) {
+	drv := storageutil.NewTestDriver(t)
+	svc := serviceOn(t, changedOnUpdate{drv, "sealed-1"})
+	ctx := ownerCtx()
+	now := time.Now().UTC()
+	held := &storage.KnowledgeObject{
+		ID: "sealed-1", Type: "text", RawContent: "ctxt:enc:v1:c2VhbGVk", Source: "peer://x", ContentHash: "plain-hash",
+		Encrypted: true, CreatedAt: now, UpdatedAt: now,
+	}
+	require.NoError(t, drv.Objects().Create(ctx, held))
+
+	again := *held
+	again.ContentHash = ""
+	next := storage.KnowledgeObject{
+		ID: "after-1", Type: "text", RawContent: "after", Source: "peer://x", ContentHash: "after-hash", CreatedAt: now, UpdatedAt: now,
+	}
+	n, err := svc.FederationAccept(ctx, []storage.KnowledgeObject{again, next}, nil, nil)
+	require.ErrorIs(t, err, storage.ErrObjectChanged)
+	require.Contains(t, err.Error(), "sealed-1")
+	require.Equal(t, 1, n, "the object after the failed drop was not stored")
+	_, err = drv.Objects().Get(ctx, "after-1")
+	require.NoError(t, err)
 }
