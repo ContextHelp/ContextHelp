@@ -503,7 +503,13 @@ export default defineBackground(() => {
   serveTokenServices(bus, { settings, api });
   // The sidebar's active profile: session area, worker only, bound
   // to the server it was picked on.
-  const session = new SessionWorker({ activeProfile, defaultProfile: stored.defaultProfile, serverUrl: stored.serverUrl });
+  const session = new SessionWorker({
+    activeProfile,
+    defaultProfile: stored.defaultProfile,
+    serverUrl: stored.serverUrl,
+    instanceName: stored.instanceName,
+    unnamed: DEFAULT_INSTANCE_NAME,
+  });
   // The page sections read the window's active tab here and ask about it
   // only through the lookup gate.
   const page = new PageWorker({

@@ -100,7 +100,7 @@ function StatusPill({
 export interface SidebarHeaderProps {
   /** Opens settings in the panel: the gear, and the way out of a bad connection. */
   openSettings: () => void;
-  /** Whether settings show in place of the view: the header is not drawn then, only a bad connection's alert. */
+  /** Whether settings show in place of the view: nothing is drawn then (their server pages show its state). */
   settingsOpen: boolean;
   /** The gear, for focus to go back to when what opened settings is gone. */
   gearRef?: Ref<HTMLButtonElement>;
@@ -109,30 +109,27 @@ export interface SidebarHeaderProps {
 /**
  * The panel's header, over every screen but settings: the mark, the server
  * pill (the saved server and how its connection test answers) and the
- * gear, which opens settings. While settings show it is not drawn (their
- * Back bar tops the panel, as designed); a bad connection still says so
- * there, with no way to settings. A bad connection says so under the
- * header, with a way to settings.
+ * gear, which opens settings. A bad connection says so under the header,
+ * with a way to settings. While settings show none of it is drawn, the
+ * alert neither: their Back bar tops the panel, as designed, and their
+ * server pages show the connection's state.
  */
 export function SidebarHeader({ openSettings, settingsOpen, gearRef }: SidebarHeaderProps) {
   const session = useSession();
   const conn = useConnection();
+  if (settingsOpen) return null;
   const state = !conn.supported || conn.error ? 'unknown' : (conn.data ?? 'checking');
   const fix = conn.data && FIX[conn.data];
   const alert = fix && (
     <Alert variant="destructive" className="rounded-none border-x-0 border-t-0">
       <AlertDescription className="flex flex-wrap items-center gap-2">
         {fix}
-        {/* Settings already show while they are open: no way to them here then. */}
-        {!settingsOpen && (
-          <Button type="button" variant="outline" size="sm" onClick={() => openSettings()}>
-            Open settings
-          </Button>
-        )}
+        <Button type="button" variant="outline" size="sm" onClick={() => openSettings()}>
+          Open settings
+        </Button>
       </AlertDescription>
     </Alert>
   );
-  if (settingsOpen) return alert || null;
   return (
     <header className="flex min-w-0 flex-col">
       <div className="flex min-w-0 items-center gap-2 border-b border-border px-4 py-2.5">

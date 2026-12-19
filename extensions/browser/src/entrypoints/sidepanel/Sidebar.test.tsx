@@ -346,12 +346,15 @@ describe('sidebar', () => {
       expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Settings' }));
     });
 
-    it('while settings show, the connection alert offers no way to them; the alert stays', async () => {
+    it('while settings show, no connection alert is drawn (the server pages show their own state); Back brings it back', async () => {
       render(<Sidebar source={unreachable()} routes={memoryRouteStore()} switcher={memorySwitcherStore()} options={(close) => <><button type="button" onClick={close}>Back</button><p>options view</p></>} windowId={3} home={<p>capture form</p>} />);
       await openOptions();
+      expect(screen.getByText('options view')).toBeTruthy();
+      expect(screen.queryByText('Cannot reach the server.')).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
       expect(screen.queryByRole('button', { name: 'Open settings' })).toBeNull();
-      expect(screen.getByText('Cannot reach the server.')).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+      expect(screen.getByText('Cannot reach the server.')).toBeTruthy();
       expect(screen.getByRole('button', { name: 'Open settings' })).toBeTruthy();
     });
 

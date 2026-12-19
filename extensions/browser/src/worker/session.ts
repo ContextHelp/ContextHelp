@@ -13,6 +13,10 @@ export interface SessionStores {
   activeProfile: Store<PickedProfile | null>;
   defaultProfile: GuardedStore<string>;
   serverUrl: GuardedStore<string>;
+  /** The instance name set on the Servers page: what the panel names the saved server by. */
+  instanceName: GuardedStore<string>;
+  /** The name that means none is set: the install default, also what a cleared name field saves. */
+  unnamed: string;
 }
 
 /** The origin of a saved server URL; null for one that does not parse. */
@@ -35,13 +39,14 @@ function checkSlug(slug: unknown): string | null {
 }
 
 /**
- * The saved server as the panel names it: its host, with the port when set.
+ * The saved server's host, with the port when set; the panel's name for it
+ * while no instance name is set.
  * An address that is no URL ("example.com:8080") is named by what is left
  * once a scheme, credentials, path, query and fragment are cut, so neither
  * credentials nor a token in the query ever reach a page; null when no host
  * is left.
  */
-function serverName(url: string): string | null {
+function hostName(url: string): string | null {
   const raw = url.trim();
   try {
     const host = new URL(raw).host;
@@ -64,14 +69,18 @@ export class SessionWorker implements SessionService {
   constructor(private readonly stores: SessionStores) {}
 
   async get(): Promise<SessionView> {
-    const { activeProfile, defaultProfile, serverUrl } = this.stores;
+    const { activeProfile, defaultProfile, serverUrl, instanceName } = this.stores;
     const server = await serverUrl.read();
+    const named = await instanceName.read();
     const saved = await defaultProfile.read();
     await activeProfile.ready;
     const view: FieldView<string> = saved.ok ? { status: 'ok', value: saved.value.trim() } : { status: saved.cause };
     if (!server.ok) return { activeProfile: null, defaultProfile: view, server: null, serverUnknown: true };
     const fallback = saved.ok ? saved.value.trim() || null : null;
-    const name = serverName(server.value);
+    const host = hostName(server.value);
+    // Named as set on the Servers page; the host while no name is set (or it cannot be read).
+    const label = named.ok && named.value.trim() !== this.stores.unnamed ? named.value.trim() : '';
+    const name = host === null ? null : label || host;
     const serverOrigin = originOrNull(server.value);
     return {
       activeProfile: profileFor(activeProfile.get(), server.value) ?? fallback,

@@ -79,6 +79,8 @@ function world(defaultProfile: string) {
       activeProfile: stores.activeProfile,
       defaultProfile: stores.defaultProfile,
       serverUrl: stores.serverUrl,
+      instanceName: stores.instanceName,
+      unnamed: 'default',
     }),
     /** `profile`: what a stale sidebar might still put on the wire; the worker ignores it. */
     clip: async (profile?: string) =>

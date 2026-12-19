@@ -45,7 +45,7 @@ export interface SessionState {
   defaultProfile: string | null;
   /** The options default could not be read (no value to show). */
   defaultUnreadable: boolean;
-  /** The saved server as the panel names it (host, with its port when set); null: none known. */
+  /** The saved server as the panel names it (its instance name, else its host and port); null: none known. */
   server: string | null;
   /** No name, yet a server may be saved: the source says so, or the session could not be read. */
   serverUnknown: boolean;
