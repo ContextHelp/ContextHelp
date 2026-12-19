@@ -43,7 +43,7 @@ const STANCE_TOKENS = [
 ] as const;
 
 /** A ground: a token, or a token at an alpha over another ground. */
-type Ground = string | { token: string; alpha: number | 'tint'; over: Ground };
+type Ground = string | { token: string; alpha: number | 'tint' | 'tint-srgb'; over: Ground };
 
 interface Pair {
   what: string;
@@ -116,6 +116,8 @@ const PAIRS: Pair[] = [
     { what: 'stance face', fg: s, bg: '--background', min: MARK },
     { what: 'stance face', fg: s, bg: '--card', min: MARK },
     { what: 'picked stance face', fg: s, bg: { token: s, alpha: 'tint' as const, over: '--background' }, min: MARK },
+    // The side panel's dark picked tile: the stance colour laid over the ground at --stance-tint.
+    { what: 'picked stance face', fg: s, bg: { token: s, alpha: 'tint-srgb' as const, over: '--background' }, min: MARK },
     { what: 'swatch icon', fg: '--stance-foreground', bg: s, min: MARK },
   ]),
   { what: 'unset stance', fg: '--stance-none', bg: '--background', min: MARK },
@@ -140,11 +142,12 @@ function paint(g: Ground, vars: Map<string, string>): RGB {
     if (typeof g.over !== 'string') throw new Error('a tint goes over a token');
     return cssColor(`color-mix(in oklch, ${hex(vars, g.token)} ${hex(vars, '--stance-tint')}, ${hex(vars, g.over)})`);
   }
+  if (g.alpha === 'tint-srgb') return over(hex(vars, g.token), paint(g.over, vars), parseFloat(hex(vars, '--stance-tint')) / 100);
   return over(hex(vars, g.token), paint(g.over, vars), g.alpha);
 }
 
 const describeGround = (g: Ground): string =>
-  typeof g === 'string' ? g : `${g.token} @${g.alpha === 'tint' ? 'tint' : `${g.alpha * 100}%`} over ${describeGround(g.over)}`;
+  typeof g === 'string' ? g : `${g.token} @${typeof g.alpha === 'string' ? g.alpha : `${g.alpha * 100}%`} over ${describeGround(g.over)}`;
 
 describe.each(SCHEMES)('token pairs, %s theme', (scheme: Scheme) => {
   const vars = schemeVars(TOKENS, scheme);

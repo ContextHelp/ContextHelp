@@ -319,3 +319,43 @@ test('picker bar: opened again, it draws the stance style saved in options', asy
   await barOnly(page, cdp);
   await expect.poll(style).toBe('swatch');
 });
+
+/** An element's background as sRGB 0–255 channels, whichever form the browser computes it in. */
+const fillOf = (el: Element): number[] => {
+  const ctx = document.createElement('canvas').getContext('2d')!;
+  ctx.fillStyle = getComputedStyle(el).backgroundColor;
+  ctx.fillRect(0, 0, 1, 1);
+  return Array.from(ctx.getImageData(0, 0, 1, 1).data.slice(0, 3));
+};
+
+// Dark side panel: a picked face's tile is its stance colour at 20% laid
+// over the ground (#14181f), as the design paints it, for every stance.
+test('side panel form, dark: a picked tile is its stance colour at 20% over the ground', async ({ extension, server, site, page }) => {
+  await configure(extension, server);
+  await page.goto(site.article);
+  const panel = await openPanel(extension, page);
+  await panel.emulateMedia({ colorScheme: 'dark' });
+  await panel.getByRole('tab', { name: 'Page' }).click();
+  const stance = panel.getByRole('radiogroup', { name: 'Stance' });
+  const GROUND = [0x14, 0x18, 0x1f];
+  const DARK: Array<[string, number[]]> = [
+    ['Agree', [0x5b, 0xd3, 0x8a]],
+    ['Lean agree', [0x4f, 0xd1, 0xd6]],
+    ['Neutral', [0x7f, 0xa2, 0xf0]],
+    ['Lean disagree', [0xb3, 0x93, 0xe8]],
+    ['Disagree', [0xf0, 0x7a, 0x74]],
+  ];
+  for (const [n, [name, colour]] of DARK.entries()) {
+    const tile = stance.getByRole('radio', { name: `${n + 1} of 5, ${name}` });
+    await tile.click();
+    await panel.mouse.move(0, 0);
+    await expect(tile).toHaveAttribute('aria-checked', 'true');
+    const want = colour.map((c, i) => 0.2 * c + 0.8 * GROUND[i]);
+    await expect
+      .poll(async () => {
+        const got = await tile.evaluate(fillOf);
+        return Math.max(...got.map((g, i) => Math.abs(g - want[i])));
+      })
+      .toBeLessThanOrEqual(1);
+  }
+});

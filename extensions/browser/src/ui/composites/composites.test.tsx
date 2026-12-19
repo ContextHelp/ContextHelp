@@ -464,7 +464,7 @@ describe('StancePicker', () => {
     }
   });
 
-  it('in the panel the tiles fill with the surface; the picked tint mixes over white as the design draws it, for thumbs and for faces', () => {
+  it('in the panel the tiles fill with the surface; the picked tint mixes over white, and in dark lies over the ground, as the design draws it, for thumbs and for faces', () => {
     for (const style of ['thumbs', 'face'] as const) {
       const { unmount } = render(
         <StanceStyleProvider value={style}>
@@ -475,6 +475,7 @@ describe('StancePicker', () => {
         const cls = i.className.split(/\s+/);
         expect(cls).toContain('bg-card');
         expect(cls).toContain('data-[state=on]:bg-[color-mix(in_oklch,var(--exo-rating-stroke)_var(--stance-tint),var(--secondary))]');
+        expect(cls).toContain('dark:data-[state=on]:bg-[color-mix(in_srgb,var(--exo-rating-stroke)_var(--stance-tint),var(--background))]');
         expect(cls.filter((c) => c.startsWith('data-[state=on]:bg-'))).toHaveLength(1);
       }
       unmount();
