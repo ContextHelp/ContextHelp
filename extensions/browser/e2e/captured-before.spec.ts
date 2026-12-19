@@ -78,6 +78,19 @@ test('a page captured from the panel shows as captured before when the panel ope
   await expect(captures).toContainText('page');
   await expect(captures).toContainText(site.article);
   await expect(banner.getByRole('button', { name: '@person.ada' })).toBeVisible();
+  // As drawn: 1px line and 12px padding, so the title's 18px line starts 13px in; the summary 10px under it;
+  // "Hide details" ends at the padding's edge (its text, not a padded box).
+  const at = await banner.evaluate((b) => {
+    const box = b.getBoundingClientRect();
+    const title = b.querySelector('[aria-level="2"]')!.getBoundingClientRect();
+    const summary = b.querySelector('p')!.getBoundingClientRect();
+    const hide = Array.from(b.querySelectorAll('button')).find((x) => x.textContent?.startsWith('Hide details'))!;
+    const range = document.createRange();
+    range.selectNodeContents(hide);
+    const text = range.getBoundingClientRect();
+    return { title: title.top - box.top, summary: summary.top - box.top, hideRight: box.right - text.right };
+  });
+  expect(at).toEqual({ title: 13, summary: 41, hideRight: 13 });
   await picture(panel, info, 'Page-tab-seen-before-detail-expanded-captures-mentions-related');
 
   // Update sends the page again under the same key: still one object.

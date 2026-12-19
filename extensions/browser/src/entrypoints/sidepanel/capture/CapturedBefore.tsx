@@ -83,7 +83,9 @@ export function CapturedBefore({ object, total, keyed, now }: CapturedBeforeProp
       aria-controls={open ? `${ids}-details` : undefined}
       className={cn(
         'gap-1 px-1 has-[>svg]:px-1 text-success hover:bg-raised hover:text-success active:bg-raised',
-        open ? 'h-auto min-h-6 py-0 text-label' : 'h-8 text-small/4',
+        // Open, in the title row: its 24px hit height overhangs by 4px each way (the row keeps the
+        // title's 18px line) and the text ends at the banner's padding, as drawn.
+        open ? '-my-1 h-auto min-h-6 px-0 py-0 text-label has-[>svg]:px-0' : 'h-8 text-small/4',
       )}
       onClick={() => {
         toggled.current = true;
