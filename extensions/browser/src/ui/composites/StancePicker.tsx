@@ -103,8 +103,9 @@ export const STANCE_ITEMS: RatingItem[] = STANCES.map((s) => ({ value: s, label:
  * picked one on the info fill with a 2px line in the ring colour and a
  * semibold label, no ring or bar of the control's own. Preview cells
  * 32x32 r8 with the line and 16px icons (thumbs on white, faces and emoji
- * on the surface); swatch cells 32x24 r6 with 14px icons; Icon and label
- * cells py 6 / px 12 on the stance at 15%, icon over a 12/16 label. The
+ * on the surface; each emoji in a 1em text box centred in the cell, the
+ * glyph running past the box's end, so it sits right of centre as drawn);
+ * swatch cells 32x24 r6 with 14px icons; Icon and label cells py 6 / px 12 on the stance at 15%, icon over a 12/16 label. The
  * picker's tile rule reaches the preview cells too (height auto, padding),
  * so every cell size is set here.
  */
@@ -117,7 +118,7 @@ export const STANCE_STYLE_PICKER_CLASSES = {
     '[&_[data-slot=rating-preview]]:max-w-full [&_[data-slot=rating-preview]]:flex-wrap [&_[data-slot=rating-preview]]:justify-center [&_[data-slot=rating-preview]]:gap-1',
     '[&_[data-slot=rating-preview]>[data-slot=rating-item]]:size-8 [&_[data-slot=rating-preview]>[data-slot=rating-item]]:min-w-8 [&_[data-slot=rating-preview]>[data-slot=rating-item]]:gap-0 [&_[data-slot=rating-preview]>[data-slot=rating-item]]:rounded-md [&_[data-slot=rating-preview]>[data-slot=rating-item]]:border-border [&_[data-slot=rating-preview]>[data-slot=rating-item]]:p-0',
     '[&_[data-slot=rating-preview]_svg]:size-4',
-    '[&_[data-slot=rating-preview][data-appearance=thumbs]>[data-slot=rating-item]]:bg-raised [&_[data-slot=rating-preview][data-appearance=face]>[data-slot=rating-item]]:bg-card [&_[data-slot=rating-preview][data-appearance=emoji]>[data-slot=rating-item]]:bg-card [&_[data-slot=rating-preview][data-appearance=emoji]>[data-slot=rating-item]]:text-[16px]/[20px]',
+    '[&_[data-slot=rating-preview][data-appearance=thumbs]>[data-slot=rating-item]]:bg-raised [&_[data-slot=rating-preview][data-appearance=face]>[data-slot=rating-item]]:bg-card [&_[data-slot=rating-preview][data-appearance=emoji]>[data-slot=rating-item]]:bg-card [&_[data-slot=rating-preview][data-appearance=emoji]>[data-slot=rating-item]]:text-[16px]/[20px] [&_[data-slot=rating-preview][data-appearance=emoji]_[data-part=icon]]:w-[1em] [&_[data-slot=rating-preview][data-appearance=emoji]_[data-part=icon]]:whitespace-nowrap',
     '[&_[data-slot=rating-preview][data-appearance=swatch]>[data-slot=rating-item]]:h-6 [&_[data-slot=rating-preview][data-appearance=swatch]>[data-slot=rating-item]]:rounded-[6px] [&_[data-slot=rating-preview][data-appearance=swatch]>[data-slot=rating-item]]:border-0 [&_[data-slot=rating-preview][data-appearance=swatch]_svg]:size-3.5',
     '[&_[data-slot=rating-preview][data-appearance=icon-label]>[data-slot=rating-item]]:size-auto [&_[data-slot=rating-preview][data-appearance=icon-label]>[data-slot=rating-item]]:flex-col [&_[data-slot=rating-preview][data-appearance=icon-label]>[data-slot=rating-item]]:gap-1 [&_[data-slot=rating-preview][data-appearance=icon-label]>[data-slot=rating-item]]:px-3 [&_[data-slot=rating-preview][data-appearance=icon-label]>[data-slot=rating-item]]:py-1.5 [&_[data-slot=rating-preview][data-appearance=icon-label]>[data-slot=rating-item]]:bg-[color-mix(in_srgb,var(--exo-rating-stroke)_15%,transparent)]',
     '[&_[data-slot=rating-preview]_[data-part=label]]:text-label [&_[data-slot=rating-preview]_[data-part=label]]:font-medium',

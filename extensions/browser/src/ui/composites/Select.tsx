@@ -63,7 +63,7 @@ export function Select({ id, value, options, onValueChange, disabled, className,
         aria-describedby={aria['aria-describedby']}
         aria-busy={aria['aria-busy'] || undefined}
         className={cn(
-          'group flex w-full min-w-0 items-center gap-2 rounded-md border border-input bg-muted px-3 py-2.5 text-left text-body/[18px] text-foreground outline-none',
+          'group flex w-full min-w-0 items-start gap-2 rounded-md border border-input bg-muted px-3 py-2.5 text-left text-body/[18px] text-foreground outline-none',
           'focus-visible:focus-ring data-[state=open]:border-ring data-[state=open]:bg-secondary',
           // Open, the design's 1.5px edge, 41px tall. Chrome snaps a 1.5px border to one device pixel at 1x: a 1px border and a 0.5px inset line inside it, half a pixel more padding each side.
           'data-[state=open]:py-[10.5px] data-[state=open]:shadow-[inset_0_0_0_0.5px_var(--ring)]',
@@ -74,8 +74,8 @@ export function Select({ id, value, options, onValueChange, disabled, className,
         <span className="min-w-0 grow basis-0 truncate">
           <SelectPrimitive.Value />
         </span>
-        {/* Closed, the design's 12px chevron; open, its text triangle. */}
-        <SelectPrimitive.Icon className="flex shrink-0 items-center">
+        {/* Closed, the design's 12px chevron; open, its text triangle. Both at the top of the text line: the design's row sets no cross-axis alignment. */}
+        <SelectPrimitive.Icon className="flex shrink-0">
           <ChevronDown aria-hidden strokeWidth={2.6} className="size-3 text-muted-foreground group-data-[state=open]:hidden" />
           <span
             data-slot="select-open-mark"

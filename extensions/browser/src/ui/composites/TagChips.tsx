@@ -1,4 +1,4 @@
-import { Check, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { Badge } from '../primitives/badge';
 
@@ -21,8 +21,25 @@ export interface TagChipsProps {
   className?: string;
 }
 
-/** The check in place of the design's '✓ ': 12px, sitting on the text line, a space's width after it. */
-const CHIP_CHECK = 'mr-[2px] inline-block size-3 align-[-2px]';
+/**
+ * The design's '✓ ' in Inter, drawn: the bundled Inter subsets carry no
+ * U+2713 (a system face would draw it taller and heavier). Inter's own ✓
+ * outline (regular, text size; 2048 units to the em) in a box as wide as
+ * the ✓ and a space (1811 + 576 units) and as tall as Inter's line (ascent
+ * 1984 + descent 494), set on the baseline like the glyph it stands for.
+ */
+function ChipCheck() {
+  return (
+    <svg
+      data-slot="chip-check"
+      aria-hidden="true"
+      viewBox="0 0 2387 2478"
+      className="inline-block h-[1.21em] w-[1.1655em] align-[-0.2412em]"
+    >
+      <path d="M222 1315L339 1195L720 1569L1510 783L1631 902L720 1811Z" fill="currentColor" />
+    </svg>
+  );
+}
 
 /** Tags and mentions as chips: suggested ones accept or dismiss in one click each. */
 export function TagChips({ chips, label, onAccept, onDismiss, onRemove, className }: TagChipsProps) {
@@ -50,8 +67,7 @@ export function TagChips({ chips, label, onAccept, onDismiss, onRemove, classNam
                   aria-label={`Add ${c.value}`}
                   onClick={() => onAccept(c.value)}
                 >
-                  {/* The bundled Inter subsets have no U+2713 (a system face would draw it taller and heavier): drawn at the design glyph's size and stroke. */}
-                  <Check data-slot="chip-check" aria-hidden className={CHIP_CHECK} strokeWidth={2.2} />
+                  <ChipCheck />
                   {c.value}
                 </button>
               ) : (

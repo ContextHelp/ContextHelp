@@ -609,6 +609,16 @@ describe('ProfileSwitcher', () => {
     expect(trigger().textContent).toBe('Saving towork');
   });
 
+  // The button primitive pads any button holding an icon 12px each side
+  // (has-[>svg]:px-3), which outranks plain pl/pr: the design's 10 / 8 are
+  // set under the same condition so they apply.
+  it("pads the design's 10px before the lines and 8px after the chevron, past the icon-button padding", () => {
+    render(<ProfileSwitcher profiles={PROFILES} active="work" onSelect={() => {}} server="h" />);
+    const c = (trigger().getAttribute('class') ?? '').split(/\s+/);
+    expect(c).toEqual(expect.arrayContaining(['gap-2', 'pl-2.5', 'pr-2', 'has-[>svg]:pl-2.5', 'has-[>svg]:pr-2']));
+    expect(trigger().querySelector('svg.lucide-chevron-down')!.getAttribute('class')).toContain('size-3.5');
+  });
+
   it('a profile the server no longer lists still shows as the target', () => {
     render(<ProfileSwitcher profiles={PROFILES} active="gone" onSelect={() => {}} server="h" />);
     expect(trigger().textContent).toBe('Saving toh › gone');
@@ -864,16 +874,24 @@ describe('TagChips: a suggested chip as the design draws it', () => {
   });
 
   // The bundled Inter subsets carry no U+2713: a text '✓' falls back to a
-  // system face, taller and heavier than the design's. The check is drawn
-  // at the design glyph's size: 12px, Inter's regular stroke at 12px.
-  it("draws the ✓ as a 12px check at Inter's regular stroke, not a text glyph", () => {
+  // system face, taller and heavier than the design's. The check is Inter's
+  // own ✓ outline (regular, text size), filled, in a box one em-advance of
+  // the ✓ plus a space wide and one Inter line tall, sitting on the baseline.
+  it("draws the ✓ as Inter's own check glyph followed by a space, not a stroked icon", () => {
     suggested();
     const add = screen.getByRole('button', { name: 'Add #reading' });
     const check = add.querySelector('svg[data-slot=chip-check]');
     expect(check).not.toBeNull();
     expect(check!.getAttribute('aria-hidden')).toBe('true');
-    expect(check!.getAttribute('class')?.split(/\s+/)).toEqual(expect.arrayContaining(['size-3']));
-    expect(check!.getAttribute('stroke-width')).toBe('2.2');
+    expect(check!.getAttribute('viewBox')).toBe('0 0 2387 2478');
+    expect(check!.getAttribute('stroke-width')).toBeNull();
+    expect(check!.getAttribute('class')?.split(/\s+/)).toEqual(
+      expect.arrayContaining(['inline-block', 'h-[1.21em]', 'w-[1.1655em]', 'align-[-0.2412em]']),
+    );
+    expect(check!.getAttribute('class')).not.toMatch(/\b(size-3|mr-)/);
+    const glyph = check!.querySelector('path')!;
+    expect(glyph.getAttribute('d')).toBe('M222 1315L339 1195L720 1569L1510 783L1631 902L720 1811Z');
+    expect(glyph.getAttribute('fill')).toBe('currentColor');
     expect(add.querySelectorAll('svg')).toHaveLength(1);
   });
 
@@ -1185,6 +1203,18 @@ describe('Select', () => {
     const c = (screen.getByRole('combobox', { name: 'Pipeline' }).getAttribute('class') ?? '').split(/\s+/);
     expect(c).toEqual(expect.arrayContaining(['py-2.5', 'text-body/[18px]', 'border']));
     expect(c).not.toContain('text-body');
+  });
+
+  // The design's field row is a flex row with no cross-axis alignment: the
+  // 12px chevron and the open ▴ sit at the top of the 18px text line.
+  it('the chevron and the open ▴ sit at the top of the text line, not centred on it', () => {
+    render(<Pick />);
+    const trigger = screen.getByRole('combobox', { name: 'Pipeline' });
+    const c = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/);
+    expect(c(trigger)).toContain('items-start');
+    expect(c(trigger)).not.toContain('items-center');
+    const icon = trigger.querySelector('svg')!.parentElement!;
+    expect(c(icon)).not.toContain('items-center');
   });
 
   it('closed, the trigger is edged in the field-edge colour, as typing fields are; not the light line', () => {

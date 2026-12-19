@@ -942,6 +942,20 @@ describe('Stance style', () => {
     }
   });
 
+  // The design sets each emoji in a 1em (16px) text box centred in its cell;
+  // the glyph is wider than its box and runs past its end, so it sits 2px
+  // right of the cell's centre. A box as wide as the glyph would centre it.
+  it("the Emoji preview's glyph box is 1em wide, its glyph running past the end as drawn", async () => {
+    await onPage('Defaults');
+    const tile = within(styles()).getByRole('radio', { name: '4 of 5, Emoji' });
+    expect(tile.className.split(/\s+/)).toEqual(
+      expect.arrayContaining([
+        '[&_[data-slot=rating-preview][data-appearance=emoji]_[data-part=icon]]:w-[1em]',
+        '[&_[data-slot=rating-preview][data-appearance=emoji]_[data-part=icon]]:whitespace-nowrap',
+      ]),
+    );
+  });
+
   it('shows the saved style and draws the stance defaults in it', async () => {
     mockValues.set(KEY, 'swatch');
     await onPage('Defaults');
