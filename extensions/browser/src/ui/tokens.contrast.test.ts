@@ -74,11 +74,12 @@ const PAIRS: Pair[] = [
   { what: 'text on a hovered row', fg: '--accent-foreground', bg: '--accent', min: TEXT },
   { what: 'secondary text on a hovered row', fg: '--muted-foreground', bg: '--accent', min: TEXT },
   { what: 'text on a pressed row', fg: '--accent-foreground', bg: '--accent-pressed', min: TEXT },
-  // The design's secondary text is too light for the pressed fill and the
-  // raised details panel: those surfaces draw the stronger secondary token.
+  // The design's secondary text is too light for the pressed fill: pressed
+  // rows draw the stronger secondary token. The raised details panel draws
+  // the raised token (the design's value light, the stronger value dark).
   { what: 'secondary text on a pressed row', fg: '--muted-foreground-strong', bg: '--accent-pressed', min: TEXT },
   { what: 'secondary text on a hovered row (strong)', fg: '--muted-foreground-strong', bg: '--accent', min: TEXT },
-  { what: 'secondary text on the raised details panel', fg: '--muted-foreground-strong', bg: '--raised', min: TEXT },
+  { what: 'secondary text on the raised details panel', fg: '--muted-foreground-raised', bg: '--raised', min: TEXT },
   { what: 'selected segment', fg: '--foreground', bg: '--raised', min: TEXT },
   // The selected kind tab's underline, on its raised fill and on the list beside it.
   { what: 'selected segment underline', fg: '--primary-strong', bg: '--raised', min: MARK },
@@ -172,10 +173,25 @@ describe("the design's secondary text", () => {
   it.each(UNDER.map(([scheme, bg]) => {
     const vars = schemeVars(TOKENS, scheme);
     const r = contrast(rgb(hex(vars, '--muted-foreground')), rgb(hex(vars, bg)));
-    return [`${scheme}: --muted-foreground on ${bg} ${ratio(r)} is under 4.5, so it uses --muted-foreground-strong`, r] as const;
+    return [`${scheme}: --muted-foreground on ${bg} ${ratio(r)} is under 4.5, so it draws the stronger value`, r] as const;
   }))('%s', (_title, r) => {
     expect(r).toBeLessThan(TEXT);
   });
+  // Light, the design's value passes on the raised panel, so the panel keeps it.
+  const lightRaised = (() => {
+    const vars = schemeVars(TOKENS, 'light');
+    return contrast(rgb(hex(vars, '--muted-foreground')), rgb(hex(vars, '--raised')));
+  })();
+  it(`light: --muted-foreground on --raised ${ratio(lightRaised)} passes, so the raised panel keeps it`, () => {
+    expect(lightRaised).toBeGreaterThanOrEqual(TEXT);
+  });
+  it.each(SCHEMES.map((scheme) => [scheme, scheme === 'light' ? '--muted-foreground' : '--muted-foreground-strong'] as const))(
+    '%s: --muted-foreground-raised equals %s',
+    (scheme, token) => {
+      const vars = schemeVars(TOKENS, scheme);
+      expect(hex(vars, '--muted-foreground-raised').toLowerCase()).toBe(hex(vars, token).toLowerCase());
+    },
+  );
 });
 
 // The surface state fills are four different colours in each theme, and

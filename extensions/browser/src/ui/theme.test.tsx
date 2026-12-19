@@ -118,6 +118,7 @@ describe('theme', () => {
     ['bg-raised', 'background-color', '#ffffff'],
     ['text-muted-foreground', 'color', '#5b6470'],
     ['text-muted-foreground-strong', 'color', '#566070'],
+    ['text-muted-foreground-raised', 'color', '#5b6470'],
     ['bg-accent-pressed', 'background-color', '#dedbd2'],
     ['bg-disabled', 'background-color', '#e6e4db'],
     ['text-disabled-foreground', 'color', '#9a978b'],

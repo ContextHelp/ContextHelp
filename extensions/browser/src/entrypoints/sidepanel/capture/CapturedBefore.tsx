@@ -51,8 +51,8 @@ export interface CapturedBeforeProps {
   now?: number;
 }
 
-/** Secondary text on the raised details panel: the stronger token (the design's is under 4.5:1 there, dark). */
-const ON_PANEL = 'text-muted-foreground-strong';
+/** Secondary text on the raised details panel: the design's value light, the stronger value dark (the design's is under 4.5:1 there). */
+const ON_PANEL = 'text-muted-foreground-raised';
 const SUB = `text-label font-semibold ${ON_PANEL}`;
 
 /**
