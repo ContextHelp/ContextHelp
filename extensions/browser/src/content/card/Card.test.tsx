@@ -800,6 +800,14 @@ describe('preview', () => {
     for (const el of previews(w.root())) expect(el.className).toContain('bg-stance-none');
   });
 
+  it('the band has square ends, as drawn: no rounding', async () => {
+    w = world('neutral');
+    select();
+    await release();
+    expect(previews(w.root()).length).toBeGreaterThan(0);
+    for (const el of previews(w.root())) expect(el.className).not.toMatch(/\brounded/);
+  });
+
   it('never carries a colour literal', async () => {
     w = world('agree');
     select();
