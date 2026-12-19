@@ -77,7 +77,8 @@ export function ChipInput({ label, values, onChange, placeholder, accept = (s) =
                 aria-label={`Remove ${v}`}
                 disabled={disabled}
                 // The design's mark: a space and × in the chip's own type, drawn so the chip still reads as its name.
-                className="shrink-0 rounded-sm text-label leading-4 whitespace-pre text-foreground outline-none before:content-['_×'] hover:bg-accent focus-visible:focus-ring disabled:text-disabled-foreground"
+                // An empty 24px square centred on it takes the clicks; nothing of it is drawn.
+                className="relative shrink-0 rounded-sm text-label leading-4 whitespace-pre text-foreground outline-none before:content-['_×'] after:absolute after:top-1/2 after:left-1/2 after:size-6 after:-translate-1/2 after:content-[''] hover:bg-accent focus-visible:focus-ring disabled:text-disabled-foreground"
                 onClick={() => {
                   // Focus moves to the next chip's remove button, else the previous one, else the field.
                   const buttons = [...(root.current?.querySelectorAll<HTMLButtonElement>('li button') ?? [])];
