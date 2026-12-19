@@ -3,15 +3,16 @@ import { expect, test } from './fixtures';
 import { settingsPage, settingsRoot } from './settings';
 
 // The theme as the built extension draws it, light and dark (the OS
-// scheme): the page and ink colours, the bundled faces, and the primary
-// and secondary buttons at rest, hovered, pressed and focused by keyboard.
-// The page and ink are pinned, a smoke check that the dark scheme applies;
+// scheme): no page colour of its own (the browser's ground shows), the
+// ink colour, the bundled faces, and the primary and secondary buttons at
+// rest, hovered, pressed and focused by keyboard. The ink is pinned, a
+// smoke check that the dark scheme applies;
 // every state is checked against the token it should paint, read from the
 // page, so tokens.css stays the one place values are written.
 
 const PAGE = {
-  light: { page: 'rgb(251, 250, 246)', ink: 'rgb(27, 36, 48)' },
-  dark: { page: 'rgb(20, 24, 31)', ink: 'rgb(232, 236, 241)' },
+  light: { ink: 'rgb(27, 36, 48)' },
+  dark: { ink: 'rgb(232, 236, 241)' },
 } as const;
 
 /** The colour `token` computes to on `page`, as the browser writes a paint. */
@@ -43,7 +44,7 @@ async function optionsIn(
 for (const scheme of ['light', 'dark'] as const) {
   const want = PAGE[scheme];
 
-  test(`${scheme}: page and ink from the tokens, the bundled faces loaded`, async ({ extension }) => {
+  test(`${scheme}: no page colour of its own, ink from the tokens, the bundled faces loaded`, async ({ extension }) => {
     const remoteFonts: string[] = [];
     extension.context.on('request', (r) => {
       if (r.resourceType() === 'font' && !r.url().startsWith('chrome-extension:')) remoteFonts.push(r.url());
@@ -51,9 +52,16 @@ for (const scheme of ['light', 'dark'] as const) {
     const options = await optionsIn(extension, scheme);
     const body = await options.evaluate(() => {
       const cs = getComputedStyle(document.body);
-      return { bg: cs.backgroundColor, color: cs.color, font: cs.fontFamily };
+      const root = getComputedStyle(document.documentElement);
+      return { bg: cs.backgroundColor, rootBg: root.backgroundColor, scheme: root.colorScheme, color: cs.color, font: cs.fontFamily };
     });
-    expect(body).toEqual({ bg: want.page, color: want.ink, font: '"Inter Variable", system-ui, sans-serif' });
+    expect(body).toEqual({
+      bg: 'rgba(0, 0, 0, 0)',
+      rootBg: 'rgba(0, 0, 0, 0)',
+      scheme: 'light dark',
+      color: want.ink,
+      font: '"Inter Variable", system-ui, sans-serif',
+    });
     // The faces ship with the extension: declared by its own stylesheet,
     // loaded from its own files; no font is fetched from anywhere else.
     const faces = await options.evaluate(async () => {
