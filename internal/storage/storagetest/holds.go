@@ -180,6 +180,14 @@ func testObligationStore(t *testing.T, drv storage.StorageDriver) {
 	if err := obs.Save(ctx, dup); !errors.Is(err, storage.ErrObligationIDReused) {
 		t.Fatalf("Save with different hash err = %v, want ErrObligationIDReused", err)
 	}
+	testObligationOrigins(t, obs, rec)
+}
+
+// testObligationOrigins checks the owner's id space against rec, an
+// authority record already saved.
+func testObligationOrigins(t *testing.T, obs storage.ObligationStore, rec *storage.ObligationRecord) {
+	ctx := context.Background()
+	const authority, owner = storage.ObligationOriginAuthority, storage.ObligationOriginOwner
 
 	// The owner's id space is its own: the authority's id is not found
 	// there, and the owner sending the same id with another body stores
@@ -198,7 +206,7 @@ func testObligationStore(t *testing.T, drv storage.StorageDriver) {
 	if err := obs.Save(ctx, mine); err != nil {
 		t.Fatalf("owner Save of an id the authority used: %v", err)
 	}
-	got, err = obs.Get(ctx, owner, rec.ID)
+	got, err := obs.Get(ctx, owner, rec.ID)
 	if err != nil || got.Kind != "erase" || got.RequestSHA256 != "sha256:ccc" || got.Origin != owner {
 		t.Fatalf("owner Get = (%+v, %v)", got, err)
 	}

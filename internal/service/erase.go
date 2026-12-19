@@ -151,21 +151,7 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 	}
 
 	if opts.Tombstone && drv.Tombstones() != nil {
-		src := opts.Source
-		if src == "" {
-			src = defaultOperatorSource
-		}
-		erasedBy := opts.ErasedBy
-		if erasedBy == "" {
-			erasedBy = src
-		}
-		if err := drv.Tombstones().Put(ctx, &storage.ErasureTombstone{
-			SourceKey:    sourceKey,
-			Source:       src,
-			ObligationID: opts.ObligationID,
-			ErasedAt:     time.Now().UTC(),
-			ErasedBy:     erasedBy,
-		}); err != nil {
+		if err := writeTombstone(ctx, drv.Tombstones(), sourceKey, opts); err != nil {
 			return nil, fmt.Errorf("erase by source %q: write tombstone: %w", sourceKey, err)
 		}
 		res.TombstoneWritten = true
@@ -173,6 +159,26 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 
 	s.logErasureAudit(ctx, opts, res)
 	return res, nil
+}
+
+// writeTombstone records that sourceKey was erased, by opts.Source
+// (the operator when empty) and opts.ErasedBy (the source when empty).
+func writeTombstone(ctx context.Context, tombs storage.TombstoneStore, sourceKey string, opts EraseBySourceOptions) error {
+	src := opts.Source
+	if src == "" {
+		src = defaultOperatorSource
+	}
+	erasedBy := opts.ErasedBy
+	if erasedBy == "" {
+		erasedBy = src
+	}
+	return tombs.Put(ctx, &storage.ErasureTombstone{
+		SourceKey:    sourceKey,
+		Source:       src,
+		ObligationID: opts.ObligationID,
+		ErasedAt:     time.Now().UTC(),
+		ErasedBy:     erasedBy,
+	})
 }
 
 // erasedPages names the pages whose set notes an erasure deletes: the
