@@ -1,4 +1,3 @@
-import { ChevronRight } from 'lucide-react';
 import { useId, type ComponentProps } from 'react';
 import { cn } from '../lib/cn';
 
@@ -10,8 +9,8 @@ export interface NavCardProps extends Omit<ComponentProps<'button'>, 'title' | '
 
 /**
  * A row that opens a page (the settings root): title, a summary line and a
- * chevron, the whole card one button. Its name is the title; the summary is
- * its description.
+ * chevron (the design's '›' text at 16/20, not an icon), the whole card one
+ * button. Its name is the title; the summary is its description.
  */
 export function NavCard({ title, summary, className, ...props }: NavCardProps) {
   const id = useId();
@@ -35,7 +34,9 @@ export function NavCard({ title, summary, className, ...props }: NavCardProps) {
           {summary}
         </span>
       </span>
-      <ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
+      <span aria-hidden="true" className="shrink-0 text-title/5 text-muted-foreground">
+        ›
+      </span>
     </button>
   );
 }
