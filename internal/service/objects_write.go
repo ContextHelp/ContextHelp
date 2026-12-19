@@ -218,6 +218,9 @@ func (s *Service) patchWrite(ctx context.Context, obj *storage.KnowledgeObject, 
 // write-back). Nothing of the row reaches the caller; the caller has
 // read seen, so the object is one it sees.
 func (s *Service) writeTarget(ctx context.Context, seen *storage.KnowledgeObject) (*storage.KnowledgeObject, storage.StorageDriver, error) {
+	if err := s.refuseAuthorityRow(ctx, seen); err != nil {
+		return nil, nil, err
+	}
 	if !restrictedCaller(ctx) {
 		return seen, s.Store(ctx), nil
 	}
@@ -371,7 +374,11 @@ func (s *Service) ReprocessObject(ctx context.Context, id, step string) (*storag
 	if !slices.Contains(jobs.ReprocessSteps, step) {
 		return nil, fmt.Errorf("step %q: %w", step, jobs.ErrUnknownReprocessStep)
 	}
-	if _, err := s.Store(ctx).Objects().Get(ctx, id); err != nil {
+	obj, err := s.Store(ctx).Objects().Get(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.refuseAuthorityRow(ctx, obj); err != nil {
 		return nil, err
 	}
 	return s.enqueueReprocessAdmitted(ctx, t, id, step)

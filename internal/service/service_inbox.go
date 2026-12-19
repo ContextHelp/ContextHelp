@@ -62,6 +62,9 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 	if err != nil {
 		return nil, err
 	}
+	if err := storage.RefuseAuthorityLabel(ctx, storage.LabelField{Name: "source", Value: req.Source}); err != nil {
+		return nil, fmt.Errorf("capture to inbox: %w", err)
+	}
 	key := idempotencyKeyOf(ctx, req.IdempotencyKey)
 	// A replayed note (same key, same principal) answers the note the
 	// first attempt stored: a response lost in transit after the store

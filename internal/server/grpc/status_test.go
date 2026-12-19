@@ -2,6 +2,7 @@ package grpc_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"google.golang.org/grpc/codes"
@@ -73,5 +74,19 @@ func TestSearchRPCsAnswerInvalidArgumentForBadQuery(t *testing.T) {
 				t.Fatalf("code = %v, want InvalidArgument (err: %v)", code, err)
 			}
 		})
+	}
+}
+
+// Analyze naming the access authority's source is PermissionDenied
+// NOT_AUTHORITY, as it is 403 NOT_AUTHORITY on HTTP.
+func TestAnalyzeRefusesTheAuthoritySource(t *testing.T) {
+	_, conn := newTestServer(t)
+	for _, src := range []string{"bos", "bos://core.documents/x"} {
+		_, err := pb.NewAnalyzeServiceClient(conn).Analyze(context.Background(), &pb.AnalyzeRequest{
+			Content: "forged record", Type: "text", Source: src, Raw: true,
+		})
+		if code := status.Code(err); code != codes.PermissionDenied || !strings.Contains(err.Error(), "NOT_AUTHORITY") {
+			t.Fatalf("source %q: err = %v, want PermissionDenied NOT_AUTHORITY", src, err)
+		}
 	}
 }

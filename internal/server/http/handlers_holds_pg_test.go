@@ -17,3 +17,7 @@ import (
 func TestHoldAuthority_Postgres(t *testing.T) {
 	RunHoldAuthoritySuite(t, httpserver.FreshPostgres)
 }
+
+func TestAuthorityLabel_Postgres(t *testing.T) {
+	RunAuthorityLabelSuite(t, httpserver.FreshPostgres)
+}

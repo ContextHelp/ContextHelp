@@ -62,7 +62,9 @@ func (t errorTable) with(rules ...errorRule) errorTable {
 
 // write answers err in this order: a read refused because no viewer was
 // attached (a transport bug) is a 500; a read the viewer's scope
-// refused is 403 NOT_SHARED; then the route's own rules; anything else
+// refused is 403 NOT_SHARED; a caller acting as the access authority
+// without being it (storage.ErrNotAuthority) is 403 NOT_AUTHORITY; then
+// the route's own rules; anything else
 // is a 500 with the route's code. An admission refusal is answered the
 // same on every route (429 or 503 with Retry-After) before the route's
 // rules. A 500 never carries the error text:
@@ -75,6 +77,9 @@ func (t errorTable) write(w http.ResponseWriter, r *http.Request, err error) {
 		return
 	case errors.Is(err, storage.ErrRestrictedViewer):
 		WriteError(w, http.StatusForbidden, CodeNotShared, notSharedMessage)
+		return
+	case errors.Is(err, storage.ErrNotAuthority):
+		WriteError(w, http.StatusForbidden, CodeNotAuthority, err.Error())
 		return
 	}
 	if writeAdmissionRefusal(w, err) {

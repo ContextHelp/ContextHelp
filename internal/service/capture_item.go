@@ -225,6 +225,10 @@ func (s *Service) captureItem(ctx context.Context, t admitTicket, req AnalyzeReq
 	if err := validateItem(item, principal); err != nil {
 		return ItemResult{}, fmt.Errorf("capture item: %w", err)
 	}
+	// The list object is sourced at the list's URL and keyed on it.
+	if err := storage.RefuseAuthorityLabel(ctx, storage.LabelField{Name: "list.url", Value: item.List.URL}); err != nil {
+		return ItemResult{}, fmt.Errorf("capture item: %w", err)
+	}
 	req.SourceKey = ItemSource(item.Source, item.List.URL, req.Content)
 	if req.Encrypt || strings.TrimSpace(req.EncryptScope) != "" {
 		req.Data, req.SourceTitle, req.Source = nil, "", item.List.URL

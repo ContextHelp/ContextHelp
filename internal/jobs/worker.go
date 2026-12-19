@@ -1951,6 +1951,13 @@ func (p *WorkerPool) fanOutItems(ctx context.Context, scope string, items []map[
 			continue
 		}
 		source, _ := item["source"].(string)
+		// An item names its own source (a feed's link, a record's
+		// field): one labelled as an access authority record is not
+		// enqueued, so no item stores itself as the authority's.
+		if err := storage.RefuseAuthorityLabel(ctx, storage.LabelField{Name: "source", Value: source}); err != nil {
+			slog.Warn("jobs: fanOut item refused", "err", err)
+			continue
+		}
 		itemPipeline, _ := item["pipeline"].(string)
 		if itemPipeline == "" {
 			itemPipeline = "feed.ingest"

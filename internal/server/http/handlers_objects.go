@@ -61,7 +61,6 @@ var objectErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
 	{name: "ErrNotFound", is: []error{storage.ErrNotFound}, status: http.StatusNotFound, code: CodeNotFound, message: "object not found"},
 	{name: "ErrObjectHeld", is: []error{storage.ErrObjectHeld}, status: http.StatusConflict, code: "hold_in_force"},
 	{name: "ErrSourceErased", is: []error{storage.ErrSourceErased}, status: http.StatusGone, code: "source_erased"},
-	{name: "ErrNotAuthority", is: []error{service.ErrNotAuthority}, status: http.StatusForbidden, code: CodeNotAuthority},
 }}
 
 // eraseErrors is DELETE /objects/by-source's table: an erase refused

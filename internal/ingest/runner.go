@@ -89,6 +89,18 @@ func (r *Runner) RunFromStdin(
 		return nil, fmt.Errorf("decode stdin: %w", err)
 	}
 
+	// The input names the source and the keys: none may label an object
+	// as an access authority record (the authority's feed stores those),
+	// and the input is refused whole before anything is stored.
+	if err := storage.RefuseAuthorityLabel(ctx, storage.LabelField{Name: "source", Value: source}); err != nil {
+		return nil, fmt.Errorf("ingest: %w", err)
+	}
+	for _, obj := range objects {
+		if err := storage.RefuseAuthorityLabel(ctx, storage.LabelField{Name: "source_key", Value: keyOf(source, obj)}); err != nil {
+			return nil, fmt.Errorf("ingest: object %q: %w", obj.ID, err)
+		}
+	}
+
 	res := &Result{
 		Source: source,
 		Total:  len(objects),

@@ -49,6 +49,8 @@ func SetObjectExpiry(svc *service.Service) http.HandlerFunc {
 		}
 		if err := svc.SetObjectExpiry(r.Context(), id, at, scope); err != nil {
 			switch {
+			case errors.Is(err, storage.ErrNotAuthority):
+				WriteError(w, http.StatusForbidden, CodeNotAuthority, err.Error())
 			case errors.Is(err, storage.ErrObjectHeld):
 				WriteError(w, http.StatusConflict, "OBJECT_HELD", err.Error())
 			case errors.Is(err, storage.ErrNotFound):
@@ -74,6 +76,8 @@ func ClearObjectExpiry(svc *service.Service) http.HandlerFunc {
 		id := chi.URLParam(r, "id")
 		if err := svc.ClearObjectExpiry(r.Context(), id); err != nil {
 			switch {
+			case errors.Is(err, storage.ErrNotAuthority):
+				WriteError(w, http.StatusForbidden, CodeNotAuthority, err.Error())
 			case errors.Is(err, storage.ErrObjectHeld):
 				WriteError(w, http.StatusConflict, "OBJECT_HELD", err.Error())
 			case errors.Is(err, storage.ErrNotFound):
