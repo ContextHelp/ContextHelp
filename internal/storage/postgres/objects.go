@@ -125,11 +125,15 @@ func (s *ObjectStore) andScope(idx *int) (string, []any) {
 	return " AND " + term, args
 }
 
+// Get, GetByContentHash, GetBySourceKey and List read on the
+// transaction ctx carries (conn): a caller holding a lock in one, such
+// as PageNoteStore.Locked, reads under it on the same connection and
+// never waits for a second one from the pool.
 func (s *ObjectStore) Get(ctx context.Context, id string) (*storage.KnowledgeObject, error) {
 	idx := 2
 	clause, sargs := s.andScope(&idx)
 	// #nosec G202 -- clause is compiled SQL whose values are bound in sargs.
-	row := s.db.QueryRowContext(ctx, objectSelectCols+` FROM objects WHERE id = $1`+clause, append([]any{id}, sargs...)...)
+	row := conn(ctx, s.db).QueryRowContext(ctx, objectSelectCols+` FROM objects WHERE id = $1`+clause, append([]any{id}, sargs...)...)
 	return s.scanRow(ctx, row)
 }
 
@@ -142,7 +146,7 @@ func (s *ObjectStore) GetByContentHash(ctx context.Context, hash, profileID stri
 	idx := 3
 	clause, sargs := s.andScope(&idx)
 	// #nosec G202 -- clause is compiled SQL whose values are bound in sargs.
-	row := s.db.QueryRowContext(ctx, objectSelectCols+` FROM objects WHERE content_hash = $1 AND profile_id = $2`+clause+` LIMIT 1`,
+	row := conn(ctx, s.db).QueryRowContext(ctx, objectSelectCols+` FROM objects WHERE content_hash = $1 AND profile_id = $2`+clause+` LIMIT 1`,
 		append([]any{hash, profileID}, sargs...)...)
 	obj, err := s.scanRow(ctx, row)
 	if errors.Is(err, errObjectNotFound) {
@@ -158,7 +162,7 @@ func (s *ObjectStore) GetBySourceKey(ctx context.Context, key, profileID string)
 	idx := 3
 	clause, sargs := s.andScope(&idx)
 	// #nosec G202 -- clause is compiled SQL whose values are bound in sargs.
-	row := s.db.QueryRowContext(ctx, objectSelectCols+` FROM objects WHERE source_key = $1 AND profile_id = $2`+clause+` LIMIT 1`, append([]any{key, profileID}, sargs...)...)
+	row := conn(ctx, s.db).QueryRowContext(ctx, objectSelectCols+` FROM objects WHERE source_key = $1 AND profile_id = $2`+clause+` LIMIT 1`, append([]any{key, profileID}, sargs...)...)
 	obj, err := s.scanRow(ctx, row)
 	if errors.Is(err, errObjectNotFound) {
 		return nil, nil
@@ -177,7 +181,8 @@ func (s *ObjectStore) List(ctx context.Context, filter storage.ObjectFilter) ([]
 	var total int
 	countArgs := make([]any, len(args))
 	copy(countArgs, args)
-	if err := s.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM objects "+where, countArgs...).Scan(&total); err != nil {
+	q := conn(ctx, s.db)
+	if err := q.QueryRowContext(ctx, "SELECT COUNT(*) FROM objects "+where, countArgs...).Scan(&total); err != nil {
 		return nil, 0, fmt.Errorf("count objects: %w", err)
 	}
 
@@ -201,7 +206,7 @@ func (s *ObjectStore) List(ctx context.Context, filter storage.ObjectFilter) ([]
 		args = append(args, filter.Offset)
 	}
 
-	rows, err := s.db.QueryContext(ctx, query, args...)
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, 0, fmt.Errorf("list objects: %w", err)
 	}
