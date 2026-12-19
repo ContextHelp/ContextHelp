@@ -73,6 +73,26 @@ func openAEAD(key, ciphertext, aad []byte) ([]byte, error) {
 //	[..]      wrappedDEK bytes
 //	[..]      nonce (12B) || AES-256-GCM ciphertext
 func SealEnvelope(ctx context.Context, p Provider, plaintext, aad []byte) ([]byte, error) {
+	e, err := PrepareEnvelope(ctx, p, aad)
+	if err != nil {
+		return nil, err
+	}
+	defer e.Close()
+	return e.Seal(plaintext)
+}
+
+// PreparedEnvelope seals one plaintext as SealEnvelope does, with a
+// DEK wrapped by the provider when it was prepared: Seal makes no
+// provider call, so a caller can fetch the key material before it takes
+// a lock and seal under it.
+type PreparedEnvelope struct {
+	dek, wrapped, aad []byte
+	keyID             string
+}
+
+// PrepareEnvelope generates a fresh DEK and wraps it under p's current
+// KEK, bound to aad, for one later Seal.
+func PrepareEnvelope(ctx context.Context, p Provider, aad []byte) (*PreparedEnvelope, error) {
 	if p == nil {
 		return nil, ErrUnconfigured
 	}
@@ -80,17 +100,33 @@ func SealEnvelope(ctx context.Context, p Provider, plaintext, aad []byte) ([]byt
 	if _, err := io.ReadFull(rand.Reader, dek); err != nil {
 		return nil, fail(ErrUnavailable, "generate dek")
 	}
-	defer zeroBytes(dek)
+	wrapped, keyID, err := p.Wrap(ctx, "", dek, aad)
+	if err != nil {
+		zeroBytes(dek)
+		return nil, err
+	}
+	return &PreparedEnvelope{dek: dek, wrapped: wrapped, aad: append([]byte(nil), aad...), keyID: keyID}, nil
+}
 
-	wrappedDEK, keyID, err := p.Wrap(ctx, "", dek, aad)
+// Seal encrypts plaintext under the prepared DEK and returns the
+// envelope; it fails once Close has run.
+func (e *PreparedEnvelope) Seal(plaintext []byte) ([]byte, error) {
+	if e.dek == nil {
+		return nil, fail(ErrUnavailable, "prepared envelope closed")
+	}
+	ct, err := sealAEAD(e.dek, plaintext, e.aad)
 	if err != nil {
 		return nil, err
 	}
-	ct, err := sealAEAD(dek, plaintext, aad)
-	if err != nil {
-		return nil, err
+	return encodeEnvelope(e.keyID, e.wrapped, ct)
+}
+
+// Close zeroes the prepared DEK.
+func (e *PreparedEnvelope) Close() {
+	if e != nil && e.dek != nil {
+		zeroBytes(e.dek)
+		e.dek = nil
 	}
-	return encodeEnvelope(keyID, wrappedDEK, ct)
 }
 
 // OpenEnvelope unwraps the DEK from envelope via p and decrypts the payload.

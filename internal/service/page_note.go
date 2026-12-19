@@ -82,13 +82,14 @@ func (s *Service) SetPageNote(ctx context.Context, source, note string, ifVersio
 	}
 	drv := s.Store(ctx)
 	store := drv.PageNotes()
-	s.warmSealHashKey(ctx)
+	k := s.noteKeysFor(ctx, source, note != "")
+	defer k.close()
 	var out PageNote
 	err := store.Locked(ctx, source, func(ctx context.Context) error {
 		if err := s.checkPageNoteHolds(ctx, own, []string{source}); err != nil {
 			return err
 		}
-		st, err := s.loadPageNote(ctx, drv, source)
+		st, err := s.loadPageNote(ctx, drv, source, k)
 		if err != nil {
 			return err
 		}
@@ -102,7 +103,7 @@ func (s *Service) SetPageNote(ctx context.Context, source, note string, ifVersio
 		if !st.has {
 			return fmt.Errorf("no highlight on the page: %w", storage.ErrNotFound)
 		}
-		out, err = s.writePageNote(ctx, store, st, note)
+		out, err = s.writePageNote(ctx, store, st, note, k)
 		return err
 	})
 	if err != nil {
@@ -183,7 +184,9 @@ func (st pageNoteState) sealedNote() bool {
 
 // loadPageNote reads the page at source through drv: the caller's
 // scoped driver, or the instance's own for the system's housekeeping.
-func (s *Service) loadPageNote(ctx context.Context, drv storage.StorageDriver, source string) (pageNoteState, error) {
+// The sealed key is k's, fetched before any lock: it calls no key
+// provider.
+func (s *Service) loadPageNote(ctx context.Context, drv storage.StorageDriver, source string, k noteKeys) (pageNoteState, error) {
 	st := pageNoteState{source: source}
 	store := drv.PageNotes()
 	var err error
@@ -193,7 +196,7 @@ func (s *Service) loadPageNote(ctx context.Context, drv storage.StorageDriver, s
 	if st.plain, err = getPageNote(ctx, store, source); err != nil {
 		return st, err
 	}
-	if st.sealedKey, st.keyErr = s.sealedPageNoteKey(ctx, source); !st.noKey() {
+	if st.sealedKey, st.keyErr = k.sealedKey, k.keyErr; !st.noKey() {
 		st.sealed, err = getPageNote(ctx, store, st.sealedKey)
 		return st, err
 	}
@@ -221,7 +224,7 @@ func getPageNote(ctx context.Context, store storage.PageNoteStore, key string) (
 // writePageNote stores note as the page's next version: sealed when
 // the page's note is (pageNoteState.sealedNote), else plain; the row
 // under the other key is dropped in the same write.
-func (s *Service) writePageNote(ctx context.Context, store storage.PageNoteStore, st pageNoteState, note string) (PageNote, error) {
+func (s *Service) writePageNote(ctx context.Context, store storage.PageNoteStore, st pageNoteState, note string, k noteKeys) (PageNote, error) {
 	next := st.version() + 1
 	row := storage.PageNote{Key: st.source, Note: note, Version: next, UpdatedAt: time.Now().UTC()}
 	drop := st.sealedKey
@@ -229,7 +232,7 @@ func (s *Service) writePageNote(ctx context.Context, store storage.PageNoteStore
 		if st.noKey() {
 			return PageNote{}, st.keyErr
 		}
-		text, err := s.sealPageNote(ctx, st.sealedKey, note)
+		text, err := k.seal(note)
 		if err != nil {
 			return PageNote{}, err
 		}
@@ -280,7 +283,7 @@ func (s *Service) clearPageNote(ctx context.Context, store storage.PageNoteStore
 // cannot be sealed).
 func (s *Service) pageSetNote(ctx context.Context, source string) (note string, version int64, unavailable string, err error) {
 	drv := s.Store(ctx)
-	st, err := s.loadPageNote(ctx, drv, source)
+	st, err := s.loadPageNote(ctx, drv, source, s.noteKeysFor(ctx, source, false))
 	if err != nil {
 		return "", 0, "", err
 	}
@@ -308,9 +311,11 @@ func (s *Service) sealForRead(ctx context.Context, drv storage.StorageDriver, st
 	if st.noKey() {
 		return st, sealedNoteUnavailable
 	}
+	k := s.noteKeysFor(ctx, st.source, true)
+	defer k.close()
 	err := drv.PageNotes().Locked(ctx, st.source, func(ctx context.Context) error {
 		var lerr error
-		st, lerr = s.sealPlainPageNote(ctx, drv, st.source, false)
+		st, lerr = s.sealPlainPageNote(ctx, drv, st.source, false, k)
 		return lerr
 	})
 	if err != nil {
@@ -341,9 +346,9 @@ func (s *Service) openForRead(ctx context.Context, row *storage.PageNote) (note,
 // no plain note, or none of the two reasons, is left. Without the key a
 // plain note with text stays and keys.ErrUnavailable is returned; a
 // cleared plain row, holding no text, is left as it is.
-func (s *Service) sealPlainPageNote(ctx context.Context, drv storage.StorageDriver, source string, incoming bool) (pageNoteState, error) {
+func (s *Service) sealPlainPageNote(ctx context.Context, drv storage.StorageDriver, source string, incoming bool, k noteKeys) (pageNoteState, error) {
 	store := drv.PageNotes()
-	st, err := s.loadPageNote(ctx, drv, source)
+	st, err := s.loadPageNote(ctx, drv, source, k)
 	if err != nil || (!st.enc && !incoming) || st.plain == nil {
 		return st, err
 	}
@@ -362,7 +367,7 @@ func (s *Service) sealPlainPageNote(ctx context.Context, drv storage.StorageDriv
 	}
 	row := storage.PageNote{Key: st.sealedKey, Sealed: true, Version: st.plain.Version, UpdatedAt: st.plain.UpdatedAt}
 	if st.plain.Note != "" {
-		if row.Note, err = s.sealPageNote(ctx, st.sealedKey, st.plain.Note); err != nil {
+		if row.Note, err = k.seal(st.plain.Note); err != nil {
 			return st, err
 		}
 	}
@@ -391,12 +396,14 @@ func (s *Service) SealPageNotesFor(ctx context.Context, objs []storage.Knowledge
 		return nil
 	}
 	store := s.store.PageNotes()
-	s.warmSealHashKey(ctx)
 	for _, page := range pages {
-		if err := store.Locked(ctx, page, func(ctx context.Context) error {
-			_, err := s.sealPlainPageNote(ctx, s.store, page, true)
+		k := s.noteKeysFor(ctx, page, true)
+		err := store.Locked(ctx, page, func(ctx context.Context) error {
+			_, err := s.sealPlainPageNote(ctx, s.store, page, true, k)
 			return err
-		}); err != nil {
+		})
+		k.close()
+		if err != nil {
 			return fmt.Errorf("seal the set note of an encrypted capture's page: %w", err)
 		}
 	}
@@ -454,30 +461,60 @@ func (s *Service) sealedPageNoteKey(ctx context.Context, source string) (string,
 	return storage.PageNoteSealedKeyPrefix + hex.EncodeToString(m.Sum(nil)), nil
 }
 
-// warmSealHashKey fetches the content hash key, when there is one,
-// before a caller takes a page's lock: on its first use the key is
-// created and stored, a write that on SQLite would queue behind the
-// lock's own transaction. A failure is left for the locked code to
-// meet and handle.
-func (s *Service) warmSealHashKey(ctx context.Context) {
-	if s.hashKeys != nil {
-		_, _ = s.sealHashKey(ctx)
-	}
+// noteKeys is the key material the note steps of one page use under
+// the page's lock, fetched before the lock is taken (noteKeysFor): the
+// page's sealed key and, for a step that may seal, a prepared envelope.
+// Nothing under the lock calls the key provider, so a slow or failing
+// provider never holds the lock (on SQLite, the database write lock),
+// and a failure is met once, before it, never retried under it.
+type noteKeys struct {
+	sealedKey string // "" when keyErr says why
+	keyErr    error
+	env       *keys.PreparedEnvelope // nil when sealErr says why
+	sealErr   error
 }
 
-func pageNoteAAD(key string) []byte { return []byte("page_note:" + key) }
-
-// sealPageNote seals note under the key provider, bound to the row key.
-func (s *Service) sealPageNote(ctx context.Context, key, note string) (string, error) {
-	if s.keyProvider == nil {
-		return "", fmt.Errorf("seal page note: %w", keys.ErrUnavailable)
+// noteKeysFor fetches the key material of the page at source: its
+// sealed key (the content hash key: on first use created and stored, a
+// write that on SQLite would queue behind the lock's own transaction)
+// and, when seal is true, an envelope prepared under the key provider,
+// bound to the sealed key. A failure is kept in the result for the
+// locked code to meet.
+func (s *Service) noteKeysFor(ctx context.Context, source string, seal bool) noteKeys {
+	var k noteKeys
+	if k.sealedKey, k.keyErr = s.sealedPageNoteKey(ctx, source); k.keyErr != nil || !seal {
+		return k
 	}
-	env, err := keys.SealEnvelope(ctx, s.keyProvider, []byte(note), pageNoteAAD(key))
+	if s.keyProvider == nil {
+		k.sealErr = fmt.Errorf("seal page note: %w", keys.ErrUnavailable)
+		return k
+	}
+	if k.env, k.sealErr = keys.PrepareEnvelope(ctx, s.keyProvider, pageNoteAAD(k.sealedKey)); k.sealErr != nil {
+		k.sealErr = fmt.Errorf("seal page note: %w", k.sealErr)
+	}
+	return k
+}
+
+// close zeroes the prepared envelope's key.
+func (k noteKeys) close() { k.env.Close() }
+
+// seal seals note with the prepared envelope, bound to the sealed key;
+// it calls no key provider.
+func (k noteKeys) seal(note string) (string, error) {
+	if k.keyErr != nil {
+		return "", k.keyErr
+	}
+	if k.env == nil {
+		return "", k.sealErr
+	}
+	env, err := k.env.Seal([]byte(note))
 	if err != nil {
 		return "", fmt.Errorf("seal page note: %w", err)
 	}
 	return keys.FieldCiphertextPrefix + base64.StdEncoding.EncodeToString(env), nil
 }
+
+func pageNoteAAD(key string) []byte { return []byte("page_note:" + key) }
 
 // openPageNote opens the sealed text of the row at key.
 func (s *Service) openPageNote(ctx context.Context, key, text string) (string, error) {
@@ -732,11 +769,10 @@ func (s *Service) erasePageNotes(ctx context.Context, own ownerNotes, pages []st
 		return 0, false, nil
 	}
 	store := own.drv.PageNotes()
-	s.warmSealHashKey(ctx)
 	for _, page := range pages {
+		key, kerr := s.sealedPageNoteKey(ctx, page)
 		err := store.Locked(ctx, page, func(ctx context.Context) error {
 			keysOf := []string{page}
-			key, kerr := s.sealedPageNoteKey(ctx, page)
 			if kerr == nil {
 				keysOf = append(keysOf, key)
 			} else if !sealedUnavailable {
