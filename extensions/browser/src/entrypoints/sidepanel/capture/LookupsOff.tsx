@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, ChevronUp, EyeOff } from 'lucide-react';
+import { ChevronDown, ChevronUp, EyeOff } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 import { Button } from '../../../ui/primitives/button';
 import { CardTitle } from '../../../ui/primitives/card';
@@ -92,12 +92,25 @@ export function LookupsOff({ capturedHere, turnOn, openSettings }: LookupsOffPro
       </p>
       <div className="flex flex-wrap items-center justify-end gap-2">
         {openSettings && (
-          <Button type="button" variant="ghost" size="sm" className="gap-0.5 px-2" onClick={() => openSettings('privacy')}>
-            Open in settings
-            <ChevronRight aria-hidden className="size-3.5" />
+          <Button
+            type="button"
+            variant={null}
+            size={null}
+            className="min-h-6 rounded-sm p-0 text-small/4 font-medium text-foreground hover:underline"
+            onClick={() => openSettings('privacy')}
+          >
+            {/* One run of text, so the glyph keeps its space; the glyph is not read out. */}
+            <span>
+              Open in settings<span aria-hidden> ›</span>
+            </span>
           </Button>
         )}
-        <Button type="button" size="sm" aria-busy={busy || undefined} onClick={() => void onTurnOn()}>
+        <Button
+          type="button"
+          aria-busy={busy || undefined}
+          className="h-auto rounded-md px-3.5 py-2 text-small/4 font-semibold has-[>svg]:px-3.5"
+          onClick={() => void onTurnOn()}
+        >
           {busy ? TURNING_ON : 'Turn on lookups'}
         </Button>
       </div>
