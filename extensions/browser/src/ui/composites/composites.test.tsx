@@ -1012,6 +1012,17 @@ describe('ChipInput', () => {
     expect(input().className.split(/\s+/)).toContain('p-[3px]');
   });
 
+  it("the remove mark is the design's text: a space and × in the chip's 12/16 ink, right after the name", () => {
+    render(<Chips initial={['a.test']} />);
+    const chip = within(screen.getByRole('list', { name: 'Domains' })).getByRole('listitem');
+    const remove = screen.getByRole('button', { name: 'Remove a.test' });
+    expect(remove.querySelector('svg')).toBeNull();
+    expect(remove.className.split(/\s+/)).toEqual(expect.arrayContaining(["before:content-['_×']", 'whitespace-pre', 'text-label', 'leading-4', 'text-foreground']));
+    expect(chip.className).not.toMatch(/\bgap-/);
+    // The mark is drawn, not text: the chip still reads as its name.
+    expect(chip.textContent).toBe('a.test');
+  });
+
   it('Enter and comma add a trimmed entry once; each chip has its own remove button', () => {
     render(<Chips />);
     fireEvent.change(input(), { target: { value: ' a.test ' } });

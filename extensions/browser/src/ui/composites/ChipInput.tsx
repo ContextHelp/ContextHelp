@@ -1,4 +1,3 @@
-import { X } from 'lucide-react';
 import { useId, useRef, useState, type KeyboardEvent } from 'react';
 import { cn } from '../lib/cn';
 
@@ -70,14 +69,15 @@ export function ChipInput({ label, values, onChange, placeholder, accept = (s) =
           {values.map((v) => (
             <li
               key={v}
-              className="inline-flex max-w-full items-center gap-1 rounded-full border border-border bg-secondary px-2 py-[3px] text-label text-foreground"
+              className="inline-flex max-w-full items-center rounded-full border border-border bg-secondary px-2 py-[3px] text-label text-foreground"
             >
               <span className="min-w-0 truncate">{v}</span>
               <button
                 type="button"
                 aria-label={`Remove ${v}`}
                 disabled={disabled}
-                className="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground outline-none hover:bg-accent hover:text-foreground focus-visible:focus-ring"
+                // The design's mark: a space and × in the chip's own type, drawn so the chip still reads as its name.
+                className="shrink-0 rounded-sm text-label leading-4 whitespace-pre text-foreground outline-none before:content-['_×'] hover:bg-accent focus-visible:focus-ring disabled:text-disabled-foreground"
                 onClick={() => {
                   // Focus moves to the next chip's remove button, else the previous one, else the field.
                   const buttons = [...(root.current?.querySelectorAll<HTMLButtonElement>('li button') ?? [])];
@@ -87,7 +87,6 @@ export function ChipInput({ label, values, onChange, placeholder, accept = (s) =
                   setSaid(`Removed ${v}`);
                 }}
               >
-                <X aria-hidden className="size-3" />
               </button>
             </li>
           ))}
