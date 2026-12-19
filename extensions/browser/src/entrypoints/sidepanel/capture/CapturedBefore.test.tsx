@@ -143,12 +143,16 @@ describe('Captured before banner', () => {
 
 describe('Captured before banner, design values', () => {
   const cls = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/);
-  it('closed: Details 13/16 with a 12px chevron; the title row sets no height of its own', () => {
+  /** The toggle's drawn mark: a text triangle, hidden from its name. */
+  const mark = (el: Element) => el.querySelector('[aria-hidden]');
+
+  it('closed: Details 13/16 with the text triangle ▾, no icon; the title row sets no height of its own', () => {
     mount();
     const banner = screen.getByRole('region', { name: 'Captured before' });
     const details = within(banner).getByRole('button', { name: 'Details' });
     expect(cls(details)).toContain('text-small/4');
-    expect(cls(details.querySelector('svg')!)).toContain('size-3');
+    expect(details.querySelector('svg')).toBeNull();
+    expect(mark(details)?.textContent).toBe('▾');
     expect(cls(within(banner).getByRole('heading', { level: 2 }).parentElement!)).not.toContain('min-h-8');
   });
 
@@ -156,21 +160,21 @@ describe('Captured before banner, design values', () => {
     mount();
     const banner = screen.getByRole('region', { name: 'Captured before' });
     const details = within(banner).getByRole('button', { name: 'Details' });
-    expect(cls(details)).toEqual(expect.arrayContaining(['px-1', 'has-[>svg]:px-1']));
-    expect(cls(details)).not.toContain('has-[>svg]:px-2.5');
+    expect(cls(details)).toContain('px-1');
     fireEvent.click(details);
     const hide = within(banner).getByRole('button', { name: 'Hide details' });
-    expect(cls(hide)).toEqual(expect.arrayContaining(['px-0', 'has-[>svg]:px-0', '-my-1', 'min-h-6']));
+    expect(cls(hide)).toEqual(expect.arrayContaining(['px-0', '-my-1', 'min-h-6']));
     expect(cls(hide)).not.toContain('px-1');
   });
 
-  it('open: Hide details 12/16 in the title row; Open in ctxt 13/16, no icon', async () => {
+  it('open: Hide details 12/16 with the text triangle ▴ in the title row; Open in ctxt 13/16, no icon', async () => {
     mount({ uiLink: 'http://localhost:8080/ui/' });
     const banner = screen.getByRole('region', { name: 'Captured before' });
     fireEvent.click(within(banner).getByRole('button', { name: 'Details' }));
     const hide = within(banner).getByRole('button', { name: 'Hide details' });
     expect(cls(hide)).toEqual(expect.arrayContaining(['text-label', 'min-h-6']));
-    expect(cls(hide.querySelector('svg')!)).toContain('size-3');
+    expect(hide.querySelector('svg')).toBeNull();
+    expect(mark(hide)?.textContent).toBe('▴');
     const open = await within(banner).findByRole('link', { name: 'Open in ctxt (opens in a new tab)' });
     expect(cls(open)).toContain('text-small/4');
     expect(open.querySelector('svg')).toBeNull();
