@@ -88,6 +88,28 @@ test('Open ctxt in: Side panel and Window tiles; arrows move the choice; saved',
   await expect(rows(options).nth(2)).toHaveAccessibleDescription('Window');
 });
 
+// As drawn: Back as wide as its content (6 + 18 + 4 + "Back" + 10, inside
+// its edge), the title centred in what is left before the right end's 64px.
+test("a page's header: Back sized by its content, the title centred between it and the right end's 64px", async ({ extension }) => {
+  const options = await optionsPage(extension);
+  await settingsPage(options, 'Defaults');
+  const backEl = options.getByRole('button', { name: 'Back' });
+  const back = (await backEl.boundingBox())!;
+  const content = await backEl.evaluate((el) => {
+    const r = document.createRange();
+    r.selectNodeContents(el.lastChild!);
+    const s = getComputedStyle(el);
+    return 6 + 18 + 4 + r.getBoundingClientRect().width + 10 + parseFloat(s.borderLeftWidth) + parseFloat(s.borderRightWidth);
+  });
+  const titleEl = options.getByRole('heading', { level: 1, name: 'Defaults' });
+  const title = (await titleEl.boundingBox())!;
+  const header = (await titleEl.locator('xpath=..').boundingBox())!;
+  expect(back.width).toBeCloseTo(content, 0);
+  expect(back.x - header.x).toBe(12);
+  expect(title.x).toBeCloseTo(back.x + back.width + 8, 0);
+  expect(title.x + title.width).toBeCloseTo(header.x + header.width - 12 - 64 - 8, 0);
+});
+
 test("Defaults: Stance style tiles and their previews take the design's sizes, fills and lines", async ({ extension }) => {
   const options = await optionsPage(extension);
   await settingsPage(options, 'Defaults');
@@ -265,9 +287,14 @@ test.describe('against the server', () => {
     const pipeline = options.getByRole('combobox', { name: 'Pipeline', exact: true });
     await expect(pipeline).not.toHaveAttribute('aria-busy', 'true');
     await expect(pipeline).toHaveText('Server default');
+    // Closed 40px; open the design's 1.5px edge makes it 41px, at any pixel ratio.
+    // Held as a handle: open, the list hides the rest of the page from role queries.
+    const trigger = (await pipeline.elementHandle())!;
+    expect((await trigger.boundingBox())!.height).toBe(40);
     await pipeline.click();
     const list = options.getByRole('listbox');
     await expect(list).toBeVisible();
+    expect((await trigger.boundingBox())!.height).toBe(41);
     await expect(list.getByRole('option')).toHaveText(['Server default', 'notes']);
     await list.getByRole('option', { name: 'notes', exact: true }).click();
     await expect(pipeline).toHaveText('notes');

@@ -654,6 +654,17 @@ describe('capture form: Element tab, a list of picked elements sent as one captu
     expect(document.activeElement).toBe(another());
   });
 
+  // As drawn: the remove face sits 10px inside the row's edge and 10px after
+  // the text. The 32px hit area holds the 28px face 2px in from each side,
+  // so the button's wrapper pulls 2px out on both sides.
+  it("a staged row's remove face sits on the row's padding: the hit area's 2px margin taken back each side", async () => {
+    const w = setup();
+    await stage(w, CHART);
+    const remove = screen.getByRole('button', { name: 'Remove figure.chart' });
+    const wrapper = remove.closest('[data-slot=icon-button]')!;
+    expect((wrapper.getAttribute('class') ?? '').split(/\s+/)).toContain('-mx-0.5');
+  });
+
   it('three staged: numbered rows, Clear all, hints applied to all 3, Capture 3 elements sends them as one capture in order', async () => {
     const w = setup();
     await stage(w, CHART, QUOTE, TABLE);

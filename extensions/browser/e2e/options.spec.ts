@@ -104,6 +104,7 @@ test.describe('settings in the side panel, against the server', () => {
     const box = (await list.boundingBox())!;
     const after = (await label.boundingBox())!;
     expect(Math.round(after.y - (box.y + box.height))).toBe(18);
-    expect(Math.round(after.y - before.y)).toBe(Math.round(box.height + 6));
+    // The list, the 6px over it, and the 1px the open trigger grows by (its 1.5px edge, as drawn).
+    expect(Math.round(after.y - before.y)).toBe(Math.round(box.height + 6 + 1));
   });
 });

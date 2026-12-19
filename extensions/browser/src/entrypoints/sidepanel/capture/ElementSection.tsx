@@ -175,7 +175,13 @@ export function ElementSection({
           action={
             removable ? (
               <span data-remove="" className="contents">
-                <IconButton icon={X} label={n > 1 ? `Remove ${i + 1} · ${e.label}` : `Remove ${e.label}`} onClick={() => onRemove(i)} />
+                <IconButton
+                  icon={X}
+                  label={n > 1 ? `Remove ${i + 1} · ${e.label}` : `Remove ${e.label}`}
+                  // The face on the row's 10px padding and 10px after the text: the hit area's 2px taken back each side.
+                  className="-mx-0.5"
+                  onClick={() => onRemove(i)}
+                />
               </span>
             ) : undefined
           }

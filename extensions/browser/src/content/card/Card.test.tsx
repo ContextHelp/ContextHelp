@@ -1430,7 +1430,14 @@ describe('design values', () => {
     expect(c(d.querySelector('[data-slot="card"]'))).toContain('shadow-elevation-card');
     expect(c(d.querySelector('[data-slot="card"]'))).not.toContain('shadow-sm');
     // Close stays bare: no line, no fill at rest.
-    expect(within(d).getByRole('button', { name: 'Close' }).getAttribute('data-variant')).toBe('quiet');
+    const close = within(d).getByRole('button', { name: 'Close' });
+    expect(close.getAttribute('data-variant')).toBe('quiet');
+    // As drawn: a 14px ×, stroke 2, in the secondary ink; its centre 7px in from the header's end.
+    const glyph = close.querySelector('svg')!;
+    expect(c(glyph)).toContain('size-[14px]');
+    expect(glyph.getAttribute('stroke-width')).toBe('2');
+    expect(c(close.querySelector('[data-slot=icon-button-face]'))).toContain('text-muted-foreground');
+    expect(c(close.closest('[data-slot=icon-button]'))).toEqual(expect.arrayContaining(['-my-1.5', '-mr-[9px]']));
     expect(c(d.querySelector('[data-card-title]'))).toContain('leading-4');
     expect(c(d.querySelector('[data-captured-before]'))).toContain('leading-[17px]');
     expect(c(within(d).getByRole('button', { name: 'Capture' }))).toContain('px-3.5');

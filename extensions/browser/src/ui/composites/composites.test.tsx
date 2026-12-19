@@ -847,19 +847,33 @@ describe('TagChips: a suggested chip as the design draws it', () => {
     return container.querySelector('[data-state=suggested]') as HTMLElement;
   };
 
-  it("is the text '✓ #reading ×' in 12/16 at regular weight, 4 by 9 inside the dashed line, with no icons and no gaps", () => {
+  it("reads '✓ #reading ×' in 12/16 at regular weight, 4 by 9 inside the dashed line, with no gaps", () => {
     const chip = suggested();
-    expect(chip.querySelector('svg')).toBeNull();
     const cls = chip.className.split(/\s+/);
     expect(cls).toEqual(expect.arrayContaining(['px-[9px]', 'py-1', 'font-normal', 'text-label', 'leading-4']));
     expect(cls.filter((c) => /^gap-/.test(c) && c !== 'gap-0')).toEqual([]);
     expect(cls).not.toContain('pr-1');
     const add = screen.getByRole('button', { name: 'Add #reading' });
     const dismiss = screen.getByRole('button', { name: 'Dismiss #reading' });
-    expect(add.className.split(/\s+/)).toEqual(expect.arrayContaining(["before:content-['✓_']", 'whitespace-pre']));
+    expect(add.className).not.toContain('✓');
+    expect(add.className.split(/\s+/)).toContain('whitespace-pre');
     expect(dismiss.className.split(/\s+/)).toEqual(expect.arrayContaining(["before:content-['_×']", 'whitespace-pre']));
     // The marks are drawn: the chip reads as its value.
     expect(chip.textContent).toBe('#reading');
+  });
+
+  // The bundled Inter subsets carry no U+2713: a text '✓' falls back to a
+  // system face, taller and heavier than the design's. The check is drawn
+  // at the design glyph's size: 12px, Inter's regular stroke at 12px.
+  it("draws the ✓ as a 12px check at Inter's regular stroke, not a text glyph", () => {
+    suggested();
+    const add = screen.getByRole('button', { name: 'Add #reading' });
+    const check = add.querySelector('svg[data-slot=chip-check]');
+    expect(check).not.toBeNull();
+    expect(check!.getAttribute('aria-hidden')).toBe('true');
+    expect(check!.getAttribute('class')?.split(/\s+/)).toEqual(expect.arrayContaining(['size-3']));
+    expect(check!.getAttribute('stroke-width')).toBe('2.2');
+    expect(add.querySelectorAll('svg')).toHaveLength(1);
   });
 
   it('its dismiss button answers a 24 by 24 square around the ×, drawn as nothing', () => {
@@ -1179,6 +1193,19 @@ describe('Select', () => {
     expect(c).not.toContain('border-border');
     // No hover edge: the light hover line would read lighter than the resting edge.
     expect(c).not.toContain('hover:border-border-strong');
+  });
+
+  // Open, the design's edge is 1.5px in the ring colour and the trigger 41px
+  // tall. Chrome snaps a 1.5px border to 1 device pixel at 1x, so the edge
+  // is a 1px border with a 0.5px inset line inside it, and half a pixel more
+  // padding each side keeps the drawn height whatever the pixel ratio.
+  it('open: a 1.5px ring-colour edge as a 1px border and a 0.5px inset line; 10.5px padding each side, so 41px tall', () => {
+    render(<Pick />);
+    const c = (screen.getByRole('combobox', { name: 'Pipeline' }).getAttribute('class') ?? '').split(/\s+/);
+    expect(c).toEqual(
+      expect.arrayContaining(['data-[state=open]:border-ring', 'data-[state=open]:shadow-[inset_0_0_0_0.5px_var(--ring)]', 'data-[state=open]:py-[10.5px]']),
+    );
+    expect(c).not.toContain('data-[state=open]:border-[1.5px]');
   });
 
   it('design values: open edge in the ring colour; closed a heavier chevron, open the text triangle ▴ 12/16; the list a white sheet with its own shadow; items 13/16', async () => {

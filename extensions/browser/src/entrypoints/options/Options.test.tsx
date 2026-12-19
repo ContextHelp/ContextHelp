@@ -282,6 +282,26 @@ describe('Settings root', () => {
     expect(close).toHaveBeenCalledTimes(1);
   });
 
+  // As drawn: Back is as wide as its content (6 + 18 + 4 + label + 10), the
+  // title takes the rest, and only the right end keeps a fixed 64px block.
+  it('the header: Back sized by its content, the title the rest, a 64px block at the right end', async () => {
+    render(<Settings onClose={() => undefined} />);
+    await rootShown();
+    const back = screen.getByRole('button', { name: 'Back' });
+    const title = screen.getByRole('heading', { level: 1, name: 'Settings' });
+    const header = title.parentElement!;
+    const cls = (el: Element) => (el.getAttribute('class') ?? '').split(/\s+/);
+    expect(back.parentElement).toBe(header);
+    expect(cls(back)).toEqual(expect.arrayContaining(['shrink-0', 'pl-1.5', 'pr-2.5', 'gap-1']));
+    expect(cls(title)).toEqual(expect.arrayContaining(['grow', 'basis-0', 'text-center']));
+    // Its ink a pixel under the line's centre, where the design sets it.
+    expect(cls(title)).toEqual(expect.arrayContaining(['relative', 'top-px']));
+    const end = header.lastElementChild!;
+    expect(end).not.toBe(title);
+    expect(cls(end)).toEqual(expect.arrayContaining(['w-16', 'shrink-0']));
+    expect(header.querySelectorAll('.w-16')).toHaveLength(1);
+  });
+
   it('a row opens its page with focus on the title; Back returns to the root with focus on that row', async () => {
     render(<Options />);
     await rootShown();

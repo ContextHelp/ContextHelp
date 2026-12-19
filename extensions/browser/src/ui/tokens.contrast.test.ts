@@ -168,7 +168,6 @@ describe("the design's secondary text", () => {
   const UNDER: Array<[Scheme, string]> = [
     ['light', '--accent-pressed'],
     ['dark', '--accent-pressed'],
-    ['dark', '--raised'],
   ];
   it.each(UNDER.map(([scheme, bg]) => {
     const vars = schemeVars(TOKENS, scheme);
@@ -177,21 +176,27 @@ describe("the design's secondary text", () => {
   }))('%s', (_title, r) => {
     expect(r).toBeLessThan(TEXT);
   });
-  // Light, the design's value passes on the raised panel, so the panel keeps it.
-  const lightRaised = (() => {
-    const vars = schemeVars(TOKENS, 'light');
-    return contrast(rgb(hex(vars, '--muted-foreground')), rgb(hex(vars, '--raised')));
-  })();
-  it(`light: --muted-foreground on --raised ${ratio(lightRaised)} passes, so the raised panel keeps it`, () => {
-    expect(lightRaised).toBeGreaterThanOrEqual(TEXT);
+  // The design's value passes on the raised panel in both themes, so the panel keeps it.
+  it.each(SCHEMES.map((scheme) => {
+    const vars = schemeVars(TOKENS, scheme);
+    const r = contrast(rgb(hex(vars, '--muted-foreground')), rgb(hex(vars, '--raised')));
+    return [`${scheme}: --muted-foreground on --raised ${ratio(r)} passes, so the raised panel keeps it`, r] as const;
+  }))('%s', (_title, r) => {
+    expect(r).toBeGreaterThanOrEqual(TEXT);
   });
-  it.each(SCHEMES.map((scheme) => [scheme, scheme === 'light' ? '--muted-foreground' : '--muted-foreground-strong'] as const))(
-    '%s: --muted-foreground-raised equals %s',
-    (scheme, token) => {
-      const vars = schemeVars(TOKENS, scheme);
-      expect(hex(vars, '--muted-foreground-raised').toLowerCase()).toBe(hex(vars, token).toLowerCase());
-    },
-  );
+  it.each(SCHEMES)('%s: --muted-foreground-raised equals --muted-foreground', (scheme) => {
+    const vars = schemeVars(TOKENS, scheme);
+    expect(hex(vars, '--muted-foreground-raised').toLowerCase()).toBe(hex(vars, '--muted-foreground').toLowerCase());
+  });
+});
+
+// The raised fill (the selected kind tab, the details panel, a switch's
+// thumb) is the design's raised token in each theme.
+describe("the design's raised fill", () => {
+  const PAPER = { light: '#ffffff', dark: '#2a323e' } as const;
+  it.each(SCHEMES)('%s: --raised is the design value', (scheme) => {
+    expect(schemeVars(TOKENS, scheme).get('--raised')?.toLowerCase()).toBe(PAPER[scheme]);
+  });
 });
 
 // The surface state fills are four different colours in each theme, and
@@ -203,6 +208,12 @@ describe.each(SCHEMES)('state fills, %s theme', (scheme: Scheme) => {
   it('hover, pressed, raised and disabled are four different values', () => {
     const values = FILLS.map((t) => hex(vars, t).toLowerCase());
     expect(new Set(values).size).toBe(FILLS.length);
+  });
+
+  // A hovered tab beside the selected one: the two fills are told apart.
+  const apart = contrast(rgb(hex(vars, '--accent')), rgb(hex(vars, '--raised')));
+  it(`hover apart from raised: --accent on --raised ${ratio(apart)} (>= 1.05)`, () => {
+    expect(apart).toBeGreaterThanOrEqual(1.05);
   });
 
   const step = contrast(rgb(hex(vars, '--accent')), rgb(hex(vars, '--accent-pressed')));

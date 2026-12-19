@@ -14,7 +14,7 @@ export type IconButtonProps = Omit<ComponentProps<'button'>, 'children' | 'aria-
   className?: string;
   /** Destroys something: the error colour for the line and the icon. */
   destructive?: boolean;
-  /** No face fill or line at rest (header actions); hover and press fill it as usual. */
+  /** No face fill or line at rest, a 14px glyph in the secondary ink (the in-page card's Close); hover and press fill it as usual. */
   quiet?: boolean;
   /** The 1px line at rest and no face fill (the panel header's gear); hover and press fill it as usual. */
   hollow?: boolean;
@@ -49,7 +49,7 @@ function withoutHandlers<P extends object>(props: P): P {
 export const ICON_BUTTON_TONE = {
   neutral: 'border-border bg-secondary text-secondary-foreground group-hover:border-border-strong group-hover:bg-accent group-active:bg-accent-pressed',
   hollow: 'border-border bg-transparent text-secondary-foreground group-hover:border-border-strong group-hover:bg-accent group-active:bg-accent-pressed',
-  quiet: 'border-transparent bg-transparent text-secondary-foreground group-hover:border-border-strong group-hover:bg-accent group-active:bg-accent-pressed',
+  quiet: 'border-transparent bg-transparent text-muted-foreground group-hover:border-border-strong group-hover:bg-accent group-active:bg-accent-pressed',
   destructive: 'border-destructive-border bg-secondary text-destructive group-hover:bg-destructive-bg group-active:bg-destructive-bg',
   disabled: 'border-transparent bg-disabled text-disabled-foreground',
 } as const;
@@ -100,7 +100,7 @@ export function IconButton({
               }}
             >
               <span data-slot="icon-button-face" className={cn(ICON_BUTTON_FACE, ICON_BUTTON_TONE[disabled ? 'disabled' : tone])}>
-                <Icon aria-hidden className="size-[15px]" strokeWidth={2} />
+                <Icon aria-hidden className={tone === 'quiet' ? 'size-[14px]' : 'size-[15px]'} strokeWidth={2} />
               </span>
             </Button>
           </span>
