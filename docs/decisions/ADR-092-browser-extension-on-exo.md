@@ -648,10 +648,10 @@ cookie.**
     > stores nothing. Once sealed, a set note stays sealed
     > and readable to the owner after the page's highlights go: no write stores it plain
     > again. Writes are versioned (`If-Match`, `--if-version`). An erasure of a page's
-    > content erases its set note, plain and sealed, and an erase that cannot reach a sealed
-    > one for want of the key is not reported done: an erasure obligation stays pending, with
-    > no receipt, until the key is back and the note is erased; an ordinary delete of the page's
-    > highlights leaves it. It is per instance: never federated or synced.
+    > content erases its set note, plain and sealed, and is all-or-nothing: while the key is
+    > unavailable and a sealed set note is stored, an erase erases nothing (the CLI exits 70;
+    > an erasure obligation stays pending, with no receipt, until it is sent again once the key
+    > is back); an ordinary delete of the page's highlights leaves it. It is per instance: never federated or synced.
 18. **Suggestions and related are server-side.** Tag and mention suggestions and related
     objects for a draft are computed by dpkms so the extension, CLI and other clients get the
     same answers. The extension renders them and never blocks a capture on them. Draft content
