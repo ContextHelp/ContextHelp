@@ -1183,6 +1183,25 @@ describe('capture form: Selection tab', () => {
     expect(screen.getByRole('radiogroup', { name: /^Stance/ })).toBeTruthy();
   });
 
+  it('the page selection clears while a note is being typed: the note keeps focus and its text; the fields go once focus leaves them', async () => {
+    const w = setup();
+    await ready();
+    pickTab('Selection');
+    await screen.findByRole('region', { name: 'Selected text' });
+    const note = screen.getByRole('combobox', { name: /^Note/ }) as HTMLTextAreaElement;
+    note.focus();
+    fireEvent.change(note, { target: { value: 'half a thought' } });
+    w.selected.peek = { text: '', length: 0 };
+    await act(async () => void window.dispatchEvent(new Event('focus')));
+    await screen.findByRole('region', { name: 'Select text on the page' });
+    expect(screen.getByRole('combobox', { name: /^Note/ })).toBe(note);
+    expect(document.activeElement).toBe(note);
+    expect(note.value).toBe('half a thought');
+    expect((submitButton('Capture selection') as HTMLButtonElement).disabled).toBe(true);
+    act(() => note.blur());
+    await waitFor(() => expect(screen.queryByRole('combobox', { name: /^Note/ })).toBeNull());
+  });
+
   it('before the first read answers: loading, submit off until the text is there', async () => {
     const w = setup();
     let answer = () => undefined as void;

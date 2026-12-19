@@ -312,6 +312,9 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
   const setPickedStance = (v: Partial<Record<ExtractKind, Stance | null>>) => updateDraft({ pickedStance: v });
   const setHint = (v: string) => updateDraft({ hint: v });
   const setNote = (v: string) => updateDraft({ note: v });
+  /** Focus is in the hints, note, stance or related fields. */
+  const [typing, setTyping] = useState(false);
+  useEffect(() => setTyping(false), [kind]);
   const view = useThisPage().data;
   const pageTab = useRef<HTMLDivElement>(null);
   const readSelection = useCallback((tabId: number) => services.capture.selection(tabId), [services]);
@@ -377,8 +380,10 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
   const label = submitLabel(kind, { staged: elements.length, picking }, view, page?.captureUrl);
   // Element asks for hints, a note and a stance once something is staged and
   // picking is done; Selection once there is text to send (the prompt alone before).
+  // Shown fields stay while focus is in them: a page selection that clears
+  // mid-note does not take the field (and its focus) away.
   const fields =
-    kind === 'element' ? elements.length > 0 && !picking : kind === 'selection' ? selectionSendable(peek) : true;
+    kind === 'element' ? elements.length > 0 && !picking : kind === 'selection' ? selectionSendable(peek) || typing : true;
   const ready =
     !!page?.captureUrl &&
     page.tabId !== undefined &&
@@ -573,7 +578,13 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
         ))}
       </Tabs>
       {fields && (
-        <>
+        <div
+          className="contents"
+          onFocus={() => setTyping(true)}
+          onBlur={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setTyping(false);
+          }}
+        >
       <Field>
         <HintField
           label={kind === 'element' && elements.length > 1 ? `Hints · applied to all ${elements.length}` : undefined}
@@ -625,7 +636,7 @@ export function CaptureForm({ services, draft: draftStore }: { services: FormSer
         isLoading={related.isLoading}
         onOpen={(id) => navigate({ kind: 'object', id })}
       />
-        </>
+        </div>
       )}
       {unreadable && <Help>{UNAVAILABLE_TEXT.defaultProfile}</Help>}
       {/* Where it goes and the submit sit in the panel footer: the target there, this button at its end. */}
