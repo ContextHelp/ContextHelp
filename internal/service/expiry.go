@@ -170,7 +170,11 @@ func (s *Service) objectNoteStep(ctx context.Context, drv storage.StorageDriver,
 	if !ok {
 		return nil, nil
 	}
-	pages, err := pagesLeftBare(ctx, own, erasedPages(ctx, drv.Objects(), closureOrder, ""), closureSet)
+	erased, err := erasedPages(ctx, drv.Objects(), closureOrder, "")
+	if err != nil {
+		return nil, err
+	}
+	pages, err := pagesLeftBare(ctx, own, erased, closureSet)
 	if err != nil {
 		return nil, err
 	}

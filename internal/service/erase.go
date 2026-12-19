@@ -89,7 +89,10 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		res.MatchedIDs = append(res.MatchedIDs, id)
 		rootSet[id] = true
 	}
-	notes := s.sourceNoteStep(ctx, drv, plan, sourceKey)
+	notes, err := s.sourceNoteStep(ctx, drv, plan, sourceKey)
+	if err != nil {
+		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
+	}
 	if res.PageNotesDeleted, err = s.eraseNotesFirst(ctx, notes); err != nil {
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
@@ -190,12 +193,16 @@ func planEraseBySource(ctx context.Context, drv storage.StorageDriver, sourceKey
 // sourceNoteStep is the set note step of the owner's erasure by source
 // key: the pages of every object about to be erased and of the source
 // key itself (erasedPages). Any other caller's erasure has none.
-func (s *Service) sourceNoteStep(ctx context.Context, drv storage.StorageDriver, plan erasePlan, sourceKey string) *eraseNoteStep {
+func (s *Service) sourceNoteStep(ctx context.Context, drv storage.StorageDriver, plan erasePlan, sourceKey string) (*eraseNoteStep, error) {
 	own, ok := s.asOwner(ctx)
 	if !ok {
-		return nil
+		return nil, nil
 	}
-	return &eraseNoteStep{own: own, pages: erasedPages(ctx, drv.Objects(), plan.closureOrder, sourceKey)}
+	pages, err := erasedPages(ctx, drv.Objects(), plan.closureOrder, sourceKey)
+	if err != nil {
+		return nil, err
+	}
+	return &eraseNoteStep{own: own, pages: pages}, nil
 }
 
 // CheckEraseBySourceKey reports, deleting nothing, whether
@@ -216,7 +223,10 @@ func (s *Service) CheckEraseBySourceKey(ctx context.Context, sourceKey string) e
 	if err != nil {
 		return err
 	}
-	notes := s.sourceNoteStep(ctx, drv, plan, sourceKey)
+	notes, err := s.sourceNoteStep(ctx, drv, plan, sourceKey)
+	if err != nil {
+		return fmt.Errorf("erase by source %q: %w", sourceKey, err)
+	}
 	if notes == nil {
 		return nil
 	}
@@ -249,8 +259,10 @@ func writeTombstone(ctx context.Context, tombs storage.TombstoneStore, sourceKey
 // erasedPages names the pages whose set notes an erasure deletes: the
 // pages (pagesOf) of every object about to be erased, read before the
 // deletion, and the page extra names (an erased source key), if any.
-// An object already gone names none.
-func erasedPages(ctx context.Context, objects storage.ObjectStore, ids []string, extra string) []string {
+// An object already gone names none; any other failed read fails the
+// erasure before anything is deleted, rather than leave the notes of
+// pages it could not name.
+func erasedPages(ctx context.Context, objects storage.ObjectStore, ids []string, extra string) ([]string, error) {
 	seen := map[string]bool{}
 	var pages []string
 	add := func(o *storage.KnowledgeObject) {
@@ -263,11 +275,18 @@ func erasedPages(ctx context.Context, objects storage.ObjectStore, ids []string,
 	}
 	add(&storage.KnowledgeObject{SourceKey: extra})
 	for _, id := range ids {
-		if o, err := objects.Get(ctx, id); err == nil && o != nil {
+		o, err := objects.Get(ctx, id)
+		if errors.Is(err, storage.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("read %s for its pages: %w", id, err)
+		}
+		if o != nil {
 			add(o)
 		}
 	}
-	return pages
+	return pages, nil
 }
 
 func collectDerivedClosure(ctx context.Context, edges storage.EdgeStore, seeds []string) ([]string, map[string]bool, error) {
