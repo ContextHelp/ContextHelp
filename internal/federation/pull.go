@@ -177,6 +177,13 @@ func (p *PullSyncer) store(ctx context.Context, obj *storage.KnowledgeObject) (b
 	// A publisher's stance is never taken (a private publisher answers
 	// it to its owner): the stance is owner-private to each store.
 	*obj = storage.WithoutOwnerPrivate(*obj)
+	if obj.Encrypted {
+		// An encrypted object's content hash is a plain hash of its
+		// plaintext (from a publisher that never keyed them) or keyed
+		// under the publisher's own key, meaningless here: it is stored
+		// with none, as the push receivers store it.
+		obj.ContentHash = ""
+	}
 	remoteID := obj.ID
 	obj.ProfileID = "" // the publisher's profile means nothing here
 	if obj.Status == "" {
