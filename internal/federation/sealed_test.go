@@ -2,6 +2,8 @@ package federation
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -102,5 +104,41 @@ func TestLocalPusher_EncryptedIDMatchLeavesPlaintextAlone(t *testing.T) {
 	}
 	if got.ContentHash != "open-hash" || got.Encrypted {
 		t.Errorf("plaintext row changed: hash %q encrypted %v", got.ContentHash, got.Encrypted)
+	}
+}
+
+// lookupFails is a target store whose id lookups fail, as a transient
+// read error does; it counts the creates it is asked for.
+type lookupFails struct {
+	storage.ObjectStore
+	creates int
+}
+
+func (l *lookupFails) Get(context.Context, string) (*storage.KnowledgeObject, error) {
+	return nil, errors.New("disk I/O error")
+}
+
+func (l *lookupFails) Create(ctx context.Context, obj *storage.KnowledgeObject) error {
+	l.creates++
+	return l.ObjectStore.Create(ctx, obj)
+}
+
+// An encrypted object whose id lookup on the target fails is not pushed
+// blind: the push fails with the lookup's error, so the batch is tried
+// again, rather than skipping a held row whose plain hash it must drop.
+func TestLocalPusher_EncryptedLookupFailureFailsThePush(t *testing.T) {
+	ctx := context.Background()
+	target, targetPath := newTestDB(t)
+	sealed := makeObject("sealed-1", "")
+	sealed.Encrypted = true
+	objs := &lookupFails{ObjectStore: target.Objects()}
+	p := NewLocalPusher("sealed-lookup", targetPath, nil, storageutil.NewTestBlobStore(t))
+
+	written, err := p.pushObject(ctx, objs, target.Blobs(), &sealed)
+	if err == nil || !strings.Contains(err.Error(), "disk I/O error") {
+		t.Fatalf("push err = %v, want the lookup's error", err)
+	}
+	if written || objs.creates != 0 {
+		t.Errorf("pushed past a failed lookup: written %v, creates %d", written, objs.creates)
 	}
 }
