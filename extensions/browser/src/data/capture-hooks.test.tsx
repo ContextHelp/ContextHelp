@@ -56,6 +56,23 @@ describe('useConnection', () => {
     unmount();
   });
 
+  it('keeps a test per server address, not per name: a new server under the same name never shows the old answer', async () => {
+    const data: Parameters<typeof fakeSource>[0] = { connection: 'connected', server: 'Home', serverOrigin: 'https://a.example.test' };
+    const source = fakeSource(data);
+    render(
+      <DataProvider source={source}>
+        <Health />
+      </DataProvider>,
+    );
+    await tick();
+    expect(screen.getByTestId('health').textContent).toBe('connected');
+    data.serverOrigin = 'https://b.example.test';
+    source.connection = { test: () => new Promise(() => undefined) };
+    act(() => source.emit({ kind: 'session' }));
+    await tick();
+    expect(screen.getByTestId('health').textContent).toBe('checking');
+  });
+
   it('is unsupported when the source has no test', async () => {
     render(
       <DataProvider source={fakeSource()}>

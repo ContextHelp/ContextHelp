@@ -24,7 +24,8 @@ export function useConnection(): Loadable<ConnectionState> {
   const test = source.connection?.test;
   const q = useQuery(
     {
-      queryKey: keys.connection(session.server),
+      // Per address: two servers may share a name.
+      queryKey: keys.connection(session.serverOrigin ?? session.server),
       queryFn: () => (test ? source.connection!.test() : Promise.reject(new NotSupported('connection test'))),
       staleTime: CONNECTION_TTL_MS,
       enabled: !!test && !session.isLoading,

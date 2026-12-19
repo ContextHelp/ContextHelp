@@ -28,15 +28,19 @@ function stores(
   active: PickedProfile | null = null,
   defaultProfile = '',
   serverUrl = `${A}/`,
+  instanceName = '',
 ): SessionStores & {
   activeProfile: ReturnType<typeof store<PickedProfile | null>>;
   defaultProfile: ReturnType<typeof memoryGuarded<string>>;
   serverUrl: ReturnType<typeof memoryGuarded<string>>;
+  instanceName: ReturnType<typeof memoryGuarded<string>>;
 } {
   return {
     activeProfile: store<PickedProfile | null>(active),
     defaultProfile: memoryGuarded('defaultProfile', defaultProfile),
     serverUrl: memoryGuarded('serverUrl', serverUrl),
+    instanceName: memoryGuarded('instanceName', instanceName),
+    unnamed: 'default',
   };
 }
 
@@ -141,6 +145,39 @@ describe('session service', () => {
     await expect(new SessionWorker(stores(null, '', 'http://localhost:8080/ctxt')).get()).resolves.toMatchObject({
       server: 'localhost:8080',
     });
+  });
+
+  it('names the saved server by its instance name when one is set, as the pill and Saving to show it', async () => {
+    await expect(new SessionWorker(stores(null, 'work', `${A}/`, 'Home')).get()).resolves.toEqual({
+      activeProfile: 'work',
+      defaultProfile: ok('work'),
+      server: 'Home',
+      serverOrigin: A,
+    });
+    await expect(new SessionWorker(stores(null, '', `${A}/`, '  Work laptop ')).get()).resolves.toMatchObject({ server: 'Work laptop' });
+  });
+
+  it.each([[''], ['   '], ['default'], [' default ']])('with no instance name set (%p; "default" is the install default and what a cleared field saves): the host names the server', async (name) => {
+    await expect(new SessionWorker(stores(null, '', 'http://localhost:8080/ctxt', name)).get()).resolves.toMatchObject({
+      server: 'localhost:8080',
+    });
+  });
+
+  it('with the instance name unreadable: the host names the server, nothing unknown about it', async () => {
+    const s = stores(null, 'work', `${A}/`, 'Home');
+    s.instanceName.cause = 'unreadable';
+    const view = await new SessionWorker(s).get();
+    expect(view.server).toBe('a.example.test');
+    expect(view.serverUnknown).toBeUndefined();
+  });
+
+  it('a name with no server behind it names nothing: none saved, or the server setting unreadable', async () => {
+    const none = await new SessionWorker(stores(null, 'work', '', 'Home')).get();
+    expect(none.server).toBeNull();
+    expect(none.serverUnknown).toBeUndefined();
+    const s = stores(null, 'work', `${A}/`, 'Home');
+    s.serverUrl.cause = 'invalid';
+    await expect(new SessionWorker(s).get()).resolves.toMatchObject({ server: null, serverUnknown: true });
   });
 
   it('no server saved: no name, and nothing unknown about it', async () => {

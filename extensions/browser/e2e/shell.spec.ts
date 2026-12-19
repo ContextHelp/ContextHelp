@@ -1,7 +1,9 @@
 import { createServer, type Server as NetServer, type Socket } from 'node:net';
 import type { Locator, Page } from '@playwright/test';
 import { startServer, type Server } from './dpkms';
+import type { ExtensionFixture } from '@exo/e2e';
 import { GRANTED_TIMEOUT_MS, configure, expect, openPanel, serverGrant, siteGrant, test as base } from './fixtures';
+import { savePage, settingsPage } from './settings';
 
 // The panel shell as the built extension draws it: the header (mark, the
 // server pill, the settings gear), the Capture / Recent nav and, on
@@ -46,6 +48,15 @@ async function frame(panel: Page, scheme: (typeof THEMES)[number]) {
 const pill = (panel: Page) => panel.getByRole('banner').getByRole('status');
 const footer = (panel: Page) => panel.getByRole('contentinfo');
 const savingTo = (panel: Page) => footer(panel).getByRole('button', { name: /^Saving to / });
+
+/** Set the instance name on the options page's Servers page; blank clears it. */
+async function nameServer(extension: ExtensionFixture, name: string) {
+  const options = await extension.openOptions();
+  await settingsPage(options, 'Servers');
+  await options.getByLabel('Instance name').fill(name);
+  await savePage(options);
+  await options.close();
+}
 
 const test = base.extend<{ silent: { url: string; close(): Promise<void> } }>({
   // eslint-disable-next-line no-empty-pattern
@@ -231,6 +242,25 @@ test.describe('token rejected', () => {
   }
 });
 
+test.describe('named server', () => {
+  test.use({ exoGrants: async ({ server, site }, use) => use([serverGrant(server), siteGrant(site)]) });
+  test('the pill and Saving to name the server by its instance name; with the name cleared, by its host', async ({ extension, server, site, page }) => {
+    await configure(extension, server, { lookups: false });
+    await nameServer(extension, 'Home');
+    await page.goto(site.article);
+    const panel = await openPanel(extension, page);
+    await frame(panel, 'light');
+    await expect(pill(panel)).toHaveText('Server Home, online');
+    await expect(pill(panel).getByText('Home', { exact: true })).toHaveAttribute('title', 'Home');
+    await expect(savingTo(panel)).toHaveAccessibleName('Saving to Home › work');
+
+    await nameServer(extension, '');
+    const host = new URL(server.url).host;
+    await expect(pill(panel)).toHaveText(`Server ${host}, online`);
+    await expect(savingTo(panel)).toHaveAccessibleName(`Saving to ${host} › work`);
+  });
+});
+
 test.describe('unreachable', () => {
   test.use({ exoGrants: async ({ server, site }, use) => use([serverGrant(server), siteGrant(site)]) });
   for (const scheme of THEMES) {
@@ -249,6 +279,15 @@ test.describe('unreachable', () => {
         path: testInfo.outputPath(`Server-unreachable-capture-enabled-Queued-+-reason${scheme === 'dark' ? '-dark' : ''}.png`),
         animations: 'disabled',
       });
+      // Settings draw no connection alert (their server pages show its state); Back brings it back.
+      await expect(panel.getByText('Cannot reach the server.')).toBeVisible();
+      await panel.getByRole('banner').getByRole('button', { name: 'Settings', exact: true }).click();
+      const settings = panel.getByRole('region', { name: 'Settings' });
+      await expect(settings.getByRole('button', { name: 'Back' })).toBeVisible();
+      await expect(panel.getByText('Cannot reach the server.')).toHaveCount(0);
+      await expect(panel.getByRole('alert')).toHaveCount(0);
+      await settings.getByRole('button', { name: 'Back' }).click();
+      await expect(panel.getByText('Cannot reach the server.')).toBeVisible();
     });
   }
 });

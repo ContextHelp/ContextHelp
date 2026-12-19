@@ -147,7 +147,7 @@ export interface Session {
   defaultProfile?: string | null;
   /** The options default could not be read by the worker. */
   defaultUnreadable?: boolean;
-  /** The saved server as the panel names it (host, with its port when set); null or absent: none known. */
+  /** The saved server as the panel names it (its instance name, else its host and port); null or absent: none known. */
   server?: string | null;
   /** A server may be saved but cannot be named (its setting unreadable, no host in it). */
   serverUnknown?: boolean;
