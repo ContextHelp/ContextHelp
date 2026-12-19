@@ -50,6 +50,12 @@ describe('SelectionPreview', () => {
     ]);
   });
 
+  it('the empty state\'s note keeps the design\'s 18px line', () => {
+    render(<SelectionPreview peek={{ text: '', length: 0 }} />);
+    const note = screen.getByText('Want passages to stay marked? Use Highlight.');
+    expect(note.className.split(/\s+/)).toContain('leading-[18px]');
+  });
+
   it('the page cannot be read: only what is sent, no empty state', () => {
     render(<SelectionPreview peek={null} />);
     expect(screen.getByText(SELECTION_HINT)).toBeTruthy();
