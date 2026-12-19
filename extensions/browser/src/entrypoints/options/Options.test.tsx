@@ -1018,10 +1018,11 @@ describe('Open ctxt in page', () => {
     expect(saveStatus()).toBe('Saved.');
   });
 
-  it('the help is tied to the choice', async () => {
+  it('no help line under the choice (as drawn): the tiles carry no description', async () => {
     await onPage('Open ctxt in');
-    const help = screen.getByText(/Where the toolbar button, shortcuts, menus and the address bar open ctxt\./);
-    expect(group().getAttribute('aria-describedby')?.split(' ')).toContain(help.id);
+    expect(screen.queryByText(/Where the toolbar button/)).toBeNull();
+    expect(document.getElementById('openIn-help')).toBeNull();
+    expect(group().hasAttribute('aria-describedby')).toBe(false);
   });
 
   it('an unreadable choice is shown empty and can be entered again', async () => {
