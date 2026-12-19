@@ -122,3 +122,28 @@ func TestSettleCreateRace_UnprovenWinnerIsRetried(t *testing.T) {
 		})
 	}
 }
+
+// A principal's create that lost the race on a draft with no content
+// hash (the source key's unique index, a winner its keyed lookup did not
+// find yet) is retried, as an unproven winner is: there is no hash to
+// reinforce by, and the next run's keyed lookup finds the winner, or not,
+// as a first run does. The error names no object.
+func TestSettleCreateRace_NoHashIsRetried(t *testing.T) {
+	pool, driver := partOfEnv(t)
+	pool.SetJobScope(func(ctx context.Context, _ *storage.Job) (context.Context, storage.StorageDriver, error) {
+		return ctx, hiddenObjectsDriver{driver}, nil
+	})
+	now := time.Now().UTC()
+	job := &storage.Job{ID: "race-job", Type: "ingest:text", Payload: "x", UserPrincipal: "prn_w",
+		Status: storage.JobRunning, MaxRetries: 3, CreatedAt: now, UpdatedAt: now}
+	require.NoError(t, driver.Jobs().Create(context.Background(), job))
+
+	draft := &storage.KnowledgeObject{ID: "race-draft", Type: "text", CreatedAt: now, UpdatedAt: now}
+	pool.settleCreateRace(context.Background(), job, draft, 1)
+
+	got, err := driver.Jobs().Get(context.Background(), "race-job")
+	require.NoError(t, err)
+	assert.Equal(t, storage.JobPending, got.Status, "a create race with no hash was not retried: %s", got.Error)
+	assert.Equal(t, 1, got.RetryCount)
+	assert.Empty(t, got.ResultID)
+}

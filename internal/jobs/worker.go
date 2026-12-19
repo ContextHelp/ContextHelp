@@ -998,12 +998,19 @@ func (p *WorkerPool) settleCreateRace(ctx context.Context, job *storage.Job, dra
 // failed read, or none found yet) may be hidden too: it is never
 // reinforced on the submitter's behalf nor given as its answer; the next
 // run finds it, or not, as a first run does. The retry's error names no
-// object, so the submitter learns nothing of the winner. A job with no
-// principal sees every object: its winner is left to the reinforce
-// (reinforceAfterRace waits for one not yet readable).
+// object, so the submitter learns nothing of the winner. A draft with no
+// content hash lost on its source key to a winner its keyed lookup did
+// not find yet: there is no hash to prove a winner by, so it is retried
+// too, and its next run's keyed lookup settles it as a first run does. A
+// job with no principal sees every object: its winner is left to the
+// reinforce (reinforceAfterRace waits for one not yet readable).
 func (p *WorkerPool) raceWinnerUnseen(ctx context.Context, job *storage.Job, draft *storage.KnowledgeObject) bool {
-	if draft.ContentHash == "" || job.UserPrincipal == "" {
+	if job.UserPrincipal == "" {
 		return false
+	}
+	if draft.ContentHash == "" {
+		p.retryOrFail(ctx, job, raceLostReason)
+		return true
 	}
 	winner, err := p.store.Objects().GetByContentHash(ctx, draft.ContentHash, draft.ProfileID)
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
