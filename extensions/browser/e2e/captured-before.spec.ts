@@ -1,6 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test';
-import { GRANTED_TIMEOUT_MS, captureGrants, clipPage, configure, expect, openPanel, searchBySource, test } from './fixtures';
-import { apiGet, type Server } from './dpkms';
+import { GRANTED_TIMEOUT_MS, captureGrants, clipPage, configure, expect, openPanel, searchBySource, seedCapture, test } from './fixtures';
+import { E2E_TOKEN, apiGet, type Server } from './dpkms';
 
 test.use({ exoGrants: captureGrants('tabs', 'scripting') });
 test.describe.configure({ timeout: GRANTED_TIMEOUT_MS });
@@ -170,4 +170,32 @@ test('Selection tab: nothing selected, a one-off quote, a long one trimmed with 
   await expect.poll(() => server.proxy.count('POST', '/api/v1/capture/selection')).toBe(1);
   const [post] = server.proxy.requests('POST', '/api/v1/capture/selection');
   expect((JSON.parse(post.body) as { selection: string }).selection).toContain('Sentence 30 about');
+});
+
+test("Details: a long page title is cut, and the capture's date keeps the panel's 10px padding", async ({ extension, server, site, page }) => {
+  const title = 'Field notes on slow reading, with a second pass, a pencil in hand and the margins filling with questions';
+  const id = await seedCapture(server, site.article);
+  const res = await fetch(`${server.dpkms.url}/api/v1/objects/${id}`, {
+    method: 'PATCH',
+    headers: { Authorization: `Bearer ${E2E_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ title }),
+  });
+  expect(res.status).toBe(200);
+  await configure(extension, server);
+  await page.goto(site.article);
+  const panel = await openPanel(extension, page);
+  await panel.setViewportSize({ width: 380, height: 800 });
+  const banner = panel.getByRole('region', { name: 'Captured before' });
+  await banner.getByRole('button', { name: 'Details' }).click();
+  const row = banner.getByRole('list', { name: 'Captures from this page' }).getByRole('listitem').first();
+  const name = row.getByRole('button', { name: title });
+  await expect(name).toBeVisible();
+  const box = await row.evaluate((li) => {
+    const inner = li.closest('.bg-raised')!.getBoundingClientRect();
+    const date = li.lastElementChild!.getBoundingClientRect();
+    const button = li.querySelector('button')!;
+    return { innerRight: inner.right, dateRight: date.right, cut: button.scrollWidth > button.clientWidth };
+  });
+  expect(box.cut).toBe(true);
+  expect(box.innerRight - box.dateRight).toBeGreaterThanOrEqual(10);
 });

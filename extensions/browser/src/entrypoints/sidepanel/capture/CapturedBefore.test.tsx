@@ -92,6 +92,17 @@ describe('Captured before banner', () => {
     expect(within(banner).queryByRole('list')).toBeNull();
   });
 
+  it("the page's title gives way to its date: it may shrink and is cut with an ellipsis", () => {
+    mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Details' }));
+    const captures = screen.getByRole('list', { name: 'Captures from this page' });
+    const title = within(captures).getAllByRole('button')[0];
+    const classes = title.className.split(/\s+/);
+    // The button base does not shrink: the row's own classes must undo it.
+    expect(classes).toEqual(expect.arrayContaining(['min-w-0', 'shrink', 'grow', 'truncate']));
+    expect(classes).not.toContain('shrink-0');
+  });
+
   it('an object that is not the page object shows its own type', () => {
     mount({}, { keyed: false });
     fireEvent.click(screen.getByRole('button', { name: 'Details' }));
