@@ -61,7 +61,7 @@ func (s *Service) ClearObjectExpiry(ctx context.Context, id string) error {
 // topic_index entries, deletes the set notes of the pages the erased
 // objects were highlights of (erasePageNotes), deletes unreferenced blobs
 // immediately (grace=0), and enforces all-or-nothing hold protection
-// across the closure. Unlike
+// across the closure and the set note rule (eraseNotesFirst). Unlike
 // EraseBySourceKey, it does not write an erasure tombstone.
 func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseResult, error) {
 	id = strings.TrimSpace(id)
@@ -86,6 +86,9 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 		return nil, err
 	}
 	notePages := erasedPages(ctx, drv.Objects(), closureOrder, "")
+	if res.PageNotesDeleted, err = s.eraseNotesFirst(ctx, notePages); err != nil {
+		return nil, fmt.Errorf("erase object %s: %w", id, err)
+	}
 
 	for i := len(closureOrder) - 1; i >= 0; i-- {
 		cid := closureOrder[i]
@@ -120,10 +123,6 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 		res.ScrubbedTopicIndex = scrubbedIdx
 	}
 
-	if res.PageNotesDeleted, res.SealedPageNotesUnavailable, err = s.erasePageNotes(ctx, notePages); err != nil {
-		return nil, fmt.Errorf("erase object %s: %w", id, err)
-	}
-
 	if drv.AuditLog() != nil {
 		_ = drv.AuditLog().Append(ctx, &storage.AuditEntry{
 			ID:        uuid.New().String(),
@@ -131,14 +130,13 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 			ObjectID:  id,
 			Actor:     "system:expiry",
 			Payload: map[string]any{
-				"reason":                        reason,
-				"deleted_count":                 len(res.DeletedIDs),
-				"derived_deleted":               len(res.DerivedDeletedIDs),
-				"scrubbed_pages":                res.ScrubbedPages,
-				"deleted_pages":                 res.DeletedPages,
-				"scrubbed_topic_ix":             res.ScrubbedTopicIndex,
-				"page_notes_deleted":            res.PageNotesDeleted,
-				"sealed_page_notes_unavailable": res.SealedPageNotesUnavailable,
+				"reason":             reason,
+				"deleted_count":      len(res.DeletedIDs),
+				"derived_deleted":    len(res.DerivedDeletedIDs),
+				"scrubbed_pages":     res.ScrubbedPages,
+				"deleted_pages":      res.DeletedPages,
+				"scrubbed_topic_ix":  res.ScrubbedTopicIndex,
+				"page_notes_deleted": res.PageNotesDeleted,
 			},
 			CreatedAt: time.Now().UTC(),
 		})

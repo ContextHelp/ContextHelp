@@ -63,6 +63,15 @@ var objectErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
 	{name: "ErrSourceErased", is: []error{storage.ErrSourceErased}, status: http.StatusGone, code: "source_erased"},
 }}
 
+// eraseErrors is DELETE /objects/by-source's table: an erase refused
+// because a sealed set note cannot be named while the key is down
+// erased nothing (service.ErrSealedPageNoteUnerasable), then the object
+// answers.
+var eraseErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
+	{name: "ErrSealedPageNoteUnerasable", is: []error{service.ErrSealedPageNoteUnerasable}, status: http.StatusServiceUnavailable, code: "KEY_UNAVAILABLE",
+		message: "a sealed set note cannot be erased while the key is unavailable: nothing was erased"},
+}}.with(objectErrors.rules...)
+
 // patchObjectErrors is PATCH /objects/{id}'s table: a stale If-Match is
 // matched first, since VersionMismatchError unwraps to
 // storage.ErrObjectChanged; then the patch's own refusals, then the
@@ -177,7 +186,7 @@ func DeleteBySource(svc *service.Service) http.HandlerFunc {
 			Source:    q.Get("source"),
 		})
 		if err != nil {
-			objectErrors.write(w, r, err)
+			eraseErrors.write(w, r, err)
 			return
 		}
 		WriteJSON(w, http.StatusOK, res)

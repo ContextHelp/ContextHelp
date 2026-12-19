@@ -113,7 +113,6 @@ func RunErasePageNotes(t *testing.T, newDriver func(*testing.T) storage.StorageD
 		res, err := svc.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: hl.SourceKey})
 		require.NoError(t, err)
 		assert.Equal(t, 1, res.PageNotesDeleted)
-		assert.False(t, res.SealedPageNotesUnavailable)
 		assert.Nil(t, noteRow(t, drv, page), "no row names the page")
 		assert.Nil(t, noteRow(t, drv, sealedKeyOf(t, svc, page)))
 	})
@@ -153,7 +152,7 @@ func RunErasePageNotes(t *testing.T, newDriver func(*testing.T) storage.StorageD
 		require.NotNil(t, noteRow(t, drv, page))
 	})
 
-	t.Run("key unavailable: sealed part reported, plain deleted", func(t *testing.T) {
+	t.Run("key unavailable: nothing erased, by id or by source key", func(t *testing.T) {
 		drv := newDriver(t)
 		kp := memKeys(t)
 		keyed := noteSvc(drv, kp)
@@ -167,12 +166,86 @@ func RunErasePageNotes(t *testing.T, newDriver func(*testing.T) storage.StorageD
 
 		down := noteSvc(drv, downKeys{kp})
 		res, err := down.EraseObject(ownerCtx(), plain.ID, "test")
+		require.ErrorIs(t, err, ErrSealedPageNoteUnerasable)
+		assert.Nil(t, res)
+		res, err = down.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: plain.SourceKey, Tombstone: true})
+		require.ErrorIs(t, err, ErrSealedPageNoteUnerasable)
+		assert.Nil(t, res)
+
+		_, err = drv.Objects().Get(ownerCtx(), plain.ID)
+		require.NoError(t, err, "the object is not erased")
+		assert.NotNil(t, noteRow(t, drv, plainPage), "the plain note is not erased")
+		assert.NotNil(t, noteRow(t, drv, sealedKeyOf(t, keyed, sealedPage)), "the sealed note is not touched")
+		erased, err := drv.Tombstones().Exists(ownerCtx(), plain.SourceKey)
 		require.NoError(t, err)
-		assert.True(t, res.SealedPageNotesUnavailable, "a sealed row may be the page's: not claimed")
-		assert.Equal(t, 1, res.PageNotesDeleted)
-		assert.Nil(t, noteRow(t, drv, plainPage))
-		assert.NotNil(t, noteRow(t, drv, sealedKeyOf(t, keyed, sealedPage)), "the other page's sealed note is not touched")
+		assert.False(t, erased, "no tombstone for an erase not done")
 	})
+}
+
+// lateSealedNotes is a page notes store whose first HasSealed answers
+// write a sealed note (once, through write) and then report none, as a
+// check made just before the note was stored would: the note arrives
+// between the erase's check and its deletions. After falseFor answers
+// it reports what is stored.
+type lateSealedNotes struct {
+	storage.PageNoteStore
+	write    func()
+	falseFor int
+	calls    int
+}
+
+func (s *lateSealedNotes) HasSealed(ctx context.Context) (bool, error) {
+	s.calls++
+	if s.calls == 1 && s.write != nil {
+		s.write()
+	}
+	if s.calls <= s.falseFor {
+		return false, nil
+	}
+	return s.PageNoteStore.HasSealed(ctx)
+}
+
+type lateSealedDriver struct {
+	storage.StorageDriver
+	notes *lateSealedNotes
+}
+
+func (d lateSealedDriver) PageNotes() storage.PageNoteStore { return d.notes }
+
+// RunEraseKeyFailsAfterCheck: a sealed note the key cannot name that
+// turns up after the erase checked for one stops the erase before any
+// object goes, so the page's captures are left for the erase run again
+// with the key to find; that run erases the captures and the note.
+func RunEraseKeyFailsAfterCheck(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	drv := newDriver(t)
+	kp := memKeys(t)
+	keyed := noteSvc(drv, kp)
+	const page = "https://example.com/erase-late-sealed"
+	enc := storeHighlight(t, drv, kp, page, "el-enc")
+	notes := &lateSealedNotes{PageNoteStore: drv.PageNotes(), falseFor: 1, write: func() {
+		_, err := keyed.SetPageNote(ownerCtx(), page, "LATE-SEALED-CANARY", 0)
+		require.NoError(t, err)
+	}}
+	down := noteSvc(lateSealedDriver{StorageDriver: drv, notes: notes}, downKeys{kp})
+
+	res, err := down.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: enc.SourceKey})
+	require.ErrorIs(t, err, ErrSealedPageNoteUnerasable)
+	assert.Nil(t, res)
+	_, err = drv.Objects().Get(ownerCtx(), enc.ID)
+	require.NoError(t, err, "the capture is left for the retry to find its page")
+	key := sealedKeyOf(t, keyed, page)
+	require.NotNil(t, noteRow(t, drv, key), "fixture: the late note is stored, sealed")
+
+	res, err = keyed.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: enc.SourceKey})
+	require.NoError(t, err)
+	assert.Equal(t, []string{enc.ID}, res.DeletedIDs)
+	assert.Equal(t, 1, res.PageNotesDeleted)
+	assert.Nil(t, noteRow(t, drv, key))
+	assert.False(t, hasSealed(t, drv))
+}
+
+func TestEraseKeyFailsAfterCheck(t *testing.T) {
+	RunEraseKeyFailsAfterCheck(t, storageutil.NewTestDriver)
 }
 
 func TestErasePageNotes(t *testing.T) { RunErasePageNotes(t, storageutil.NewTestDriver) }

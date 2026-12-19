@@ -107,6 +107,10 @@ func TestErasePageNotes_Postgres(t *testing.T) {
 	RunErasePageNotes(t, freshPostgres)
 }
 
+func TestEraseKeyFailsAfterCheck_Postgres(t *testing.T) {
+	RunEraseKeyFailsAfterCheck(t, freshPostgres)
+}
+
 func TestPlainNoteSealedWhenPageTurnsEncrypted_Postgres(t *testing.T) {
 	RunPlainNoteSealedWhenPageTurnsEncrypted(t, freshPostgres)
 }

@@ -485,9 +485,9 @@ var ErrSealedPageNoteUnerasable = fmt.Errorf("a sealed set note cannot be erased
 // SealedPageNotesErasable reports whether an erasure can delete every
 // set note it meets: nil when the key provider names sealed note keys,
 // or no sealed note is stored; ErrSealedPageNoteUnerasable otherwise.
-// An erasure that must be complete checks it before it deletes
-// anything: once a page's captures are erased nothing names the page,
-// and its sealed note could no longer be found when the key is back.
+// Every erasure checks it before it deletes anything (eraseNotesFirst):
+// once a page's captures are erased nothing names the page, and its
+// sealed note could no longer be found when the key is back.
 func (s *Service) SealedPageNotesErasable(ctx context.Context) error {
 	if _, err := s.sealHashKey(ctx); err == nil {
 		return nil
@@ -500,6 +500,29 @@ func (s *Service) SealedPageNotesErasable(ctx context.Context) error {
 		return ErrSealedPageNoteUnerasable
 	}
 	return nil
+}
+
+// eraseNotesFirst runs an erasure's set note step before it deletes
+// any object: it checks that every sealed note can be named
+// (SealedPageNotesErasable), then deletes the notes of pages
+// (erasePageNotes). A sealed note that cannot be named, found by the
+// check or by the deletion (stored after the check), stops the erasure
+// with ErrSealedPageNoteUnerasable while the objects are all still
+// stored: they name the page, so the erasure run again once the key is
+// back finds its note. Notes deleted before the stop stay deleted;
+// erasing them was the intent.
+func (s *Service) eraseNotesFirst(ctx context.Context, pages []string) (int, error) {
+	if err := s.SealedPageNotesErasable(ctx); err != nil {
+		return 0, err
+	}
+	deleted, sealedUnavailable, err := s.erasePageNotes(ctx, pages)
+	if err != nil {
+		return deleted, err
+	}
+	if sealedUnavailable {
+		return deleted, ErrSealedPageNoteUnerasable
+	}
+	return deleted, nil
 }
 
 // erasePageNotes deletes, as the system (the instance's own driver),

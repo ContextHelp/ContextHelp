@@ -1,16 +1,25 @@
 package cmd
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"hop.top/kit/go/console/output"
+
+	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
+	"github.com/ideacrafterslabs/ctxt/internal/keys"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
 // cannedInstance serves one answer for method and path, and points the
@@ -29,24 +38,72 @@ func cannedInstance(t *testing.T, db *testDB, method, path string, status int, b
 	require.NoError(t, os.WriteFile(db.ClientConfigPath, []byte("server:\n  urls:\n    - "+srv.URL+"\n"), 0o600))
 }
 
-// An erase by source whose sealed page set note the instance could not
-// reach (its key unavailable) is not reported as done: the command
-// warns and exits non-zero, saying to erase again once the key is back.
-func TestDeleteBySource_SealedPageNoteUnavailableExitsNonZero(t *testing.T) {
+// downKeys is a key provider that is configured but unreachable: every
+// key operation fails with keys.ErrUnavailable.
+type downKeys struct{ keys.Provider }
+
+func (downKeys) Current(context.Context) (string, error) { return "", keys.ErrUnavailable }
+func (downKeys) Wrap(context.Context, string, []byte, []byte) ([]byte, string, error) {
+	return nil, "", keys.ErrUnavailable
+}
+func (downKeys) Unwrap(context.Context, string, []byte, []byte) ([]byte, error) {
+	return nil, keys.ErrUnavailable
+}
+
+// An erase by source on an instance whose key is down while a sealed
+// page set note is stored erases nothing: the objects stay, the command
+// exits as a missing prerequisite and says to restore the key and run
+// it again. With the key back, the erase removes the objects and the
+// note.
+func TestDeleteBySource_SealedPageNoteKeyDownErasesNothing(t *testing.T) {
 	withTokenFlag(t)
-	db := setupTestDB(t)
-	cannedInstance(t, db, http.MethodDelete, "/api/v1/objects/by-source", http.StatusOK, map[string]any{
-		"source_key": "https://example.com/p#sel:1", "matched_ids": []string{"o1"}, "deleted_ids": []string{"o1"},
-		"page_notes_deleted": 0, "sealed_page_notes_unavailable": true,
-	})
-	out, err := db.exec("delete", "--confirm-token="+deleteToken(), "--source-key", "https://example.com/p#sel:1")
+	kp, err := keys.NewMemory("k1")
+	require.NoError(t, err)
+	db := setupTestDB(t, dpkmstest.WithKeyProvider(downKeys{kp}))
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	keyed := service.NewWithOptions(db.Driver, nil, nil, nil, "", nil, []service.Option{service.WithKeyProvider(kp)}, config.Config{})
+
+	const page = "https://example.com/erase-cli-sealed"
+	now := time.Now().UTC().Truncate(time.Second)
+	o := storage.KnowledgeObject{
+		ID: "o-cli-h1", Type: "note", RawContent: "quote h1", Source: page, SourceKey: page,
+		Status: storage.ObjectStatusActive, CreatedAt: now, UpdatedAt: now,
+	}
+	storage.QuoteAnchor{Exact: "quote h1"}.SetOn(&o.Metadata)
+	require.NoError(t, service.EncryptObject(ctx, kp, &o, "", nil))
+	require.NoError(t, db.Driver.Objects().Create(ctx, &o))
+	_, err = keyed.SetPageNote(ctx, page, "SEALED-CLI-CANARY", 0)
+	require.NoError(t, err)
+	has, err := db.Driver.PageNotes().HasSealed(ctx)
+	require.NoError(t, err)
+	require.True(t, has, "fixture: the note is sealed")
+
+	out, err := db.exec("delete", "--confirm-token="+deleteToken(), "--source-key", page, "--tombstone")
 	require.Error(t, err)
 	assert.Equal(t, output.ExitPrerequisite, exitOf(err), "%v", err)
-	assert.Contains(t, out, "Erased 1 object(s)")
-	assert.Contains(t, out, "warning: a sealed page set note may be left")
+	assert.NotContains(t, out, "Erased")
+	assert.Contains(t, err.Error(), "nothing was erased")
 	var e *output.Error
 	require.ErrorAs(t, err, &e)
-	assert.Contains(t, e.SuggestedFix, "run the erase again once the key is back")
+	assert.Contains(t, e.SuggestedFix, "key provider")
+	assert.Contains(t, e.SuggestedFix, "run the command again")
+	_, err = db.Driver.Objects().Get(ctx, o.ID)
+	require.NoError(t, err, "the object is not erased")
+	has, err = db.Driver.PageNotes().HasSealed(ctx)
+	require.NoError(t, err)
+	assert.True(t, has, "the sealed note is not touched")
+	tomb, err := db.Driver.Tombstones().Exists(ctx, page)
+	require.NoError(t, err)
+	assert.False(t, tomb, "no tombstone for an erase not done")
+
+	// The key back: the same command erases the objects and the note.
+	res, err := keyed.EraseBySourceKey(ctx, service.EraseBySourceOptions{SourceKey: page, Tombstone: true})
+	require.NoError(t, err)
+	assert.Equal(t, []string{o.ID}, res.DeletedIDs)
+	assert.Equal(t, 1, res.PageNotesDeleted)
+	has, err = db.Driver.PageNotes().HasSealed(ctx)
+	require.NoError(t, err)
+	assert.False(t, has)
 }
 
 // A set note edit the instance refuses for want of its key (503
