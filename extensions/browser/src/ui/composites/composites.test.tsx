@@ -1009,6 +1009,16 @@ describe('NavCard', () => {
     fireEvent.click(b);
     expect(onClick).toHaveBeenCalledTimes(1);
   });
+
+  it("the chevron is the design's '›' text at 16/20, not an icon; hidden from assistive tech", () => {
+    render(<NavCard title="Defaults" summary="server profile" />);
+    const b = screen.getByRole('button', { name: 'Defaults' });
+    expect(b.querySelector('svg')).toBeNull();
+    const mark = b.lastElementChild!;
+    expect(mark.textContent).toBe('›');
+    expect(mark.getAttribute('aria-hidden')).toBe('true');
+    expect(mark.className.split(/\s+/)).toEqual(expect.arrayContaining(['shrink-0', 'text-title/5', 'text-muted-foreground']));
+  });
 });
 
 describe('SwitchRow', () => {
