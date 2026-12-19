@@ -54,7 +54,11 @@ nothing is written. On a page with an encrypted capture the instance
 seals the set note, and it stays sealed after those highlights are
 gone. Without the instance's key an edit of a sealed set note, a
 --clear-note too, fails, nothing is written, and the command exits 70
-saying to restore the key and run it again. The edit goes through PATCH /api/v1/captures/note
+saying to restore the key and run it again. While the page or any
+capture of it is under an active hold, the set note is held with it:
+--note and --clear-note are refused, nothing is written, and the
+command exits 4 saying to see the hold with ctxt hold list and release
+it first. The edit goes through PATCH /api/v1/captures/note
 (write:objects); with --format json it prints the set note as the
 instance answers it.
 

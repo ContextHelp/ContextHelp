@@ -204,8 +204,9 @@ func (c *Client) UpdateObject(ctx context.Context, id string, p ObjectPatch) (*s
 // version (sent as If-Match); otherwise dpkms answers
 // PRECONDITION_FAILED (exit 4). The set note is the owner's: any other
 // principal gets an OWNER_ONLY_FIELD error (exit 5); a page with no
-// highlight is a NOT_FOUND error (exit 3); a sealed set note while the
-// instance's key is unavailable, KEY_UNAVAILABLE (exit 70).
+// highlight is a NOT_FOUND error (exit 3); a page under an active hold,
+// hold_in_force (exit 4); a sealed set note while the instance's key is
+// unavailable, KEY_UNAVAILABLE (exit 70).
 func (c *Client) SetPageNote(ctx context.Context, source, note string, ifVersion int64) (json.RawMessage, error) {
 	var raw json.RawMessage
 	r := Request{Method: http.MethodPatch, Path: "/api/v1/captures/note", Body: map[string]string{"source": source, "note": note}}

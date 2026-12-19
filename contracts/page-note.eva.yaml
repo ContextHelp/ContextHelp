@@ -17,8 +17,10 @@
 # set_note key. A page with no highlight is 404 NOT_FOUND; a sealed set
 # note (the page has an encrypted highlight, or its note was sealed
 # before: it stays sealed) while the key is unavailable, a clear
-# included, 503 KEY_UNAVAILABLE, nothing written. Error answers (400, 403, 404, 412, 503) use the
-# shared error envelope and are not covered here.
+# included, 503 KEY_UNAVAILABLE, nothing written. While the page key or
+# any capture of the page is under an active hold, a set and a clear
+# are 409 hold_in_force, nothing written. Error answers (400, 403, 404,
+# 409, 412, 503) use the shared error envelope and are not covered here.
 #
 # Fixtures: page-note-{set,cleared}.json are recorded by
 # TestEvaStanceFixtures from the handler through the router dpkms serve

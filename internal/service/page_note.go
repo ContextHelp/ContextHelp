@@ -67,6 +67,11 @@ const sealedNoteUnavailable = "the sealed set note was not reached: the key is u
 // clear that cannot rule out a sealed note of the page (no plain row,
 // and a sealed note is stored on the instance). Any other page gets a
 // plain note. A clear empties the note under the key that holds it.
+//
+// A page's note is held with the page: while the page key or any
+// capture of the page is under an active hold (checkPageNoteHolds),
+// a set and a clear are refused with an error wrapping
+// storage.ErrObjectHeld and nothing is written.
 func (s *Service) SetPageNote(ctx context.Context, source, note string, ifVersion int64) (PageNote, error) {
 	if err := refuseRestrictedOwnerFields(ctx, true, false, false); err != nil {
 		return PageNote{}, err
@@ -79,6 +84,9 @@ func (s *Service) SetPageNote(ctx context.Context, source, note string, ifVersio
 	s.warmSealHashKey(ctx)
 	var out PageNote
 	err := store.Locked(ctx, source, func(ctx context.Context) error {
+		if err := s.checkPageNoteHolds(ctx, []string{source}); err != nil {
+			return err
+		}
 		st, err := s.loadPageNote(ctx, drv, source)
 		if err != nil {
 			return err
@@ -549,8 +557,8 @@ func (s *Service) eraseNotesAfter(ctx context.Context, pages []string) (int, err
 	return deleted, err
 }
 
-// checkPageNoteHolds refuses an erasure of the notes of pages while one
-// is held: the page key itself (an address-level hold or a capture
+// checkPageNoteHolds refuses a change to (a set, a clear, an erasure
+// of) the notes of pages while one is held: the page key itself (an address-level hold or a capture
 // stored under it), or any capture of the page (storage.ObjectFilter
 // PageSource), has an active hold. A page's note is the page's, not one
 // capture's: a hold on any of its captures holds it. Read as the system

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -212,4 +213,55 @@ func RunEraseNamingNoPageSkipsSealedCheck(t *testing.T, newDriver func(*testing.
 
 func TestEraseNamingNoPageSkipsSealedCheck(t *testing.T) {
 	RunEraseNamingNoPageSkipsSealedCheck(t, storageutil.NewTestDriver)
+}
+
+// RunPageNoteSetRefusedUnderHold: while the page key or any capture of
+// the page is under an active hold, setting and clearing the page's set
+// note are refused (storage.ErrObjectHeld) and the stored note is
+// unchanged; once the hold is released the note can be set again.
+func RunPageNoteSetRefusedUnderHold(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	for _, tc := range []struct {
+		name  string
+		place func(svc *Service, page string, h2 *storage.KnowledgeObject) PlaceHoldOptions
+	}{
+		{"a held capture of the page", func(_ *Service, _ string, h2 *storage.KnowledgeObject) PlaceHoldOptions {
+			return PlaceHoldOptions{ObjectID: h2.ID, HoldID: "lh-set", Reason: "litigation"}
+		}},
+		{"a hold on the page key", func(_ *Service, page string, _ *storage.KnowledgeObject) PlaceHoldOptions {
+			return PlaceHoldOptions{SourceKey: page, HoldID: "lh-set", Reason: "litigation"}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			drv := newDriver(t)
+			svc := noteSvc(drv, memKeys(t))
+			page := "https://example.com/held-set/" + strings.ReplaceAll(tc.name, " ", "-")
+			storeHighlight(t, drv, nil, page, "hset-1")
+			h2 := storeHighlight(t, drv, nil, page, "hset-2")
+			_, err := svc.SetPageNote(ownerCtx(), page, "HELD-NOTE-CANARY", 0)
+			require.NoError(t, err)
+			hold := tc.place(svc, page, &h2)
+			_, err = svc.PlaceHold(ownerCtx(), hold)
+			require.NoError(t, err)
+
+			for _, note := range []string{"overwrite", ""} {
+				_, err = svc.SetPageNote(ownerCtx(), page, note, 0)
+				require.ErrorIs(t, err, storage.ErrObjectHeld, "note %q", note)
+				row := noteRow(t, drv, page)
+				require.NotNil(t, row)
+				assert.Equal(t, "HELD-NOTE-CANARY", row.Note, "the held note is unchanged")
+				assert.Equal(t, int64(1), row.Version)
+			}
+
+			rel := ReleaseHoldOptions{ObjectID: hold.ObjectID, SourceKey: hold.SourceKey, HoldID: hold.HoldID, Reason: "settled"}
+			_, err = svc.ReleaseHold(ownerCtx(), rel)
+			require.NoError(t, err)
+			got, err := svc.SetPageNote(ownerCtx(), page, "after release", 0)
+			require.NoError(t, err)
+			assert.Equal(t, int64(2), got.Version)
+		})
+	}
+}
+
+func TestPageNoteSetRefusedUnderHold(t *testing.T) {
+	RunPageNoteSetRefusedUnderHold(t, storageutil.NewTestDriver)
 }
