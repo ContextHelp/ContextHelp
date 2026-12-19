@@ -4,8 +4,10 @@
 # internal/bosobligations.Status; `ctxt obligation apply`). The request
 # is a bos.obligations/v1 document: {"id", "kind" (erase, hold,
 # release), "subjects", "effective_at", "hold" for hold and release,
-# "tombstone"}. The access protocol's POST /bos/v1/obligations is served
-# by the same receiver and answers the same documents.
+# "tombstone"}. The access protocol's POST /bos/v1/obligations answers
+# the same documents for the access authority; the owner's obligations
+# run as the operator, in their own id space (an id the authority used
+# is free here), and a browser session is refused (403).
 #
 #   - 200, state "applied": done, with a receipt (completed_at, counts,
 #     absent subjects, digest: SHA-256 over the sorted subjects). The
@@ -20,7 +22,8 @@
 #     "applied" with a receipt.
 #
 # Refusals (400 obligation_invalid or kind_unsupported, 409
-# hold_in_force or id_reused, 503 unavailable) answer a status document
+# hold_in_force (a subject or its page's set note held; a release of a
+# hold the access authority placed) or id_reused, 503 unavailable) answer a status document
 # with state "failed", code and message; not covered here.
 #
 # Fixtures: obligation-apply.cli-{pending,applied}.json are recorded by

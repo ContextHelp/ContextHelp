@@ -651,7 +651,9 @@ cookie.**
     > content erases its set note, plain and sealed, and is all-or-nothing: while the key is
     > unavailable and a sealed set note is stored, an erase erases nothing (the CLI exits 70;
     > an erasure obligation stays pending, with no receipt, until it is sent again once the key
-    > is back); an ordinary delete of the page's highlights leaves it. It is per instance: never federated or synced.
+    > is back); an ordinary delete of the page's highlights leaves it. The set note is the
+    > page's: while the page's URL or any capture of it is under an active hold, an erasure
+    > that would delete it is refused and erases nothing. It is per instance: never federated or synced.
 18. **Suggestions and related are server-side.** Tag and mention suggestions and related
     objects for a draft are computed by dpkms so the extension, CLI and other clients get the
     same answers. The extension renders them and never blocks a capture on them. Draft content

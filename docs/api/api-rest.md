@@ -1166,20 +1166,35 @@ How a set note lives:
   the set note of every page the erased objects were highlights of,
   plain and sealed: no row keeps its text or the page's address. The
   expiry of one highlight deletes its page's set note too. The answer
-  counts the rows in `page_notes_deleted`. An erasure is all-or-nothing:
-  it deletes the set notes before any object, and while the key is
-  unavailable and any sealed set note is stored (a sealed row names no
-  page, so it may be the erased page's) it erases nothing. `DELETE
-  /objects/by-source` then answers `503 KEY_UNAVAILABLE`, "nothing was
-  erased", and `ctxt delete --source-key` exits 70; the expiry sweep
-  skips the object until the key is back. This holds for every erasure
-  on the instance, whatever page it is for, while the key is down. A
-  sealed set note stored while an erasure runs, after its check, stops
-  it the same way before any object goes; the set notes it deleted
-  before stopping stay deleted. Run the erasure again once the key is
-  back: it erases the objects and their pages' set notes, sealed ones
-  included. An erasure obligation is answered `202` and stays pending
-  (see [`POST /obligations`](#post-obligations)).
+  counts the rows in `page_notes_deleted`.
+- **Held with the page.** A page's set note is the page's, not one
+  highlight's: while the page's URL, or any capture of the page, is
+  under an active hold, an erasure that would delete the note is
+  refused with `409 hold_in_force` and erases nothing; the expiry sweep
+  skips the object as held. Erasing one highlight of a page whose other
+  highlight is held is refused this way until the hold is released.
+- **All-or-nothing erasure.** An erasure deletes the set notes before
+  any object, and while the key is unavailable and any sealed set note
+  is stored (a sealed row names no page, so it may be the erased
+  page's) it erases nothing. `DELETE /objects/by-source` then answers
+  `503 KEY_UNAVAILABLE`, "nothing was erased", and `ctxt delete
+  --source-key` exits 70; the expiry sweep skips the object until the
+  key is back, and logs one warning per sweep with the count of objects
+  it left (each object at debug level). This holds for every erasure on
+  the instance that names a page, whatever page it is for, while the
+  key is down; an object that names no page (no source, no source key)
+  carries no set note and is erased as usual. A sealed set note stored
+  while an erasure runs, after its check, stops it the same way before
+  any object goes; the set notes it deleted before stopping stay
+  deleted. Run the erasure again once the key is back: it erases the
+  objects and their pages' set notes, sealed ones included. An erasure
+  obligation is answered `202` and stays pending (see [`POST
+  /obligations`](#post-obligations)).
+- **Set during an erasure.** A set note written for a page while an
+  erasure of its captures runs (after the note step, before the
+  captures are deleted, when the page still has a highlight) is deleted
+  by the erasure's second note step, run once the captures are gone.
+  After that the page has no highlight and takes no note (`404`).
 - **Cleared under its key.** A clear (`""`) keeps the row and its
   version, emptied. While the key provider is down a plain set note is
   cleared; a clear of a page whose set note may be sealed is refused
@@ -1626,10 +1641,23 @@ To delete by filter, list the IDs with `GET /objects` and delete each one; `ctxt
 ### `POST /obligations`
 
 Applies one bos.obligations/v1 obligation (erase, hold or release) as
-the owner: the same receiver, documents and statuses as the access
-protocol's `POST /bos/v1/obligations`. Scope: `delete:objects`; owner
-only (a restricted principal is refused). `ctxt obligation apply` sends
-it. REST only.
+the owner: the documents and statuses of the access protocol's `POST
+/bos/v1/obligations`, run as the operator. Scope: `delete:objects`;
+owner only (a restricted principal is refused), and never a browser
+session: a web UI or extension session is refused with `403
+INSUFFICIENT_SCOPE` though it holds the scope. `ctxt obligation apply`
+sends it. REST only.
+
+What the owner's obligation does is the operator's, never the access
+authority's: the holds it places carry source and `placed_by`
+`operator`, its releases `released_by` `operator`, and its erasures a
+tombstone with source and `erased_by` `operator` and an audit entry with
+actor `operator`. Its ids are the owner's own: the authority's
+obligations (`/bos/v1/obligations`) are a separate id space, so an id
+one used is free for the other, never `409 id_reused` across the two,
+and neither reads the other's status. A release of a hold the authority
+placed (source `bos`) is refused with `409 hold_in_force`, checked for
+every subject before any hold is released.
 
 ```json
 {"id": "ob-1", "kind": "erase", "subjects": ["https://example.com/post#sel:h1"], "effective_at": "2026-12-18T09:00:00Z", "tombstone": true}
@@ -1652,16 +1680,20 @@ answer is the obligation's status document:
   A pending erase is stored as accepted and never retried by the
   instance: the sender sends the same document (same `id`, same body)
   again once the key is back, which runs it again, and only a run that
-  erases everything answers `applied` with a receipt. `GET
-  /bos/v1/obligations/{id}` answers the stored status. When a sealed
-  note turns up while the erase runs, the subjects erased before it
-  stay erased, set notes included, and the run that completes counts
-  them as `absent`.
+  erases everything answers `applied` with a receipt. The owner cannot
+  read a stored status: `GET /bos/v1/obligations/{id}` is the access
+  authority's alone, answers only the authority's obligations, and
+  there is no owner status route or command yet; send the document
+  again to learn where it stands (an applied one replays its receipt).
+  When a sealed note turns up while the erase runs, the subjects erased
+  before it stay erased, set notes included, and the run that completes
+  counts them as `absent`.
 
 Refusals answer the status document with `state: "failed"`, `code` and
 `message`: `400 obligation_invalid` or `kind_unsupported`, `409
-hold_in_force` (an active hold on a subject; nothing erased) or
-`id_reused`, `503 unavailable`. Contract: `contracts/obligation-apply.eva.yaml`.
+hold_in_force` (an active hold on a subject or on its page's set note,
+nothing erased; or a release of another authority's hold, nothing
+released) or `id_reused`, `503 unavailable`. Contract: `contracts/obligation-apply.eva.yaml`.
 
 ### `POST /objects/{id}/reprocess`
 
