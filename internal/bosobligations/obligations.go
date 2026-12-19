@@ -365,7 +365,6 @@ func (r *Receiver) applyErase(ctx context.Context, drv storage.StorageDriver, re
 		Digest:      SubjectDigest(req.Subjects),
 		Counts:      ReceiptCounts{Derived: map[string]int64{}},
 	}
-	incomplete := false
 	for _, subj := range req.Subjects {
 		res, err := r.svc.EraseBySourceKey(ctx, service.EraseBySourceOptions{
 			SourceKey:    subj,
@@ -381,6 +380,12 @@ func (r *Receiver) applyErase(ctx context.Context, drv storage.StorageDriver, re
 				Message:    err.Error(),
 			}
 		}
+		// A sealed note turned up after the check: this subject is not
+		// erased (subjects before it are, notes and all) and the
+		// obligation stays pending for the retry.
+		if errors.Is(err, service.ErrSealedPageNoteUnerasable) {
+			return pendingErase(req), nil
+		}
 		if err != nil {
 			return Status{}, err
 		}
@@ -395,11 +400,6 @@ func (r *Receiver) applyErase(ctx context.Context, drv storage.StorageDriver, re
 		if res.ScrubbedPages+res.DeletedPages > 0 {
 			rc.Counts.Derived["pages"] += int64(res.ScrubbedPages + res.DeletedPages)
 		}
-		// The key went down after the check: a sealed note may be left.
-		incomplete = incomplete || res.SealedPageNotesUnavailable
-	}
-	if incomplete {
-		return pendingErase(req), nil
 	}
 	return Status{ID: req.ID, State: StateApplied, Receipt: &rc}, nil
 }

@@ -45,10 +45,6 @@ type EraseResult struct {
 	// PageNotesDeleted counts the set note rows deleted with the pages
 	// the erased objects were highlights of (plain and sealed).
 	PageNotesDeleted int `json:"page_notes_deleted"`
-	// SealedPageNotesUnavailable says a sealed set note may be left: the
-	// key provider could not name it, so it was neither found nor
-	// deleted. The erasure does not cover it.
-	SealedPageNotesUnavailable bool `json:"sealed_page_notes_unavailable,omitempty"`
 }
 
 // EraseBySourceKey erases every object matching opts.SourceKey across all
@@ -61,7 +57,10 @@ type EraseResult struct {
 //
 // Hold enforcement is all-or-nothing: if any matched object, derived object,
 // or affected entity page carries an active hold, nothing is deleted and an
-// error wrapping storage.ErrObjectHeld is returned.
+// error wrapping storage.ErrObjectHeld is returned. So is the set note
+// rule (eraseNotesFirst): while a sealed note the key cannot name is
+// stored, nothing is deleted and ErrSealedPageNoteUnerasable is
+// returned.
 func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOptions) (*EraseResult, error) {
 	sourceKey := strings.TrimSpace(opts.SourceKey)
 	if sourceKey == "" {
@@ -105,6 +104,9 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		return nil, err
 	}
 	notePages := erasedPages(ctx, drv.Objects(), closureOrder, sourceKey)
+	if res.PageNotesDeleted, err = s.eraseNotesFirst(ctx, notePages); err != nil {
+		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
+	}
 
 	// Delete in reverse BFS order (derived objects first, roots last) with Immediate: true.
 	for i := len(closureOrder) - 1; i >= 0; i-- {
@@ -140,10 +142,6 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 			return nil, fmt.Errorf("erase by source %q: scrub topic index: %w", sourceKey, err)
 		}
 		res.ScrubbedTopicIndex = scrubbedIdx
-	}
-
-	if res.PageNotesDeleted, res.SealedPageNotesUnavailable, err = s.erasePageNotes(ctx, notePages); err != nil {
-		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 
 	if opts.Tombstone && drv.Tombstones() != nil {
@@ -418,17 +416,16 @@ func (s *Service) logErasureAudit(ctx context.Context, opts EraseBySourceOptions
 		ObjectID:  res.SourceKey,
 		Actor:     actor,
 		Payload: map[string]any{
-			"source_key":                    res.SourceKey,
-			"matched_count":                 len(res.MatchedIDs),
-			"deleted_count":                 len(res.DeletedIDs),
-			"derived_deleted":               len(res.DerivedDeletedIDs),
-			"scrubbed_pages":                res.ScrubbedPages,
-			"deleted_pages":                 res.DeletedPages,
-			"scrubbed_topic_index":          res.ScrubbedTopicIndex,
-			"tombstone":                     res.TombstoneWritten,
-			"page_notes_deleted":            res.PageNotesDeleted,
-			"sealed_page_notes_unavailable": res.SealedPageNotesUnavailable,
-			"obligation_id":                 opts.ObligationID,
+			"source_key":           res.SourceKey,
+			"matched_count":        len(res.MatchedIDs),
+			"deleted_count":        len(res.DeletedIDs),
+			"derived_deleted":      len(res.DerivedDeletedIDs),
+			"scrubbed_pages":       res.ScrubbedPages,
+			"deleted_pages":        res.DeletedPages,
+			"scrubbed_topic_index": res.ScrubbedTopicIndex,
+			"tombstone":            res.TombstoneWritten,
+			"page_notes_deleted":   res.PageNotesDeleted,
+			"obligation_id":        opts.ObligationID,
 		},
 		CreatedAt: time.Now().UTC(),
 	}

@@ -234,12 +234,10 @@ type EraseResult struct {
 	ScrubbedPages     int      `json:"scrubbed_pages"`
 	DeletedPages      int      `json:"deleted_pages"`
 	// PageNotesDeleted counts the set note rows erased with the pages
-	// of the erased highlights; SealedPageNotesUnavailable says a sealed
-	// one may be left for want of the key (not erased).
-	PageNotesDeleted           int  `json:"page_notes_deleted"`
-	SealedPageNotesUnavailable bool `json:"sealed_page_notes_unavailable,omitempty"`
-	ScrubbedTopicIndex         bool `json:"scrubbed_topic_index"`
-	TombstoneWritten           bool `json:"tombstone_written"`
+	// of the erased highlights.
+	PageNotesDeleted   int  `json:"page_notes_deleted"`
+	ScrubbedTopicIndex bool `json:"scrubbed_topic_index"`
+	TombstoneWritten   bool `json:"tombstone_written"`
 }
 
 // DeleteBySource erases all objects with sourceKey and their derived data

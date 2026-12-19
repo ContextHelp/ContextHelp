@@ -42,8 +42,12 @@ func keyedReceiver(drv storage.StorageDriver, kp keys.Provider) (*bosobligations
 // same obligation sent again once the key is back erases the subject
 // and the sealed note and only then says applied.
 func TestEraseObligation_SealedNoteKeyDownStaysPending(t *testing.T) {
+	RunSealedNoteKeyDownStaysPending(t, storageutil.NewTestDriver)
+}
+
+func RunSealedNoteKeyDownStaysPending(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
 	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
-	drv := storageutil.NewTestDriver(t)
+	drv := newDriver(t)
 	kp, err := keys.NewMemory("k1")
 	require.NoError(t, err)
 	keyed, keyedSvc := keyedReceiver(drv, kp)
@@ -75,6 +79,10 @@ func TestEraseObligation_SealedNoteKeyDownStaysPending(t *testing.T) {
 	assert.NotContains(t, st.Message, page)
 	_, err = drv.Objects().Get(ctx, hl.ID)
 	require.NoError(t, err, "the subject is left whole for the retry to find its page")
+	assert.True(t, hasSealedNote(t, drv), "the sealed note is not touched")
+	tomb, err := drv.Tombstones().Exists(ctx, subj)
+	require.NoError(t, err)
+	assert.False(t, tomb, "no tombstone for an erase not done")
 	got, err := down.Status(ctx, req.ID)
 	require.NoError(t, err)
 	assert.Equal(t, bosobligations.StateAccepted, got.State)
@@ -107,4 +115,109 @@ func TestEraseObligation_SealedNoteKeyDownStaysPending(t *testing.T) {
 	require.NotNil(t, replay.Receipt, "an applied obligation replays its receipt")
 	assert.Equal(t, st.Receipt.CompletedAt, replay.Receipt.CompletedAt, "replayed, not run again")
 	assert.Equal(t, st.Receipt.Digest, replay.Receipt.Digest)
+}
+
+func hasSealedNote(t *testing.T, drv storage.StorageDriver) bool {
+	t.Helper()
+	has, err := drv.PageNotes().HasSealed(context.Background())
+	require.NoError(t, err)
+	return has
+}
+
+// lateSealedNotes is a page notes store whose first HasSealed answer
+// writes a sealed note (through write) and reports none, as a check
+// made just before the note was stored would; the next falseFor-1
+// answers report none too, then it reports what is stored. The note
+// arrives between the obligation's check and the erase.
+type lateSealedNotes struct {
+	storage.PageNoteStore
+	write    func()
+	falseFor int
+	calls    int
+}
+
+func (s *lateSealedNotes) HasSealed(ctx context.Context) (bool, error) {
+	s.calls++
+	if s.calls == 1 {
+		s.write()
+	}
+	if s.calls <= s.falseFor {
+		return false, nil
+	}
+	return s.PageNoteStore.HasSealed(ctx)
+}
+
+type lateSealedDriver struct {
+	storage.StorageDriver
+	notes *lateSealedNotes
+}
+
+func (d lateSealedDriver) PageNotes() storage.PageNoteStore { return d.notes }
+
+// A sealed note the key cannot name that turns up after the obligation
+// checked for one (caught by the erase's own check, or by its note
+// deletion) leaves the obligation pending with no receipt and the
+// subject whole; the same obligation sent again with the key erases the
+// subject and the note and says applied. Never applied with the note
+// left.
+func TestEraseObligation_KeyFailsAfterCheckStaysPending(t *testing.T) {
+	RunKeyFailsAfterCheckStaysPending(t, storageutil.NewTestDriver)
+}
+
+func RunKeyFailsAfterCheckStaysPending(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	for _, tc := range []struct {
+		name     string
+		falseFor int
+	}{
+		{"caught by the erase's check", 1},
+		{"caught by the note deletion", 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+			drv := newDriver(t)
+			kp, err := keys.NewMemory("k1")
+			require.NoError(t, err)
+			keyed, keyedSvc := keyedReceiver(drv, kp)
+
+			const page = "https://example.com/erase-late-sealed-note"
+			subj := page + storage.SelectionKeyMark + "h1"
+			now := time.Now().UTC().Truncate(time.Second)
+			hl := storage.KnowledgeObject{
+				ID: "o-late-hl", Type: "note", RawContent: "quote h1", Source: page, SourceKey: subj,
+				Status: storage.ObjectStatusActive, CreatedAt: now, UpdatedAt: now,
+			}
+			storage.QuoteAnchor{Exact: "quote h1"}.SetOn(&hl.Metadata)
+			require.NoError(t, service.EncryptObject(ctx, kp, &hl, "", nil))
+			require.NoError(t, drv.Objects().Create(ctx, &hl))
+			notes := &lateSealedNotes{PageNoteStore: drv.PageNotes(), falseFor: tc.falseFor, write: func() {
+				_, err := keyedSvc.SetPageNote(ctx, page, "LATE-SEALED-CANARY", 0)
+				require.NoError(t, err)
+			}}
+			down, _ := keyedReceiver(lateSealedDriver{StorageDriver: drv, notes: notes}, unreachableKeys{kp})
+
+			req := bosobligations.Request{ID: "ob-erase-late", Kind: "erase", Subjects: []string{subj}, EffectiveAt: now.Format(time.RFC3339)}
+			st, code, err := down.Apply(ctx, req)
+			require.NoError(t, err)
+			assert.Equal(t, http.StatusAccepted, code)
+			assert.Equal(t, bosobligations.StateAccepted, st.State, "pending, never applied with the note left")
+			assert.Nil(t, st.Receipt)
+			require.Greater(t, notes.calls, tc.falseFor, "fixture: the late note was looked for after the check")
+			_, err = drv.Objects().Get(ctx, hl.ID)
+			require.NoError(t, err, "the subject is left whole for the retry to find its page")
+			require.True(t, hasSealedNote(t, drv), "fixture: the late note is stored, sealed")
+			got, err := keyed.Status(ctx, req.ID)
+			require.NoError(t, err)
+			assert.Equal(t, bosobligations.StateAccepted, got.State)
+
+			st, code, err = keyed.Apply(ctx, req)
+			require.NoError(t, err)
+			assert.Equal(t, http.StatusOK, code)
+			assert.Equal(t, bosobligations.StateApplied, st.State)
+			require.NotNil(t, st.Receipt)
+			assert.Equal(t, int64(1), st.Receipt.Counts.Objects)
+			_, err = drv.Objects().Get(ctx, hl.ID)
+			assert.True(t, errors.Is(err, storage.ErrNotFound), "the subject is erased")
+			assert.False(t, hasSealedNote(t, drv), "the sealed note is erased")
+		})
+	}
 }
