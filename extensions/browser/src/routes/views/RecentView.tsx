@@ -1,5 +1,5 @@
-import { ExternalLink, RotateCw, ArrowRight, Trash2 } from 'lucide-react';
-import { useId, useRef, useState, type ReactNode } from 'react';
+import { ArrowRight } from 'lucide-react';
+import { useId, useRef, useState, type ReactNode, type SVGProps } from 'react';
 import { describeError } from '../../api/errors';
 import { useRecent, useSession, useUiLink, type RecentState } from '../../data/hooks';
 import { filterRecent, groupRecent, type RecentRow, type RecentStatus } from '../../data/recent';
@@ -16,6 +16,26 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '../../
 import { MAX_PARAM } from '../targets';
 import { useNavigate } from '../router';
 import { ReadError } from './shared';
+
+type GlyphProps = SVGProps<SVGSVGElement> & { strokeWidth?: number | string };
+
+/** A row action's glyph as the design draws it: one path in the 24 grid, round caps and joins. */
+function glyph(d: string) {
+  return function Glyph({ strokeWidth = 2, ...props }: GlyphProps) {
+    return (
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={strokeWidth} strokeLinecap="round" strokeLinejoin="round" {...props}>
+        <path d={d} />
+      </svg>
+    );
+  };
+}
+
+/** Open in ctxt: an arrow out of a box. */
+const OpenGlyph = glyph('M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5');
+/** Retry: an open circle with its arrowhead. */
+const RetryGlyph = glyph('M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5');
+/** Discard: a plain bin, lid and handle. */
+const DiscardGlyph = glyph('M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13');
 
 const STATUS: Record<RecentStatus, { label: string; variant: 'ok' | 'warn' | 'err' }> = {
   sent: { label: 'Sent', variant: 'ok' },
@@ -129,7 +149,7 @@ function Row({ row, recent, now, activeOrigin, uiLink, otherHost, activeHost, ac
                       aria-describedby={titleId}
                     >
                       <span data-slot="icon-button-face" className={cn(ICON_BUTTON_FACE, ICON_BUTTON_TONE.neutral)}>
-                        <ExternalLink aria-hidden className="size-[15px]" strokeWidth={2} />
+                        <OpenGlyph aria-hidden className="size-[15px]" strokeWidth={2} />
                       </span>
                     </a>
                   </Button>
@@ -139,14 +159,14 @@ function Row({ row, recent, now, activeOrigin, uiLink, otherHost, activeHost, ac
             </Tooltip>
           ) : (
             <IconButton
-              icon={ExternalLink}
+              icon={OpenGlyph}
               label="Open in ctxt"
               aria-describedby={titleId}
               onClick={() => navigate({ kind: 'object', id: row.objectId! })}
             />
           ))}
         {id && row.actions.includes('retry') && (
-          <IconButton icon={RotateCw} label="Retry" disabled={busy} aria-describedby={titleId} onClick={act(() => recent.retry(id))} />
+          <IconButton icon={RetryGlyph} label="Retry" disabled={busy} aria-describedby={titleId} onClick={act(() => recent.retry(id))} />
         )}
         {id && row.actions.includes('resend') && (
           <IconButton
@@ -159,7 +179,7 @@ function Row({ row, recent, now, activeOrigin, uiLink, otherHost, activeHost, ac
         )}
         {id && row.actions.includes('discard') && (
           <IconButton
-            icon={Trash2}
+            icon={DiscardGlyph}
             label="Discard"
             destructive
             disabled={busy}
