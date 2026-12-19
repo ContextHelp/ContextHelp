@@ -404,19 +404,24 @@ func (s *Service) SealPageNotesFor(ctx context.Context, objs []storage.Knowledge
 func pagesOf(o *storage.KnowledgeObject) []string { return storage.PagesOf(o) }
 
 // pageHighlightKinds reports whether the page at source has a highlight
-// in objs, and whether any capture of the page, a highlight or not, is
-// encrypted (an encrypted selection keeps no anchor).
+// in objs (an active capture carrying an anchor: what PageHighlights
+// shows), and whether any capture of the page, a highlight or not, in
+// any status, is encrypted (an encrypted selection keeps no anchor; an
+// encrypted capture in the inbox, raw or discarded is the page's
+// encrypted content as much as an active one). The listing lifts the
+// status filter (storage.ObjectStatusAll) for the sealed decision.
 func pageHighlightKinds(ctx context.Context, objs storage.ObjectStore, source string) (has, sealed bool, err error) {
 	var pos *storage.ObjectPosition
 	for {
 		rows, _, err := objs.List(ctx, storage.ObjectFilter{
-			PageSource: source, Sort: storage.SortCreatedID, Dir: "asc", AfterKey: pos, Limit: MaxPageHighlights,
+			PageSource: source, Status: storage.ObjectStatusAll,
+			Sort: storage.SortCreatedID, Dir: "asc", AfterKey: pos, Limit: MaxPageHighlights,
 		})
 		if err != nil {
 			return false, false, fmt.Errorf("page highlights: %w", err)
 		}
 		for _, o := range rows {
-			if _, ok := storage.AnchorOf(o.Metadata); ok {
+			if _, ok := storage.AnchorOf(o.Metadata); ok && o.Status == storage.ObjectStatusActive {
 				has = true
 			}
 			sealed = sealed || o.Encrypted
