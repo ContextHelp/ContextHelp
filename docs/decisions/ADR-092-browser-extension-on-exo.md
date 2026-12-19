@@ -651,7 +651,9 @@ cookie.**
     > content erases its set note, plain and sealed, and is all-or-nothing: while the key is
     > unavailable and a sealed set note is stored, an erase erases nothing (the CLI exits 70;
     > an erasure obligation stays pending, with no receipt, until it is sent again once the key
-    > is back); an ordinary delete of the page's highlights leaves it. The set note is the
+    > is back); an ordinary delete of the page's highlights leaves it. Expiry deletes it only
+    > with the page's last remaining capture: the expiry of one highlight while another
+    > capture of the page is stored leaves it (owner decision, 2026-12-19). The set note is the
     > page's: while the page's URL or any capture of it is under an active hold, a write or
     > clear of it is refused and writes nothing, and an erasure that would delete it is
     > refused and erases nothing. It is per instance: never federated or synced.

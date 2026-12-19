@@ -1165,19 +1165,29 @@ How a set note lives:
   ordinary delete) leaves its set note: `GET /captures` still answers
   it, and `""` clears it.
 - **Erased with the page's content.** An erasure (`DELETE
-  /objects/by-source`, the expiry sweep, an erasure obligation) deletes
-  the set note of every page the erased objects were highlights of,
-  plain and sealed: no row keeps its text or the page's address. The
-  expiry of one highlight deletes its page's set note too. The answer
-  counts the rows in `page_notes_deleted`.
+  /objects/by-source`, an erasure obligation) deletes the set note of
+  every page the erased objects were highlights of, plain and sealed:
+  no row keeps its text or the page's address, whatever other captures
+  the page has. The answer counts the rows in `page_notes_deleted`.
+- **Expiry keeps it until the last capture.** The expiry sweep deletes
+  a page's set note, plain and sealed, only with the page's last
+  remaining capture (a highlight or not, in any status). While another
+  capture of the page is stored, the expiry of one highlight leaves
+  the note as it is; the expiry of the last one deletes it, under the
+  same rules as an erasure (all-or-nothing, the key, holds). The
+  service's erasure of one object by id, the sweep's own step, follows
+  the same rule.
 - **Held with the page.** A page's set note is the page's, not one
   highlight's: while the page's URL, or any capture of the page, is
   under an active hold, the note cannot change. A set or a clear (`""`)
   is refused with `409 hold_in_force` and nothing is written; an
   erasure that would delete the note is refused with `409
-  hold_in_force` and erases nothing; the expiry sweep skips the object
-  as held. Erasing one highlight of a page whose other highlight is
-  held is refused this way until the hold is released. The hold is
+  hold_in_force` and erases nothing; the expiry sweep skips the page's
+  last capture as held. Erasing one highlight by source key while
+  another capture of the page is held is refused this way until the
+  hold is released. The expiry of a highlight while another capture is
+  left does not touch the note, so the note's hold does not stop it
+  (the highlight's own hold still does). The hold is
   checked before the note is deleted, not again in the same step: a
   hold placed between the check and the deletion does not stop it (the
   same window as the erasure's check of the objects' own holds).
@@ -1190,7 +1200,9 @@ How a set note lives:
   key is back, and logs one warning per sweep with the count of objects
   it left (each object at debug level). This holds for every erasure on
   the instance that names a page, whatever page it is for, while the
-  key is down; an object that names no page (no source, no source key)
+  key is down, the expiry of a highlight whose page keeps another
+  capture included (its own selection key is a page it is the last
+  capture of); an object that names no page (no source, no source key)
   carries no set note and is erased as usual. A sealed set note stored
   while an erasure runs, after its check, stops it the same way before
   any object goes; the set notes it deleted before stopping stay
