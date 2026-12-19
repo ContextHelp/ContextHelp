@@ -2,6 +2,7 @@ import { cn } from '../lib/cn';
 import { Badge } from '../primitives/badge';
 import { StanceBadge } from './StanceBadge';
 import { StanceBar } from './StanceBar';
+import { STANCES } from '../stance';
 import type { ObjectSummary } from './types';
 
 export interface ObjectRowProps {
@@ -52,7 +53,10 @@ export function ObjectRow({ object, onOpen, className }: ObjectRowProps) {
           ))}
           {stance !== undefined && <StanceBadge stance={stance} />}
         </div>
-        {stanceCounts && <StanceBar counts={stanceCounts} className="@lg:w-24 @lg:shrink-0" />}
+        {/* No stance anywhere (only `none`): nothing is drawn, not a grey bar. */}
+        {stanceCounts && STANCES.some((s) => (stanceCounts[s] ?? 0) > 0) && (
+          <StanceBar counts={stanceCounts} className="@lg:w-24 @lg:shrink-0" />
+        )}
       </div>
     </div>
   );
