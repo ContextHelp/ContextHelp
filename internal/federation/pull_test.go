@@ -245,9 +245,8 @@ func TestPullNeverOverwritesALocalObject(t *testing.T) {
 // A pulled encrypted object is stored with no content hash, as the push
 // receivers store it: the publisher's hash is either a plain hash of the
 // plaintext (a publisher that never keyed them) or keyed under the
-// publisher's own key, meaningless here. That holds for the first pull
-// and for an update of the row the pull wrote. A plain object keeps its
-// hash.
+// publisher's own key, meaningless here. A plain object keeps its hash.
+// (An update is TestPullUpdateDropsTheHashOfAnEncryptedObject's.)
 func TestPullDropsTheHashOfAnEncryptedObject(t *testing.T) {
 	sealed := pubObj("s", "sealed")
 	sealed.Encrypted, sealed.ContentHash = true, "sha256:plain-of-the-plaintext"
@@ -267,17 +266,31 @@ func TestPullDropsTheHashOfAnEncryptedObject(t *testing.T) {
 	kept, err := dst.Objects().Get(ctx, "p")
 	require.NoError(t, err)
 	assert.Equal(t, "sha256:p-hash", kept.ContentHash)
+}
 
+// A pull that updates an encrypted row it wrote before, one that still
+// holds a hash (stored by a pull from before encrypted rows were stored
+// with none), stores the update with no hash: the update itself drops
+// the publisher's hash and the one the row held.
+func TestPullUpdateDropsTheHashOfAnEncryptedObject(t *testing.T) {
 	edited := pubObj("s", "sealed, edited")
 	edited.Encrypted, edited.ContentHash = true, "sha256:plain-of-the-edit"
-	pub.mu.Lock()
-	pub.rows = append(pub.rows, edited)
-	pub.mu.Unlock()
-	n, err = p.Pull(ctx)
+	pub := &fakePublisher{key: "k1", rows: []storage.KnowledgeObject{edited}}
+	p, dst := newPuller(t, pub, 10)
+	ctx := context.Background()
+	held := pubObj("s", "sealed")
+	held.Encrypted, held.ContentHash = true, "sha256:plain-of-the-plaintext"
+	held.Metadata = map[string]any{PullOriginKey: map[string]any{"instance": p.baseURL, "pull": "pub", "object_id": "s"}}
+	require.NoError(t, dst.Objects().Create(ctx, &held))
+	before, err := dst.Objects().Get(ctx, "s")
+	require.NoError(t, err)
+	require.Equal(t, "sha256:plain-of-the-plaintext", before.ContentHash, "the seeded row does not hold its hash")
+
+	n, err := p.Pull(ctx)
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
-	got, err = dst.Objects().Get(ctx, "s")
+	got, err := dst.Objects().Get(ctx, "s")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"sealed, edited"}, got.Summaries)
-	assert.Empty(t, got.ContentHash, "the publisher's hash was stored on an updated encrypted object")
+	assert.Equal(t, []string{"sealed, edited"}, got.Summaries, "the pull did not update the row")
+	assert.Empty(t, got.ContentHash, "an updated encrypted object kept a hash")
 }
