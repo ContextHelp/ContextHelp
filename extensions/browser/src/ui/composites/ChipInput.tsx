@@ -58,7 +58,7 @@ export function ChipInput({ label, values, onChange, placeholder, accept = (s) =
     <div
       ref={root}
       className={cn(
-        'flex min-w-0 flex-wrap items-center gap-1.5 rounded-md border border-border bg-muted p-2',
+        'flex min-w-0 flex-wrap items-center gap-1.5 rounded-md border border-input bg-muted p-2',
         'focus-within:focus-ring',
         disabled && 'cursor-not-allowed bg-disabled text-disabled-foreground',
         aria['aria-invalid'] && 'border-destructive',
@@ -104,7 +104,7 @@ export function ChipInput({ label, values, onChange, placeholder, accept = (s) =
         placeholder={placeholder}
         autoComplete="off"
         spellCheck={false}
-        className="min-w-24 grow basis-24 bg-transparent p-[3px] text-small text-foreground outline-none placeholder:text-muted-foreground"
+        className="min-w-24 grow basis-24 bg-transparent p-[3px] text-small/4 text-foreground outline-none placeholder:text-muted-foreground"
         onChange={(e) => setDraft(e.target.value)}
         onKeyDown={onKeyDown}
         onBlur={() => void add()}

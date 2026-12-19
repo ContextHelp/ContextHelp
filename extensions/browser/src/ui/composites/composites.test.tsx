@@ -1061,6 +1061,14 @@ describe('ChipInput', () => {
     expect(input().className.split(/\s+/)).toContain('p-[3px]');
   });
 
+  it('as drawn: the field edged in the field-edge colour, the input a 13/16 line (the row no taller than a chip)', () => {
+    render(<Chips initial={['a.test']} />);
+    const field = screen.getByRole('list', { name: 'Domains' }).parentElement!;
+    expect(field.className.split(/\s+/)).toContain('border-input');
+    expect(field.className.split(/\s+/)).not.toContain('border-border');
+    expect(input().className.split(/\s+/)).toContain('text-small/4');
+  });
+
   it("the remove mark is the design's text: a space and × in the chip's 12/16 ink, right after the name", () => {
     render(<Chips initial={['a.test']} />);
     const chip = within(screen.getByRole('list', { name: 'Domains' })).getByRole('listitem');
