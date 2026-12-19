@@ -154,3 +154,7 @@ func TestExpiryKeepsNoteUntilLastCapture_Postgres(t *testing.T) {
 func TestRestrictedEraseLeavesPageNotes_Postgres(t *testing.T) {
 	RunRestrictedEraseLeavesPageNotes(t, freshPostgres)
 }
+
+func TestSealedDecisionCountsEveryStatus_Postgres(t *testing.T) {
+	RunSealedDecisionCountsEveryStatus(t, freshPostgres)
+}
