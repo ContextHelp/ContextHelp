@@ -151,13 +151,13 @@ func (o failingGetObjects) Get(ctx context.Context, id string) (*storage.Knowled
 	return o.ObjectStore.Get(ctx, id)
 }
 
-// A batch whose encrypted object could not be looked up stores the rest
-// and fails, so the pusher sends it again; the resend stores the
-// encrypted object and settles: the edge to it from an object the first
-// accept stored is held once, its endpoints both stored, and the resend
-// does not fail on it.
-func TestFederationAccept_ResendAfterAFailedLookupSettles(t *testing.T) {
-	drv := storageutil.NewTestDriver(t)
+// RunFederationAcceptResendAfterAFailedLookupSettles: a batch whose
+// encrypted object could not be looked up stores the rest and fails, so
+// the pusher sends it again; the resend stores the encrypted object and
+// settles: the edge to it from an object the first accept stored is held
+// once, its endpoints both stored, and the resend does not fail on it.
+func RunFederationAcceptResendAfterAFailedLookupSettles(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	drv := newDriver(t)
 	fail := true
 	svc := serviceOn(t, failingGet{drv, "sealed-1", &fail})
 	ctx := ownerCtx()
@@ -191,4 +191,8 @@ func TestFederationAccept_ResendAfterAFailedLookupSettles(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, held, 1)
 	require.Equal(t, "sealed-1", held[0].ToID)
+}
+
+func TestFederationAccept_ResendAfterAFailedLookupSettles(t *testing.T) {
+	RunFederationAcceptResendAfterAFailedLookupSettles(t, sqliteDriver)
 }
