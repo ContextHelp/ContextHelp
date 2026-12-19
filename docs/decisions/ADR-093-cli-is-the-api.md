@@ -142,7 +142,8 @@ the table, `POST /api/v1/obligations`, whose command is `ctxt obligation apply`.
 distinct from the access authority's mount (`POST /bos/v1/obligations`): it runs as the
 operator (holds, releases and erasures recorded with source and actor `operator`, never
 `bos`), keeps its own id space (obligation records are keyed by origin and id), cannot release
-a hold the authority placed, and refuses a browser session. Reading an obligation's status,
+a hold the authority placed (the authority can release the operator holds it places), and
+refuses a browser session. Reading an obligation's status,
 `GET /bos/v1/obligations/{id}`, stays on the access mount only and answers the authority's
 obligations alone; the owner has no status route or command yet.
 
