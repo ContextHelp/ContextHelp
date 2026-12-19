@@ -192,6 +192,20 @@ test('Privacy: lookups, domains as chips, the four presets, review of queued cap
   await deny.fill('ads.example.com');
   await deny.press('Enter');
   await expect(options.getByRole('list', { name: 'Never capture on these domains' }).getByRole('listitem')).toHaveText(['ads.example.com']);
+  // The chip is the design's "name ×" text in 12/16, 3px by 8px inside a 1px line: as wide as that text drawn so.
+  const [chipWidth, designWidth] = await options
+    .getByRole('list', { name: 'Never capture on these domains' })
+    .getByRole('listitem')
+    .evaluate((li) => {
+      const probe = document.createElement('span');
+      probe.textContent = 'ads.example.com ×';
+      Object.assign(probe.style, { font: getComputedStyle(li).font, padding: '3px 8px', border: '1px solid', display: 'inline-block', whiteSpace: 'pre' });
+      li.parentElement!.append(probe);
+      const w = probe.getBoundingClientRect().width;
+      probe.remove();
+      return [li.getBoundingClientRect().width, w];
+    });
+  expect(Math.abs(chipWidth - designWidth)).toBeLessThanOrEqual(0.5);
   await savePage(options);
 
   await options.reload();
