@@ -353,9 +353,10 @@ the worker resends each one to the new server as Resend would (same key,
 the profile and pipeline stamped again for that server, its daily limit
 counted); one the new server refuses stays held and is not tried again
 until the server changes once more. Only captures held after it was turned
-off are resent: the time it was turned off is kept in extension storage,
-so a worker restart resends none held before; those stay held for you to
-resend or discard. Turning it on clears that time.
+off are resent: the time it was turned off is stored with the setting,
+in the same write, so a worker restart resends none held before (a save
+that fails keeps both as they were); those stay held for you to resend or
+discard. Turning it on clears that time.
 
 ## Where ctxt opens
 
@@ -877,7 +878,9 @@ box: search is on Recent and the page view.
      lookup, a search for a random value with `history=false`; nothing about
      the page.
   2. URL lookup: `GET /api/v1/search?q=source=="<url>",source_key=="<url>"`
-     with `history=false`, the page's canonical URL (cached 10 minutes).
+     with `history=false`, the page's canonical URL (cached 10 minutes;
+     an answer missing a page of results or the by-key lookup is shown,
+     not cached, and the next look asks again).
   3. Object read: `GET /api/v1/objects/<id>` for the first object the lookup
      found.
   4. Related: the object read again, then
@@ -1536,7 +1539,9 @@ in their privacy assessment.
   from options (`defaultHighlightStance`), which the user can change
   before capturing. Keys 1-5 pick while the picker has focus. The picked
   face is ringed in its colour; none fades. The selection is previewed in
-  the active stance colour; gray while none is picked.
+  the active stance colour, one band over each whole line; gray while none
+  is picked. While the preview shows, the page's own selection paints
+  nothing.
 - Note: a plain text field (`#`/`@` autocomplete comes later). For the
   server owner it is labelled "Note (optional, private)". Anyone else
   sees "Note (optional)" and under it "the server owner can read your
@@ -2260,7 +2265,9 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
   panel shows and on focus. Shown in the serif face, cut to six lines,
   with the line under it saying what is sent and, when cut, how long it
   is. Capture selection is off until the first read answers, and with
-  nothing selected ("Select text on the page"). The tab is checked again
+  nothing selected ("Select text on the page"). A selection cleared while
+  the note has focus leaves the note and its text in place (Capture
+  selection off); the fields go once focus leaves them. The tab is checked again
   once the text is read: one that moved to another site meanwhile, or a
   site the domain lists now leave out, gives no text. A tab that cannot be
   read shows only the line under it; the capture reads the selection
@@ -2377,8 +2384,9 @@ Related never blocks the capture: a failed read shows nothing.
   answer says `hosted`. From then on the worker sends no title and no typed
   text to that server; the answers to those requests still say `hosted`.
 - Up to 5 rows, same page first, then shared mention, then similar; each
-  with type, title, reason, date and the caller's own stance bar (gray
-  when none; a restricted caller's rows carry no stance). Opening a row
+  with type, title, reason, date and the caller's own stance bar (none
+  for a capture with no stance; a restricted caller's rows carry no
+  stance). Opening a row
   shows the object in the side panel; the draft is kept.
 - Typed text is asked with 400 ms after the last keystroke; a profile
   switch asks again with the new profile.
