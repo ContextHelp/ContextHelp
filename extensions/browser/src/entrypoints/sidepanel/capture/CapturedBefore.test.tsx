@@ -152,14 +152,16 @@ describe('Captured before banner, design values', () => {
     expect(cls(within(banner).getByRole('heading', { level: 2 }).parentElement!)).not.toContain('min-h-8');
   });
 
-  it('Details and Hide details keep 4px each side beside their chevron', () => {
+  it('Details keeps 4px each side; Hide details ends at the padding and overhangs the title row by 4px each way', () => {
     mount();
     const banner = screen.getByRole('region', { name: 'Captured before' });
     const details = within(banner).getByRole('button', { name: 'Details' });
-    for (const button of [details, (fireEvent.click(details), within(banner).getByRole('button', { name: 'Hide details' }))]) {
-      expect(cls(button)).toEqual(expect.arrayContaining(['px-1', 'has-[>svg]:px-1']));
-      expect(cls(button)).not.toContain('has-[>svg]:px-2.5');
-    }
+    expect(cls(details)).toEqual(expect.arrayContaining(['px-1', 'has-[>svg]:px-1']));
+    expect(cls(details)).not.toContain('has-[>svg]:px-2.5');
+    fireEvent.click(details);
+    const hide = within(banner).getByRole('button', { name: 'Hide details' });
+    expect(cls(hide)).toEqual(expect.arrayContaining(['px-0', 'has-[>svg]:px-0', '-my-1', 'min-h-6']));
+    expect(cls(hide)).not.toContain('px-1');
   });
 
   it('open: Hide details 12/16 in the title row; Open in ctxt 13/16, no icon', async () => {
