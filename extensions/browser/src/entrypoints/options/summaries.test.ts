@@ -2,6 +2,11 @@
 import type { SettingsView } from '../../worker/settings';
 import { defaultsSummary, openInLabel, openInSummary, privacySummary, serversSummary } from './summaries';
 
+// A production build: an unnamed server is saved as "default".
+jest.mock('../../env/build.ts', () => ({
+  BUILD: { mode: 'production', badge: '', serverUrl: 'https://ctxt.example.test' },
+}));
+
 const ok = <T,>(value: T) => ({ status: 'ok' as const, value });
 
 function view(over: Partial<SettingsView> = {}): SettingsView {
@@ -32,6 +37,24 @@ describe('settings root summaries', () => {
 
   it('Servers: the host when the name cannot be read', () => {
     expect(serversSummary(view({ instanceName: { status: 'unreadable' } }))).toBe('ctxt.example.test (active) · 1 server');
+  });
+
+  it('Servers: an unnamed server by its host, as the pill names it, never "default"', () => {
+    expect(serversSummary(view({ instanceName: ok('default') }))).toBe('ctxt.example.test (active) · 1 server');
+    expect(serversSummary(view({ instanceName: ok('') }))).toBe('ctxt.example.test (active) · 1 server');
+  });
+
+  it('Servers: the host with its port, credentials and query left out, as the pill shows it', () => {
+    expect(serversSummary(view({ instanceName: ok(''), serverUrl: ok('http://me:secret@127.0.0.1:8081/api?token=x') }))).toBe(
+      '127.0.0.1:8081 (active) · 1 server',
+    );
+    expect(serversSummary(view({ instanceName: ok(''), serverUrl: ok('ctxt.example.test:8080/x') }))).toBe(
+      'ctxt.example.test:8080 (active) · 1 server',
+    );
+  });
+
+  it('Servers: a set name, trimmed', () => {
+    expect(serversSummary(view({ instanceName: ok('  Home  ') }))).toBe('Home (active) · 1 server');
   });
 
   it('Servers: says so when the server setting cannot be read', () => {

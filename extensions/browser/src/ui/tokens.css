@@ -56,6 +56,12 @@
   --destructive-foreground: #ffffff;
   --destructive-bg: #fbe7e4;
   --destructive-border: #f0c4be;
+  /* The outlined button inside a red notice: hovered text and fill,
+     disabled text and edge, all in the red, never grey. */
+  --destructive-hover: #96190f;
+  --destructive-hover-bg: #f5d3ce;
+  --destructive-disabled-foreground: #9c5a52;
+  --destructive-disabled-border: #dda9a1;
   /* Status text and fills. --success is dark enough that "Captured
      before" reads at 4.5:1 on its fill. */
   --success: #1b7c4a;
@@ -174,6 +180,10 @@
     --destructive-foreground: #14181f;
     --destructive-bg: #33262a;
     --destructive-border: #774341;
+    --destructive-hover: #eda6a1;
+    --destructive-hover-bg: color-mix(in srgb, #f0786b 22%, transparent);
+    --destructive-disabled-foreground: color-mix(in srgb, #f0786b 60%, transparent);
+    --destructive-disabled-border: color-mix(in srgb, #f0786b 35%, transparent);
     --success: #4cc98a;
     --success-bg: #1c312e;
     --success-border: #285644;
