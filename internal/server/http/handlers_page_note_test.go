@@ -57,6 +57,27 @@ func testPageSetNote(t *testing.T, fresh freshFn) {
 		require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
 	}
 
+	t.Run("a held page refuses set and clear", func(t *testing.T) {
+		srv, driver := setup(t)
+		ownerSets(t, srv, "HELD-NOTE-CANARY")
+		resp, body := sendJSON(t, srv, http.MethodPost, "/api/v1/holds", dpkmstest.RoleAdmin, map[string]any{
+			"object_id": "o-hl", "hold_id": "lh-note", "reason": "litigation hold",
+		})
+		require.Equal(t, http.StatusCreated, resp.StatusCode, string(body))
+		for _, note := range []string{"overwrite", ""} {
+			resp, body = sendJSON(t, srv, http.MethodPatch, pageNotePath, dpkmstest.RoleAdmin, map[string]any{"source": hlPage, "note": note})
+			require.Equal(t, http.StatusConflict, resp.StatusCode, "note %q: %s", note, body)
+			assert.Contains(t, string(body), `"hold_in_force"`)
+			assert.NotContains(t, string(body), "HELD-NOTE-CANARY")
+			stored, ok := storedPageNote(t, driver, hlPage)
+			require.True(t, ok)
+			assert.Equal(t, "HELD-NOTE-CANARY", stored, "the held note is unchanged")
+		}
+		resp, body = sendJSON(t, srv, http.MethodDelete, "/api/v1/holds/lh-note?object_id=o-hl&reason=settled", dpkmstest.RoleAdmin, nil)
+		require.Equal(t, http.StatusOK, resp.StatusCode, string(body))
+		ownerSets(t, srv, "after release")
+	})
+
 	t.Run("owner sets, reads and clears", func(t *testing.T) {
 		srv, driver := setup(t)
 		resp, body := sendJSON(t, srv, http.MethodPatch, pageNotePath, dpkmstest.RoleAdmin, map[string]any{"source": hlPage, "note": "why this page"})

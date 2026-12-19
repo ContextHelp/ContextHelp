@@ -175,3 +175,31 @@ func TestEditCmd_PageSetNoteIfVersion(t *testing.T) {
 	}
 	assert.Equal(t, "second", storedSetNote(t, db))
 }
+
+// While a capture of the page is under an active hold, edit --page
+// --note and --clear-note are refused: exit 4 (the instance's 409
+// hold_in_force), a fix naming the hold commands, and the note stays.
+// Once the hold is released the edit goes through.
+func TestEditCmd_PageSetNoteUnderHold(t *testing.T) {
+	db := setupTestDB(t)
+	seedHighlights(t, db)
+	_, err := db.exec("edit", "--page", hlPage, "--note", "kept")
+	require.NoError(t, err)
+	_, err = db.exec("hold", "place", "--object", "hl-second", "--hold-id", "lh-note", "--reason", "litigation")
+	require.NoError(t, err)
+	for _, args := range [][]string{{"--note", "x"}, {"--clear-note"}} {
+		_, err := db.exec(append([]string{"edit", "--page", hlPage}, args...)...)
+		require.Error(t, err)
+		assert.Equal(t, output.ExitConflict, exitOf(err), "%v: %v", args, err)
+		var e *output.Error
+		require.ErrorAs(t, err, &e)
+		assert.Contains(t, e.SuggestedFix, "ctxt hold list")
+		assert.Contains(t, e.SuggestedFix, "ctxt hold release")
+		assert.Equal(t, "kept", storedSetNote(t, db))
+	}
+	_, err = db.exec("hold", "release", "--object", "hl-second", "--hold-id", "lh-note", "--reason", "settled")
+	require.NoError(t, err)
+	_, err = db.exec("edit", "--page", hlPage, "--note", "after release")
+	require.NoError(t, err)
+	assert.Equal(t, "after release", storedSetNote(t, db))
+}

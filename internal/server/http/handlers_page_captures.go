@@ -100,7 +100,9 @@ type pageNoteRequest struct {
 // nothing is written. A missing or oversized source is 400
 // INVALID_PARAM naming source; a missing or non-string note, an unknown
 // field or a malformed If-Match, 400 INVALID_REQUEST; a page with no
-// highlight is 404 NOT_FOUND; a sealed set note (the page has an
+// highlight is 404 NOT_FOUND; a page under an active hold (the page
+// key or any capture of the page), 409 hold_in_force, nothing written;
+// a sealed set note (the page has an
 // encrypted capture, or its note was sealed before) while the key is
 // unavailable, 503 KEY_UNAVAILABLE, naming no content.
 func SetPageNote(svc *service.Service) http.HandlerFunc {
@@ -136,6 +138,7 @@ var pageNoteErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
 	ownerOnlyFieldRule,
 	paramErrorRule,
 	{name: "ErrInvalidPatch", is: []error{service.ErrInvalidPatch}, status: http.StatusBadRequest, code: "INVALID_REQUEST"},
+	{name: "ErrObjectHeld", is: []error{storage.ErrObjectHeld}, status: http.StatusConflict, code: "hold_in_force", message: "the page or a capture of it is under an active hold: its set note cannot change until the hold is released; nothing was written"},
 	{name: "ErrNotFound", is: []error{storage.ErrNotFound}, status: http.StatusNotFound, code: CodeNotFound, message: "no highlight on the page"},
 	{name: "ErrUnavailable", is: []error{keys.ErrUnavailable}, status: http.StatusServiceUnavailable, code: "KEY_UNAVAILABLE", message: "the page's set note is sealed and the key is unavailable: nothing was written"},
 }}
