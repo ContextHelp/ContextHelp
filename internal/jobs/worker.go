@@ -10,9 +10,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/url"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -1180,17 +1182,27 @@ var errFillChangesSealing = errors.New("fill stub page object: the capture's enc
 
 // keepOwnerFields carries onto draft, a restricted principal's fill of
 // row, every field of row its owner controls: what a rendered copy never
-// shows (classes, expiry and its scope, session, reminder, registry
-// influences, note) and what the owner set on it (stance and its history,
-// highlight, attachments). The owner's tags and mentions stay, and the
-// draft's are added to them, as a restricted repeat adds its hints. The
-// body and everything derived from it stay the draft's.
+// shows (expiry and its scope, session, reminder, registry influences,
+// note), the status, and what the owner set on it (stance and its
+// history, highlight, attachments). The owner's tags and mentions stay,
+// and the draft's are added to them, as a restricted repeat adds its
+// hints. The body and everything derived from it stay the draft's.
+//
+// Classes are the union of the owner's and the draft's: the draft's are
+// what the class rules assign to the new body, and a class only ever
+// narrows who may see the object, so dropping either side would let the
+// filled body past an exclude_classes policy or a deny_classes ceiling.
+//
+// Metadata is the owner's keys with the draft's laid over them
+// (ownerMetadata).
 func keepOwnerFields(draft, row *storage.KnowledgeObject) {
 	added := storageutil.Submission{Hints: draft.Tags, Mentions: draft.Mentions}
 	draft.Tags, draft.Mentions = row.Tags, row.Mentions
 	added.Apply(draft)
 	draft.InboxNote = row.InboxNote
-	draft.Classes = row.Classes
+	draft.Status = row.Status
+	draft.Classes = storage.NormalizeClasses(append(slices.Clone(row.Classes), draft.Classes...))
+	draft.Metadata = ownerMetadata(row.Metadata, draft.Metadata)
 	draft.ExpiresAt, draft.ExpiryScope = row.ExpiresAt, row.ExpiryScope
 	draft.SessionID = row.SessionID
 	draft.RemindAt, draft.RemindedAt = row.RemindAt, row.RemindedAt
@@ -1198,6 +1210,24 @@ func keepOwnerFields(draft, row *storage.KnowledgeObject) {
 	draft.Stance, draft.StanceHistory = row.Stance, row.StanceHistory
 	draft.HighlightColor = row.HighlightColor
 	draft.AttachmentIDs = row.AttachmentIDs
+}
+
+// ownerMetadata is the metadata of a restricted principal's fill of a
+// stub: every key of the stub row's metadata (owner) the draft does not
+// carry stays, and every key the draft carries is the draft's. The
+// draft's keys are the fill's own: what the pipeline derived from the new
+// body (it describes that body, which the fill replaces), and the data,
+// sitting, anchor and elements the filler submitted, which replace the
+// stored ones as a restricted repeat's submission does. A stub has no
+// body, so none of its keys describes one the fill replaces. The stub
+// mark is fillStub's to drop.
+func ownerMetadata(owner, draft map[string]any) map[string]any {
+	if len(owner) == 0 {
+		return draft
+	}
+	out := maps.Clone(owner)
+	maps.Copy(out, draft)
+	return out
 }
 
 // stubRow is the stub row fillStub writes and the store it writes it

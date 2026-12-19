@@ -22,3 +22,6 @@ func TestRestrictedRepeatKeepsRow_Postgres(t *testing.T) {
 func TestRestrictedFillStubKeepsOwnerFields_Postgres(t *testing.T) {
 	RunRestrictedFillStubKeepsOwnerFields(t, freshPostgres)
 }
+func TestRestrictedFillStubKeepsPipelineClasses_Postgres(t *testing.T) {
+	RunRestrictedFillStubKeepsPipelineClasses(t, freshPostgres)
+}
