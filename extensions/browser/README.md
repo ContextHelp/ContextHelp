@@ -8,7 +8,7 @@ only.
 - Side panel: the only extension surface (there is no popup). It opens in
   the browser's side panel (Firefox: sidebar) or, per the "Open ctxt in"
   setting, in a popup window (see Where ctxt opens). A header over every
-  screen holds the mark, the server pill and the settings gear, with the
+  screen but settings holds the mark, the server pill and the settings gear, with the
   Capture / Recent nav under it (see Panel shell). Its start view is the
   capture form: kind tabs Page / Selection / Element, hints with
   `@mention` / `#tag` completion and suggested chips, an optional note
@@ -53,7 +53,7 @@ the harness can capture.
 | Capture form, Page tab: the page captured before, hints with suggested chips | [capture-page.png](docs/screenshots/capture-page.png) | [capture-page-dark.png](docs/screenshots/capture-page-dark.png) |
 | Capture form, Selection tab | [capture-selection.png](docs/screenshots/capture-selection.png) | [capture-selection-dark.png](docs/screenshots/capture-selection-dark.png) |
 | Capture form, Element tab | [capture-element.png](docs/screenshots/capture-element.png) | [capture-element-dark.png](docs/screenshots/capture-element-dark.png) |
-| Captured before and the Related list for a hint mention | [seen-before-related.png](docs/screenshots/seen-before-related.png) | [seen-before-related-dark.png](docs/screenshots/seen-before-related-dark.png) |
+| Captured before, Details open: captures, mentions and Related | [seen-before-related.png](docs/screenshots/seen-before-related.png) | [seen-before-related-dark.png](docs/screenshots/seen-before-related-dark.png) |
 | Profile switcher open | [profile-switcher.png](docs/screenshots/profile-switcher.png) | [profile-switcher-dark.png](docs/screenshots/profile-switcher-dark.png) |
 | Settings root: four pages, each with a summary | [settings-root.png](docs/screenshots/settings-root.png) | [settings-root-dark.png](docs/screenshots/settings-root-dark.png) |
 | Defaults with the pipeline list open; the whole page | [settings-defaults.png](docs/screenshots/settings-defaults.png), [settings-defaults-full.png](docs/screenshots/settings-defaults-full.png) | |
@@ -306,7 +306,9 @@ why, with Retry.
   the server's default, shown as "No default" when the server marks none),
   the pipeline (a list of the server's pipelines, archived ones left out;
   the list needs a token that may read pipelines, otherwise the field takes
-  a typed name and says why), the default stance for highlights (`neutral`)
+  a typed name and says why; open, a list holds its place under the field,
+  so the fields after it move down rather than hide under it), the default
+  stance for highlights (`neutral`)
   and for page and element captures (none; picking the chosen stance again
   saves none), and the stance style (how every stance picker draws the
   five stances: Thumbs and faces, Faces, Swatch, Emoji or Icon and label;
@@ -372,14 +374,14 @@ calls `runtime.openOptionsPage()` (a test refuses that call anywhere in
 **Settings in the side panel.** The header's gear ("Settings"), and the
 "Open settings" button shown under the header while the server is
 unreachable or rejects the token, open no tab: the panel shows the
-settings root in place of the capture form, under the same header (the
-nav and footer hidden), in a region named "Settings"; the root's Back
+settings root in place of the capture form and the header, in a region
+named "Settings": the app header (mark, server pill, gear), nav and
+footer are not drawn while they show, so their Back bar tops the panel
+(0-51 px) and the cards start 16 px under it. A bad connection's alert
+still shows above the Back bar, with no way to settings. The root's Back
 returns to the form. The form's draft is kept. Focus moves to the
-settings' title, and closing them returns it to where it was, or to the
-gear when that place is gone; a route handed to the panel (a gesture, a
-related object) leaves them. The gear says whether they are open
-(`aria-expanded`) and closes them when pressed again; "Open settings" is
-hidden while they show. All open them with one function, `openSettings`
+settings' title, and closing them returns it to the gear; a route
+handed to the panel (a gesture, a related object) leaves them. All open them with one function, `openSettings`
 (`src/entrypoints/sidepanel/Sidebar.tsx`), which can open a page directly:
 the lookups-off banner opens Privacy. The options page and the panel
 mount the same view (`Settings`, `src/entrypoints/options/`), whose width
@@ -679,8 +681,8 @@ later full-tab page) and in-page UI. They never import from
   a line; red only for destroy, drawn as an outline; disabled in the
   disabled pair, never faded. `src/ui/primitives/states.test.tsx` pins them,
   and fails on a shared piece that keeps a ring-shadow focus or fades a
-  disabled state. The selected kind tab sits on `--raised` with a 2px
-  bottom border in `--primary-strong` (a border, so forced colours keep it); a checked checkbox has a
+  disabled state. The selected kind tab is the `--raised` fill alone, no
+  bar under it (in forced colours, which drop fills, a 2px `Highlight` edge under it); a checked checkbox has a
   `--primary-strong` edge, a checked radio its edge and dot. `Switch`
   (`src/ui/primitives/switch.tsx`) is a Radix switch: off, the strong-line
   track and the thumb each inside a 1px `--input` edge; on, the ink track.
@@ -750,8 +752,9 @@ later full-tab page) and in-page UI. They never import from
   "cascade layers"). Its colours come from `tokens.css`: `--exo-rating-1`..`5`
   are the stance tokens, `--exo-rating-none` and `--exo-rating-on-color` the
   unset gray and the icon on a swatch, the picked item's ring and bar are
-  `--foreground` (in the face style its own stance colour, on the tile's
-  own edge, over a `--stance-tint` wash), and `--exo-rating-dim: 1` turns off the control's fade of
+  `--foreground` (in the thumbs and face styles a ring only, no bar under
+  the glyph: its own stance colour on the tile's own edge, over a
+  `--stance-tint` wash), and `--exo-rating-dim: 1` turns off the control's fade of
   the stances beside a pick. Keyboard focus on a face is the shared
   `focus-ring`, outside the tile: the picked ring and the focus ring show
   together, apart (`e2e/stance.spec.ts`).
@@ -1134,15 +1137,15 @@ fixtures and the options, side panel and badge helpers.
 | --- | --- | --- |
 | `surface` | side panel and the settings root render; no popup; Open ctxt in offers Side panel (chosen) and Window, no Brave hint; with default settings the worker leaves the toolbar click to the browser's side panel; a stored choice that fails the check reads as side panel; the sidebar's "Open settings" shows settings in the panel in place of the capture form, no tab, focus on their title, Back from a page to its row and from the root to the form | runs |
 | `settings` | the root, light and dark: four rows with summaries, cards in the scheme's tokens; Tab and Enter open a page, Back returns focus to its row; save bar clean, dirty, Cancel; Open ctxt in tiles, arrows, saved; Privacy: switches, domain chips, presets, review on, kept after a reload; Defaults against dpkms: profile and pipeline lists, the picker open, saved; Strict: an email in a note reaches dpkms as `<EMAIL>` | runs |
-| `options` | Test connection on the Servers page, in the side panel with a server URL that is not valid and on the options page with a token dpkms rejects (401): the result beside the button, the field marked invalid with its message, and focused | runs |
+| `options` | Test connection on the Servers page, in the side panel with a server URL that is not valid and on the options page with a token dpkms rejects (401): the result beside the button, the field marked invalid with its message, and focused; settings in the panel draw no app header (Back bar 0-51, cards from 67, a one-line Defaults card 66 tall); on Defaults the open Pipeline list pushes the stance defaults down, 18 px under it | runs |
 | `harness` | dpkms through the proxy, no extension: `/health`, API key accepted, wrong key 401, stop and restart, counts; per-run secrets, no `*_API_KEY` and stub providers; HTTP and gRPC on `127.0.0.1`, no answer on a non-loopback address of the machine (skipped if it has none); watchdog on a SIGKILLed worker and at max lifetime | runs |
 | `grants` | a granted launch keeps the id the manifest `key` pins (`mibindpgfialdklihhfhnmhgagckgeeg`), the worker's origin is that id, `tabs` and the server origin are granted and no other origin, and the worker reads the server across origins | runs |
 | `element-tab` | the Element tab per drawn state (a picture of each in the output directory): empty (Pick an element, Capture 0 elements off); picking (the panel's card with Done picking focused, Finish picking first off; in the page the bar, 500 px, centred near the bottom, "n staged" counting, numbered outlines; a click on a staged element removes it; Done picking takes the bar off); the bar's Clear empties the list and picking goes on, Done (Esc) and Esc end it, the list kept, no alert; one staged (row with Remove, no Clear all; Capture element sends one POST with hint and note, once); three staged (numbered rows, Clear all, "Hints · applied to all 3"; Capture 3 elements sends one POST, elements in order, each selector of tag names and positions only, no id, class or attribute value of the page, each naming its element alone); Remove keeps focus in the list, Clear all puts it on Pick an element; nothing sent before Capture; on a page of custom (`my-widget`), unknown (`jane123`) and SVG elements, the custom and unknown ones go as `*:nth-child(n)` steps and their names never in a selector, an SVG tag by its name | runs |
 | `capture` | Capture page: captured, one object for the URL, profile `work`; the registered content script covers the site, the server origin excluded; ctxt in a popup window follows the last focused normal window and takes a route handed for it; Capture page with a mention, in a tab and in a popup window: the panel keeps "Captured.", the Recent tab and the mention in Captured before's Details, no alert | runs |
 | `badge` | badge `1` within 1.5 s of revisiting a captured page, green with "Captured 1 time"; lookups off: grey dash; a page captured here counted once its job settles, no reload; captured while dpkms is down: amber "1 capture queued" over the count; wrong token: red `!` | runs |
 | `menus` | the five context menu items exist and the quick note is gone (titles are pinned in unit tests: no browser API reads them); the keyboard commands say "Capture the current page" / "Capture the selected text" | runs |
-| `sidepanel` | The Page tab shows a page put in over the API as captured before, Capture page (not Update: no source key), and the object (named by its source URL) in Details | runs |
-| `captured-before` | A page captured from the panel shows as captured before when the panel opens again, with Update; Details lists the capture and its mention; Update keeps one object; lookups off: the banner, Why? naming the capture Recent holds, Open in settings; Selection tab: nothing selected (button off), a quote, a long selection trimmed with its length, the whole text sent; pictures of each state, light and dark where drawn | runs |
+| `sidepanel` | The Page tab shows a page put in over the API as captured before, Capture page (not Update: no source key), and the object (named by its source URL) in Details; no Related section under the form | runs |
+| `captured-before` | A page captured from the panel shows as captured before when the panel opens again, with Update; Details lists the capture and its mention, its white panel measured (padding 10, 8 between parts); Update keeps one object; lookups off: the banner, Why? naming the capture Recent holds, Open in settings; Selection tab: nothing selected (button off), a quote, a long selection trimmed with its length, the whole text sent; pictures of each state, light and dark where drawn | runs |
 | `offline` | a clip made while dpkms is down is delivered once it is back | runs |
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
 | `recent` | Recent captures: Sent with Open in ctxt, Failed (the proxy refuses the send with a 422) with Retry and Discard, Queued (the proxy drops the send), a server job dated ten months back under Earlier, one status width on every row, a row action's tooltip on keyboard focus, Discard drops a row; no captures: "No captures yet" and no search field; a search with no match offers the server search, then Clear search by keyboard returns focus to the field; after a server change, two captures held for the first server in their own group with the note, Discard and Send, the new server's capture under "Active server", and nothing sent to either server (no attempt on the first server after the change, dropped ones included). With `SHOTS_DIR` set it writes each state as PNGs, light and dark | runs |
@@ -2235,8 +2238,10 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
   ("Captured 9 months ago. 1 capture, 3 mentions linked.") with Details,
   which reads and shows the captures from the page, the object's mentions
   (each opens its entity), related objects and "Open in ctxt" (the
-  server's own UI, in a new tab, when it serves one). Nothing past the
-  page lookup is read until Details opens.
+  server's own UI, in a new tab, when it serves one), on a white panel
+  (padding 10, 8 between every part). Nothing past the page lookup is read
+  until Details opens. Related shows here only: the form has no Related
+  section of its own.
 - Page tab, lookups off: "Page lookups are off" with Why? (what a lookup
   sends, and when Recent on this device last sent a capture of the page),
   "Open in settings" and "Turn on lookups", which asks for the `tabs`
@@ -2340,10 +2345,13 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
 
 ### Related
 
-The form asks the worker's `related` service (`src/assist/`,
+The form draws no Related section of its own: as designed, Related shows
+only inside the open Captured before banner (its Details: objects sharing
+the page object's mentions, see Side panel: this page, related, search).
+The worker's `related` service (`src/assist/related.ts`,
 `src/worker/related.ts`; extension pages only, content scripts refused)
-for related objects and seen-before of the draft (`POST /api/v1/related`).
-Related never blocks the capture: a failed read shows nothing.
+still answers related objects and seen-before for a draft
+(`POST /api/v1/related`); the form does not ask it. Its rules:
 
 - The worker reads the tab's URL and title from the browser, never from the
   page. It asks only while lookups are on in options and the server is
@@ -2351,21 +2359,15 @@ Related never blocks the capture: a failed read shows nothing.
   local server, as for the page badge), and only for a tab a capture
   would take: not incognito, http(s), not a page of the ctxt server, no
   credential-shaped query key, a domain the lists allow. Otherwise it sends
-  nothing; the form says "Turn on lookups in Options to see related
-  captures." or "Related captures are shown for a local server only.", and
-  shows no Related section for a page that is never looked up.
-- Sent: the tab URL as a capture posts it, the mentions typed in the hints,
-  the session's profile (a lens), at most 5 rows. The page title and the
-  typed text (the note) go too, redacted, only when
-  the server's embedder is known not to be hosted (`local` or `none`): no
-  hosted opt-in exists yet, so a `hosted` embedder, or one not known yet,
-  gets no title and no typed text, and related comes from same source and
-  shared mentions only. With `hosted` the form says "Similar captures are
-  left out: this server's embedder is hosted, so the page title and what
-  you typed are not sent."; with a kind not known yet, "Similar captures
-  are left out: this server has not said which embedder it uses yet, so
-  the page title and what you typed are not sent." The worker keeps the
-  embedder kind per server origin in memory.
+  nothing and answers `off` with the reason (lookups, remote, page).
+- Sent: the tab URL as a capture posts it, the mentions given, the
+  session's profile (a lens), at most 5 rows. The page title and the typed
+  text go too, redacted, only when the server's embedder is known not to
+  be hosted (`local` or `none`): no hosted opt-in exists yet, so a
+  `hosted` embedder, or one not known yet, gets no title and no typed
+  text, related comes from same source and shared mentions only, and the
+  answer says what was withheld. The worker keeps the embedder kind per
+  server origin in memory.
   Before the first related request to a server it asks the kind once, under
   the same lookups and local-server rules: `GET /api/v1/suggest/tags?q=a&limit=1`,
   a fixed letter, no page data. The worker holds one kind per server for
@@ -2384,15 +2386,8 @@ Related never blocks the capture: a failed read shows nothing.
   answer says `hosted`. From then on the worker sends no title and no typed
   text to that server; the answers to those requests still say `hosted`.
 - Up to 5 rows, same page first, then shared mention, then similar; each
-  with type, title, reason, date and the caller's own stance bar (none
-  for a capture with no stance; a restricted caller's rows carry no
-  stance). Opening a row
-  shows the object in the side panel; the draft is kept.
-- Typed text is asked with 400 ms after the last keystroke; a profile
-  switch asks again with the new profile.
-- The answer's seen-before is not shown: whether the page was captured
-  comes from the page lookup (Captured before, see Capture form), and the
-  form sends no `attach_to`.
+  with type, title, reason, date and the caller's own stance (a restricted
+  caller's rows carry none).
 
 ### Suggestions
 
@@ -2615,7 +2610,8 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   cancelled); then the title, and a line with what was captured (Page,
   Selection, Element, Item, Note) and how long ago, in one unit ("2 min
   ago", "10 months ago"), or, for a queued or failed capture, why ("token
-  rejected", "cancelled on the server", the server's reason). Row actions
+  rejected", "cancelled on the server", "server unreachable" for a server
+  not reached, the server's reason). Row actions
   are icon buttons named by their tooltips. While one runs, that row's
   actions are disabled: a second click sends nothing.
   In the worker a submit, retry, resend or discard of one capture runs
