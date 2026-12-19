@@ -212,11 +212,13 @@ type lateSealedDriver struct {
 
 func (d lateSealedDriver) PageNotes() storage.PageNoteStore { return d.notes }
 
-// RunEraseKeyFailsAfterCheck: a sealed note the key cannot name that
-// turns up after the erase checked for one stops the erase before any
-// object goes, so the page's captures are left for the erase run again
-// with the key to find; that run erases the captures and the note.
-func RunEraseKeyFailsAfterCheck(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+// RunEraseSealedNoteStoredAfterCheck: the key is down throughout, and a
+// sealed note is stored just after the erase checked that none is (the
+// store answers the check as it stood before the write). The note the
+// key cannot name stops the erase before any object goes, so the page's
+// captures are left for the erase run again with the key to find; that
+// run erases the captures and the note.
+func RunEraseSealedNoteStoredAfterCheck(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
 	drv := newDriver(t)
 	kp := memKeys(t)
 	keyed := noteSvc(drv, kp)
@@ -244,8 +246,8 @@ func RunEraseKeyFailsAfterCheck(t *testing.T, newDriver func(*testing.T) storage
 	assert.False(t, hasSealed(t, drv))
 }
 
-func TestEraseKeyFailsAfterCheck(t *testing.T) {
-	RunEraseKeyFailsAfterCheck(t, storageutil.NewTestDriver)
+func TestEraseSealedNoteStoredAfterCheck(t *testing.T) {
+	RunEraseSealedNoteStoredAfterCheck(t, storageutil.NewTestDriver)
 }
 
 func TestErasePageNotes(t *testing.T) { RunErasePageNotes(t, storageutil.NewTestDriver) }

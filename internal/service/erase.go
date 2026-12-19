@@ -127,6 +127,12 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		}
 	}
 
+	again, err := s.eraseNotesAfter(ctx, notePages)
+	res.PageNotesDeleted += again
+	if err != nil {
+		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
+	}
+
 	// Scrub or delete affected entity pages.
 	scrubbed, deletedPages, err := s.scrubEntityPagesForErasure(ctx, drv, affectedPages, closureSet)
 	if err != nil {

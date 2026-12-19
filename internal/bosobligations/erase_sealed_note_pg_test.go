@@ -84,8 +84,8 @@ func TestEraseObligation_SealedNoteKeyDownStaysPending_Postgres(t *testing.T) {
 	RunSealedNoteKeyDownStaysPending(t, freshPostgres)
 }
 
-func TestEraseObligation_KeyFailsAfterCheckStaysPending_Postgres(t *testing.T) {
-	RunKeyFailsAfterCheckStaysPending(t, freshPostgres)
+func TestEraseObligation_SealedNoteStoredAfterCheckStaysPending_Postgres(t *testing.T) {
+	RunSealedNoteStoredAfterCheckStaysPending(t, freshPostgres)
 }
 
 func TestOwnerObligationIsTheOperators_Postgres(t *testing.T) {
@@ -98,4 +98,8 @@ func TestOwnerReleaseOfAuthorityHoldRefused_Postgres(t *testing.T) {
 
 func TestOwnerAndAuthorityObligationIDsApart_Postgres(t *testing.T) {
 	RunOwnerAndAuthorityObligationIDsApart(t, freshPostgres)
+}
+
+func TestEraseObligation_PartialStopThenApplied_Postgres(t *testing.T) {
+	RunPartialStopThenApplied(t, freshPostgres)
 }
