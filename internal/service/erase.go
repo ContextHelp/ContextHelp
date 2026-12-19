@@ -61,6 +61,12 @@ type EraseResult struct {
 // rule (eraseNotesFirst): while a sealed note the key cannot name is
 // stored, nothing is deleted and ErrSealedPageNoteUnerasable is
 // returned.
+//
+// The set notes are the owner's: only the owner's erasure (the system's
+// and an obligation's included, which run as the owner) has the set
+// note step. Any other caller's erasure deletes only what its scoped
+// store shows it, never a note, meets no hold on a note, and counts no
+// note in PageNotesDeleted.
 func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOptions) (*EraseResult, error) {
 	sourceKey := strings.TrimSpace(opts.SourceKey)
 	if sourceKey == "" {
@@ -77,13 +83,14 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 	if err != nil {
 		return nil, err
 	}
-	closureOrder, closureSet, affectedPages, notePages := plan.closureOrder, plan.closureSet, plan.affectedPages, plan.notePages
+	closureOrder, closureSet, affectedPages := plan.closureOrder, plan.closureSet, plan.affectedPages
 	rootSet := make(map[string]bool, len(plan.roots))
 	for _, id := range plan.roots {
 		res.MatchedIDs = append(res.MatchedIDs, id)
 		rootSet[id] = true
 	}
-	if res.PageNotesDeleted, err = s.eraseNotesFirst(ctx, notePages); err != nil {
+	notes := s.sourceNoteStep(ctx, drv, plan, sourceKey)
+	if res.PageNotesDeleted, err = s.eraseNotesFirst(ctx, notes); err != nil {
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 
@@ -106,7 +113,7 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		}
 	}
 
-	again, err := s.eraseNotesAfter(ctx, notePages)
+	again, err := s.eraseNotesAfter(ctx, notes)
 	res.PageNotesDeleted += again
 	if err != nil {
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
@@ -141,14 +148,13 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 }
 
 // erasePlan is what an erasure by source key would delete: the matched
-// objects, their derived closure (delete order and set), the entity
-// pages that reference it and the pages whose set notes go with it.
+// objects, their derived closure (delete order and set) and the entity
+// pages that reference it.
 type erasePlan struct {
 	roots         []string
 	closureOrder  []string
 	closureSet    map[string]bool
 	affectedPages []*storage.KnowledgeObject
-	notePages     []string
 }
 
 // planEraseBySource reads what erasing sourceKey would delete and
@@ -178,16 +184,26 @@ func planEraseBySource(ctx context.Context, drv storage.StorageDriver, sourceKey
 	if err := checkClosureHolds(ctx, drv.Holds(), p.closureOrder, p.affectedPages); err != nil {
 		return erasePlan{}, err
 	}
-	p.notePages = erasedPages(ctx, drv.Objects(), p.closureOrder, sourceKey)
 	return p, nil
+}
+
+// sourceNoteStep is the set note step of the owner's erasure by source
+// key: the pages of every object about to be erased and of the source
+// key itself (erasedPages). Any other caller's erasure has none.
+func (s *Service) sourceNoteStep(ctx context.Context, drv storage.StorageDriver, plan erasePlan, sourceKey string) *eraseNoteStep {
+	own, ok := s.asOwner(ctx)
+	if !ok {
+		return nil
+	}
+	return &eraseNoteStep{own: own, pages: erasedPages(ctx, drv.Objects(), plan.closureOrder, sourceKey)}
 }
 
 // CheckEraseBySourceKey reports, deleting nothing, whether
 // EraseBySourceKey of sourceKey would be refused by a hold: on a
 // matched or derived object or an affected entity page
-// (checkClosureHolds), or on the set note of a page it would erase
-// (checkPageNoteHolds: the page key or any capture of the page). The
-// error wraps storage.ErrObjectHeld. A caller erasing several source
+// (checkClosureHolds), or, for the owner, on the set note of a page it
+// would erase (checkPageNoteHolds: the page key or any capture of the
+// page). The error wraps storage.ErrObjectHeld. A caller erasing several source
 // keys as one checks every key first, so a hold on a later key's page
 // leaves the earlier keys whole.
 func (s *Service) CheckEraseBySourceKey(ctx context.Context, sourceKey string) error {
@@ -195,11 +211,16 @@ func (s *Service) CheckEraseBySourceKey(ctx context.Context, sourceKey string) e
 	if sourceKey == "" {
 		return fmt.Errorf("%w: source_key is required", ErrInvalidSubmission)
 	}
-	plan, err := planEraseBySource(ctx, s.Store(ctx), sourceKey)
+	drv := s.Store(ctx)
+	plan, err := planEraseBySource(ctx, drv, sourceKey)
 	if err != nil {
 		return err
 	}
-	if err := s.checkPageNoteHolds(ctx, plan.notePages); err != nil {
+	notes := s.sourceNoteStep(ctx, drv, plan, sourceKey)
+	if notes == nil {
+		return nil
+	}
+	if err := s.checkPageNoteHolds(ctx, notes.own, notes.pages); err != nil {
 		return fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 	return nil

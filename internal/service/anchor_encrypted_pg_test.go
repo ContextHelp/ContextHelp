@@ -150,3 +150,7 @@ func TestPageNoteSetRefusedUnderHold_Postgres(t *testing.T) {
 func TestExpiryKeepsNoteUntilLastCapture_Postgres(t *testing.T) {
 	RunExpiryKeepsNoteUntilLastCapture(t, freshPostgres)
 }
+
+func TestRestrictedEraseLeavesPageNotes_Postgres(t *testing.T) {
+	RunRestrictedEraseLeavesPageNotes(t, freshPostgres)
+}

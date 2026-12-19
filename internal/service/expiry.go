@@ -69,7 +69,9 @@ func (s *Service) ClearObjectExpiry(ctx context.Context, id string) error {
 // capture left keeps its note, and that note's holds do not stop the
 // erasure. Unlike EraseBySourceKey, it does not write an erasure
 // tombstone, and an erasure by source key deletes the note of every
-// page it names, other captures left or not.
+// page it names, other captures left or not. As there, only the
+// owner's erasure (the expiry sweep runs as the owner) has the set
+// note step: any other caller's never touches or counts a note.
 func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseResult, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
@@ -92,11 +94,11 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 	if err := checkClosureHolds(ctx, drv.Holds(), closureOrder, affectedPages); err != nil {
 		return nil, err
 	}
-	notePages, err := s.pagesLeftBare(ctx, erasedPages(ctx, drv.Objects(), closureOrder, ""), closureSet)
+	notes, err := s.objectNoteStep(ctx, drv, closureOrder, closureSet)
 	if err != nil {
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
-	if res.PageNotesDeleted, err = s.eraseNotesFirst(ctx, notePages); err != nil {
+	if res.PageNotesDeleted, err = s.eraseNotesFirst(ctx, notes); err != nil {
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
 
@@ -118,7 +120,7 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 		}
 	}
 
-	again, err := s.eraseNotesAfter(ctx, notePages)
+	again, err := s.eraseNotesAfter(ctx, notes)
 	res.PageNotesDeleted += again
 	if err != nil {
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
@@ -158,6 +160,21 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 		})
 	}
 	return res, nil
+}
+
+// objectNoteStep is the set note step of the owner's erasure by id: the
+// pages the erased objects were the last captures of (pagesLeftBare).
+// Any other caller's erasure has none.
+func (s *Service) objectNoteStep(ctx context.Context, drv storage.StorageDriver, closureOrder []string, closureSet map[string]bool) (*eraseNoteStep, error) {
+	own, ok := s.asOwner(ctx)
+	if !ok {
+		return nil, nil
+	}
+	pages, err := pagesLeftBare(ctx, own, erasedPages(ctx, drv.Objects(), closureOrder, ""), closureSet)
+	if err != nil {
+		return nil, err
+	}
+	return &eraseNoteStep{own: own, pages: pages}, nil
 }
 
 // SweepExpired processes up to limit objects whose expires_at <= now.
