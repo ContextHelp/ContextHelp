@@ -229,7 +229,7 @@ export function CaptureCard({
           key={i}
           aria-hidden
           data-preview=""
-          className={cn('pointer-events-none absolute rounded-sm opacity-40', fill)}
+          className={cn('pointer-events-none absolute opacity-40', fill)}
           style={{ top: r.top + scroll.y, left: r.left + scroll.x, width: r.width, height: r.height }}
         />
       ))}
