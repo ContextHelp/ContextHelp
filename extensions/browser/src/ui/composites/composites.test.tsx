@@ -1164,6 +1164,15 @@ describe('Select', () => {
     expect(c).not.toContain('text-body');
   });
 
+  it('closed, the trigger is edged in the field-edge colour, as typing fields are; not the light line', () => {
+    render(<Pick />);
+    const c = (screen.getByRole('combobox', { name: 'Pipeline' }).getAttribute('class') ?? '').split(/\s+/);
+    expect(c).toContain('border-input');
+    expect(c).not.toContain('border-border');
+    // No hover edge: the light hover line would read lighter than the resting edge.
+    expect(c).not.toContain('hover:border-border-strong');
+  });
+
   it('design values: open edge in the ring colour; closed a heavier chevron, open the text triangle ▴ 12/16; the list a white sheet with its own shadow; items 13/16', async () => {
     render(<Pick />);
     const trigger = screen.getByRole('combobox', { name: 'Pipeline' });
