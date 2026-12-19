@@ -30,6 +30,10 @@
   --color-destructive-foreground: var(--destructive-foreground);
   --color-destructive-bg: var(--destructive-bg);
   --color-destructive-border: var(--destructive-border);
+  --color-destructive-hover: var(--destructive-hover);
+  --color-destructive-hover-bg: var(--destructive-hover-bg);
+  --color-destructive-disabled-foreground: var(--destructive-disabled-foreground);
+  --color-destructive-disabled-border: var(--destructive-disabled-border);
   --color-success: var(--success);
   --color-success-bg: var(--success-bg);
   --color-success-border: var(--success-border);

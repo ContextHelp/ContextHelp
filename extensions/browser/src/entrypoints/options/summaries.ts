@@ -1,5 +1,7 @@
 import type { OriginTarget as Browser } from '@exo/permissions';
+import { serverName } from '../../models/server-name';
 import type { OpenIn } from '../../open-in';
+import { DEFAULT_INSTANCE_NAME } from '../../settings';
 import { STANCE_LABEL } from '../../ui/stance';
 import type { SettingsView } from '../../worker/settings';
 
@@ -9,19 +11,11 @@ export function openInLabel(v: OpenIn, browser: Browser): string {
   return browser === 'firefox' ? 'Sidebar' : 'Side panel';
 }
 
-const hostOf = (url: string) => {
-  try {
-    return new URL(url).host;
-  } catch {
-    return url;
-  }
-};
-
-/** The Servers row: the one server, by its name, marked active. */
+/** The Servers row: the one server, named as the header pill names it, marked active. */
 export function serversSummary(v: SettingsView): string {
   if (v.serverUrl.status !== 'ok') return 'Server setting unreadable';
-  const name = v.instanceName.status === 'ok' && v.instanceName.value ? v.instanceName.value : hostOf(v.serverUrl.value);
-  return `${name} (active) · 1 server`;
+  const name = serverName(v.serverUrl.value, v.instanceName.status === 'ok' ? v.instanceName.value : null, DEFAULT_INSTANCE_NAME);
+  return `${name ?? 'No server'} (active) · 1 server`;
 }
 
 /** The Defaults row: profile, the default stance, pipeline. */

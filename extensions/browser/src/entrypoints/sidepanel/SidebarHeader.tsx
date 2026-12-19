@@ -124,7 +124,7 @@ export function SidebarHeader({ openSettings, settingsOpen, gearRef }: SidebarHe
     <Alert variant="destructive" className="rounded-none border-x-0 border-t-0">
       <AlertDescription className="flex flex-wrap items-center gap-2">
         {fix}
-        <Button type="button" variant="outline" size="sm" onClick={() => openSettings()}>
+        <Button type="button" variant="error" size="sm" onClick={() => openSettings()}>
           Open settings
         </Button>
       </AlertDescription>

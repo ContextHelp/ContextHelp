@@ -8,7 +8,8 @@ import { Slot } from 'radix-ui';
  * its own hover and pressed fills; the secondary (outline) on --secondary
  * with a line that strengthens on hover; destroy as an outline in red (red
  * is for destroy only); disabled in the disabled pair, never an opacity;
- * keyboard focus as the focus ring.
+ * keyboard focus as the focus ring. Inside a red notice: error, outlined
+ * in the red on the notice's own fill, hover and disabled in the red too.
  */
 const buttonVariants = cva(
   "inline-flex shrink-0 items-center justify-center gap-2 rounded-md text-sm font-medium whitespace-nowrap transition-colors outline-none focus-visible:focus-ring disabled:pointer-events-none disabled:border-transparent disabled:bg-disabled disabled:text-disabled-foreground aria-invalid:border-destructive [&_svg]:pointer-events-none [&_svg]:shrink-0 [&_svg:not([class*='size-'])]:size-4",
@@ -18,6 +19,8 @@ const buttonVariants = cva(
         default: 'bg-primary text-primary-foreground hover:bg-primary-hover active:bg-primary-pressed',
         destructive:
           'border border-destructive-border bg-secondary text-destructive hover:bg-destructive-bg active:bg-destructive-bg',
+        error:
+          'border border-destructive bg-transparent text-destructive hover:bg-destructive-hover-bg hover:text-destructive-hover active:bg-destructive-hover-bg active:text-destructive-hover disabled:border-destructive-disabled-border disabled:bg-transparent disabled:text-destructive-disabled-foreground',
         outline:
           'border border-border bg-secondary text-secondary-foreground hover:border-border-strong hover:bg-accent active:border-border-strong active:bg-accent-pressed',
         secondary:

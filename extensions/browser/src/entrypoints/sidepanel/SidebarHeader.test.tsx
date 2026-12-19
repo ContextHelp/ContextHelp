@@ -178,6 +178,23 @@ describe('sidebar header: on every screen', () => {
   });
 });
 
+describe('sidebar header: the connection alert button', () => {
+  it.each(['unreachable', 'unauthorized'] as const)(
+    '%s: Open settings is the red notice button, outlined in red with red text on the alert fill, never neutral or white',
+    async (connection) => {
+      setup({ connection });
+      const open = await screen.findByRole('button', { name: 'Open settings' });
+      expect(open.textContent).toBe('Open settings');
+      expect(open.getAttribute('data-variant')).toBe('error');
+      const classes = open.className.split(/\s+/);
+      expect(classes).toEqual(expect.arrayContaining(['border', 'border-destructive', 'bg-transparent', 'text-destructive']));
+      expect(classes).not.toContain('bg-secondary');
+      expect(classes).not.toContain('text-secondary-foreground');
+      expect(classes).not.toContain('border-border');
+    },
+  );
+});
+
 describe('sidebar header: the connection is tested again', () => {
   it('when options close: a token fixed there clears "token rejected" on Back', async () => {
     const w = setup({ connection: 'unauthorized' });

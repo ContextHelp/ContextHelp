@@ -234,6 +234,21 @@ test.describe('token rejected', () => {
       await expect(pill(panel)).toHaveText(`Server ${host}, token rejected`);
       await expect(pill(panel)).toHaveAttribute('data-tone', 'error');
       await expect(panel.getByText('The server rejected the API token.')).toBeVisible();
+      // Open settings is the red notice button: red edge and text over the alert's own fill, no white or neutral fill.
+      const open = panel.getByRole('button', { name: 'Open settings' });
+      const painted = await open.evaluate((el) => {
+        const tone = (v: string) => {
+          const probe = document.createElement('div');
+          probe.style.color = `var(${v})`;
+          document.body.append(probe);
+          const c = getComputedStyle(probe).color;
+          probe.remove();
+          return c;
+        };
+        const s = getComputedStyle(el);
+        return { fill: s.backgroundColor, edge: s.borderTopColor, width: s.borderTopWidth, text: s.color, red: tone('--destructive') };
+      });
+      expect(painted).toEqual({ fill: 'rgba(0, 0, 0, 0)', edge: painted.red, width: '1px', text: painted.red, red: painted.red });
       await panel.screenshot({
         path: testInfo.outputPath(`Unauthorized-token-rejected-capture-enabled-Queued-+-reason${scheme === 'dark' ? '-dark' : ''}.png`),
         animations: 'disabled',
@@ -258,6 +273,10 @@ test.describe('named server', () => {
     const host = new URL(server.url).host;
     await expect(pill(panel)).toHaveText(`Server ${host}, online`);
     await expect(savingTo(panel)).toHaveAccessibleName(`Saving to ${host} › work`);
+    // The settings root's Servers row names it as the pill does: the host, never the unnamed default.
+    await panel.getByRole('banner').getByRole('button', { name: 'Settings', exact: true }).click();
+    const settings = panel.getByRole('region', { name: 'Settings' });
+    await expect(settings.getByRole('button', { name: 'Servers', exact: true })).toHaveAccessibleDescription(`${host} (active) · 1 server`);
   });
 });
 
