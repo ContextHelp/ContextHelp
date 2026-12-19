@@ -40,7 +40,7 @@ const SOURCE_FILES = sources(SRC, /\.(tsx?|css)$/)
  * and the shared rating control's names (they point at the stance tokens,
  * which do change).
  */
-const SCHEME_INDEPENDENT = ['--primary', '--primary-foreground', '--primary-hover', '--primary-pressed', '--radius', '--ingest'];
+const SCHEME_INDEPENDENT = ['--primary', '--primary-foreground', '--primary-hover', '--primary-pressed', '--radius', '--ingest', '--card-preview'];
 
 describe('tokens', () => {
   it('the stance tiles take the theme radius', () => {

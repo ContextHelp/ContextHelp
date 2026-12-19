@@ -210,3 +210,18 @@ describe.each(SCHEMES)('state fills, %s theme', (scheme: Scheme) => {
     expect(step).toBeGreaterThanOrEqual(STATE_STEP);
   });
 });
+
+describe('in-page card preview band', () => {
+  const value = schemeVars(TOKENS, 'light').get('--card-preview')!;
+  const [, r, g, b, a] = /^rgb\((\d+) (\d+) (\d+) \/ ([\d.]+)\)$/.exec(value)!.map(Number);
+  // The browser keeps the alpha in 8 bits.
+  const alpha = Math.round(a * 255) / 255;
+  const band = over([r, g, b], '#ffffff', alpha);
+  it('lands on the drawn #a9bce6 over a white page', () => {
+    expect(band.map(Math.round)).toEqual(rgb('#a9bce6'));
+  });
+  const text = over([r, g, b], '#222222', alpha);
+  it(`keeps page text #222 under it at 7:1 or more: ${ratio(contrast(text, band))}`, () => {
+    expect(contrast(text, band)).toBeGreaterThanOrEqual(7);
+  });
+});

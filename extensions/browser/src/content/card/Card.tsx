@@ -3,13 +3,12 @@ import { Check, CircleCheck, X } from 'lucide-react';
 import { IconButton } from '../../ui/composites/IconButton';
 import { ProfileAvatar } from '../../ui/composites/ProfileAvatar';
 import { StancePicker } from '../../ui/composites/StancePicker';
-import { cn } from '../../ui/lib/cn';
 import { Alert, AlertDescription } from '../../ui/primitives/alert';
 import { Button } from '../../ui/primitives/button';
 import { Card } from '../../ui/primitives/card';
 import { Textarea } from '../../ui/primitives/textarea';
 import { noteNotice } from '../../ui/note-notice';
-import { STANCE_FILL, type Stance } from '../../ui/stance';
+import type { Stance } from '../../ui/stance';
 import { ago } from './ago';
 import { placeCard, type Box } from './place';
 import { refusalText } from '../refusal';
@@ -217,7 +216,6 @@ export function CaptureCard({
   }
 
   const at = placeCard(bounds, size, viewport);
-  const fill = STANCE_FILL[stance ?? 'none'];
   const before = capturedAt === undefined ? null : ago(capturedAt, today);
   const title = added ? ADDED_TITLE : profile ? `Capture selection into ${profile}` : 'Capture selection';
 
@@ -229,7 +227,7 @@ export function CaptureCard({
           key={i}
           aria-hidden
           data-preview=""
-          className={cn('pointer-events-none absolute opacity-40', fill)}
+          className="pointer-events-none absolute bg-card-preview"
           style={{ top: r.top + scroll.y, left: r.left + scroll.x, width: r.width, height: r.height }}
         />
       ))}
