@@ -645,9 +645,9 @@ later full-tab page) and in-page UI. They never import from
   (the pick prompt, empty lists); `--picker-clear-edge` and `--picker-count`
   are the picker bar's Clear edge and count line; `--elevation-pop`, `-card` and `-bar`
   are the shadows of a list over a field, the in-page card and the picker
-  bar (`shadow-elevation-*`). The side panel paints no background of its
-  own: the page body takes the browser's panel colour (`color-scheme:
-  light dark`), and only cards, fields and banners draw a fill. The
+  bar (`shadow-elevation-*`). Neither the side panel nor the options page
+  paints a background of its own: the page body takes the browser's
+  colour (`color-scheme: light dark`), and only cards, fields and banners draw a fill. The
   contrast tests measure the tokens on the extension's own grounds; on the
   browser's default panel colours every pair holds (light #ffffff, #f8f9fa,
   #f9f9fb; dark #1f1f1f, #202124, #1c1b22, #2b2a33). A lighter dark panel,
@@ -1148,7 +1148,7 @@ fixtures and the options, side panel and badge helpers.
 | `captured-before` | A page captured from the panel shows as captured before when the panel opens again, with Update; Details lists the capture and its mention, its white panel measured (padding 10, 8 between parts); Update keeps one object; lookups off: the banner, Why? naming the capture Recent holds, Open in settings; Selection tab: nothing selected (button off), a quote, a long selection trimmed with its length, the whole text sent; pictures of each state, light and dark where drawn | runs |
 | `offline` | a clip made while dpkms is down is delivered once it is back | runs |
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
-| `recent` | Recent captures: Sent with Open in ctxt, Failed (the proxy refuses the send with a 422) with Retry and Discard, Queued (the proxy drops the send), a server job dated ten months back under Earlier, one status width on every row, a row action's tooltip on keyboard focus, Discard drops a row; no captures: "No captures yet" and no search field; a search with no match offers the server search, then Clear search by keyboard returns focus to the field; after a server change, two captures held for the first server in their own group with the note, Discard and Send, the new server's capture under "Active server", and nothing sent to either server (no attempt on the first server after the change, dropped ones included). With `SHOTS_DIR` set it writes each state as PNGs, light and dark | runs |
+| `recent` | Recent captures: Sent with Open in ctxt, Failed (the proxy refuses the send with a 422) with Retry and Discard, Queued (the proxy drops the send) with Retry and Discard, Retry sending it once the server answers again, a server job dated ten months back under Earlier, one status width on every row, a row action's tooltip on keyboard focus, Discard drops a row; no captures: "No captures yet" and no search field; a search with no match offers the server search, then Clear search by keyboard returns focus to the field; after a server change, two captures held for the first server in their own group with the note, Discard and Send, the new server's capture under "Active server", and nothing sent to either server (no attempt on the first server after the change, dropped ones included). With `SHOTS_DIR` set it writes each state as PNGs, light and dark | runs |
 | `stance` | side panel picker: picked by click, key and arrow, painted from the stance tokens, sent with the capture; settings Defaults: two pickers on one copy of the control stylesheet, faces by default; picker bar (closed shadow root): picked by click, key and arrow; options Stance style saved: the open side panel's picker redraws in it; the bar opened again after Done draws the style saved meanwhile, as does the card; the card's Done (added state) is closed with Esc before the bar is used | runs |
 | `shell` | the panel at 380 px, light and dark: mark, server pill and gear; Capture / Recent nav (selected tab semibold, its underline on the bar's line; arrow keys walk it, focus staying on the tab); on Capture the footer at the panel's bottom with "Saving to {server} › {profile}" (40 px) and the form's submit, which submits it; Recent and settings without footer; Tab from the nav reaches a control in the view (main landmark, its tab panel no tab stop), the scroll padding is the footer's drawn height and the view's last control scrolls clear of the footer; the profile list opens from the footer, Esc back to it; the pill per state: online, connecting… (a server that never answers), token rejected, unreachable; long server and profile names cut with an ellipsis, the whole name on hover, nothing wider than the panel | runs |
 | `strict-redaction` | Strict: emails, both phone forms and IPv4, full and compressed IPv6 in page text reach dpkms as `<EMAIL>`, `<PHONE>`, `<IP>`, Default's secrets too; Default: secrets replaced, personal data as written; Off: everything as written; a postal address under Strict is a known gap: no rule exists for it, so that test is red by design, never skipped | runs; the postal-address test fails |
@@ -1542,8 +1542,11 @@ in their privacy assessment.
   from options (`defaultHighlightStance`), which the user can change
   before capturing. Keys 1-5 pick while the picker has focus. The picked
   face is ringed in its colour; none fades. The selection is previewed in
-  the active stance colour, one band over each whole line; gray while none
-  is picked. While the preview shows, the page's own selection paints
+  one colour, `--card-preview`, whatever the stance, one band over each
+  whole line. The band lies over the page text (the card's layer cannot
+  blend into the page), so it is the least opaque colour that lands on
+  the drawn #a9bce6 over white: 34% of rgb(0 56 181); page text #222
+  under it keeps 7.4:1 on the band. While the preview shows, the page's own selection paints
   nothing.
 - Note: a plain text field (`#`/`@` autocomplete comes later). For the
   server owner it is labelled "Note (optional, private)". Anyone else
@@ -2650,6 +2653,15 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   server's list already shows the job failed) the row offers nothing. A
   server job no local capture sent shows the same label when it failed,
   with no actions.
+- A queued capture (waiting for its next try, "server unreachable" when
+  the server was not reached) offers Retry and Discard. Retry gives it
+  one try now, never at the same time as a send the worker is running,
+  and counts nothing (it was counted when captured). Still unreachable,
+  it stays queued and its next try keeps its time. Staged for a server
+  other than the one now saved, it is held, as any try would hold it, and
+  nothing is sent: a held capture leaves only by Send or Discard, never
+  by Retry. Discard drops the capture and its body; its waiting try then
+  finds nothing to send. A sent capture still offers no Discard.
 - A capture whose job the server cancelled shows "Cancelled on the
   server" (with the server's reason, if it gave one) and offers Discard
   only: the server re-runs failed jobs on replay, not cancelled ones, so
@@ -2676,7 +2688,8 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   sending a capture does not delete it. The Recent captures view offers
   Discard for captures held because the server changed, captures the
   server refused, and captures the server accepted but failed to process.
-  It offers no Discard for any other capture: captures queued or being sent, captures that ran out of
+  It also offers Discard for a queued capture (waiting for its next try).
+  It offers no Discard for any other capture: captures being sent, captures that ran out of
   attempts before the server accepted them (these offer Retry), captures
   waiting for a new API token, and captures the server has processed.
   Those stay on this device until the extension is removed. Pending
