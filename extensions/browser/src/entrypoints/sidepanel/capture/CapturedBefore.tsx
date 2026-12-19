@@ -131,7 +131,7 @@ function Details({ id, object, keyed, mentions, now }: { id: string; object: Kno
               type="button"
               variant={null}
               size={null}
-              className="block min-h-6 min-w-0 grow justify-start truncate rounded-sm text-left font-serif text-small leading-6 font-medium text-foreground hover:underline focus-visible:focus-ring"
+              className="block min-h-6 min-w-0 shrink grow basis-0 justify-start truncate rounded-sm text-left font-serif text-small leading-6 font-medium text-foreground hover:underline focus-visible:focus-ring"
               onClick={() => navigate({ kind: 'object', id: object.id })}
             >
               {row.title}
