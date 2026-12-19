@@ -182,6 +182,12 @@ test('Selection tab: nothing selected, a one-off quote, a long one trimmed with 
   const quote = panel.getByRole('region', { name: 'Selected text' });
   await expect(quote).toContainText('Apples grow on trees.');
   await expect(panel.getByText('One-off quote. Nothing stays marked on the page.', { exact: false })).toBeVisible();
+  // As drawn: the Stance label's 16px line, then the tiles 6px under it.
+  const stance = await panel.getByRole('radiogroup', { name: /^Stance/ }).evaluate((g) => {
+    const label = document.getElementById(g.getAttribute('aria-labelledby')!)!.getBoundingClientRect();
+    return { label: label.height, gap: g.getBoundingClientRect().top - label.bottom };
+  });
+  expect(stance).toEqual({ label: 16, gap: 6 });
   await expect(panel.getByRole('button', { name: 'Capture selection' })).toBeEnabled();
   await expect(panel.getByRole('combobox', { name: 'Hints' })).toBeVisible();
   await picture(panel, info, 'Selection-tab-text-selected-one-off-quote');
