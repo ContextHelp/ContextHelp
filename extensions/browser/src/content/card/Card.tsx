@@ -257,7 +257,8 @@ export function CaptureCard({
             <p id={titleId} data-card-title="" className="min-w-0 flex-1 text-small leading-4 font-semibold break-words">
               {title}
             </p>
-            <IconButton icon={X} label="Close" quiet className="-my-1.5 -mr-1.5" onClick={onCancel} />
+            {/* The × centred 7px in from the header's end, as drawn: the 32px hit area pulled out 9px. */}
+            <IconButton icon={X} label="Close" quiet className="-my-1.5 -mr-[9px]" onClick={onCancel} />
           </div>
           {added ? (
             <>

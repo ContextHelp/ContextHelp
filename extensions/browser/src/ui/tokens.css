@@ -17,7 +17,8 @@
   --card-foreground: #1b2430;
   --popover: #fbfaf6;
   --popover-foreground: #1b2430;
-  /* The selected kind tab and anything lifted off the surface. */
+  /* The selected kind tab and anything lifted off the surface: the
+     design's raised token in each scheme. */
   --raised: #ffffff;
   /* The secondary button: white with a line. */
   --secondary: #ffffff;
@@ -26,14 +27,14 @@
   /* Secondary text: the design's value. It falls under 4.5:1 on the
      pressed fill, so pressed nav cards, the Saving to switcher and stance
      filter counts draw --muted-foreground-strong. On the raised fill (the
-     Captured before details panel) it passes light and falls under 4.5:1
-     dark, so --muted-foreground-raised is the design's value light and
-     the stronger value dark. */
+     Captured before details panel) it passes in both schemes, so
+     --muted-foreground-raised is the design's value. */
   --muted-foreground: #5b6470;
   --muted-foreground-strong: #566070;
   --muted-foreground-raised: #5b6470;
   /* Surface hover and pressed (secondary and ghost buttons, rows, tabs):
-     pressed a visible step (1.1:1) past hover. */
+     pressed a visible step (1.1:1) past hover; hover apart from raised, so
+     a hovered tab never reads as the selected one. */
   --accent: #e9e7df;
   --accent-foreground: #1b2430;
   --accent-pressed: #dedbd2;
@@ -157,14 +158,14 @@
     --card-foreground: #e8ecf1;
     --popover: #1e242d;
     --popover-foreground: #e8ecf1;
-    --raised: #333c49;
+    --raised: #2a323e;
     --secondary: #1e242d;
     --secondary-foreground: #e8ecf1;
     --muted: #1e242d;
     --muted-foreground: #9aa4b1;
     --muted-foreground-strong: #a4aebb;
-    --muted-foreground-raised: #a4aebb;
-    --accent: #2a323e;
+    --muted-foreground-raised: #9aa4b1;
+    --accent: #252c37;
     --accent-foreground: #e8ecf1;
     --accent-pressed: #373f4c;
     --primary-strong: #00c8e8;

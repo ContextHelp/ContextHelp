@@ -1,4 +1,4 @@
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { cn } from '../lib/cn';
 import { Badge } from '../primitives/badge';
 
@@ -21,6 +21,9 @@ export interface TagChipsProps {
   className?: string;
 }
 
+/** The check in place of the design's '✓ ': 12px, sitting on the text line, a space's width after it. */
+const CHIP_CHECK = 'mr-[2px] inline-block size-3 align-[-2px]';
+
 /** Tags and mentions as chips: suggested ones accept or dismiss in one click each. */
 export function TagChips({ chips, label, onAccept, onDismiss, onRemove, className }: TagChipsProps) {
   if (chips.length === 0) return null;
@@ -33,7 +36,7 @@ export function TagChips({ chips, label, onAccept, onDismiss, onRemove, classNam
             <Badge
               variant="outline"
               data-state={c.state}
-              // Suggested: the design's text '✓ #tag ×' in 12/16, the marks drawn by the buttons, no gaps.
+              // Suggested: the design's '✓ #tag ×' in 12/16, the marks drawn by the buttons, no gaps.
               className={cn(
                 'gap-1 pr-1',
                 suggested &&
@@ -43,10 +46,12 @@ export function TagChips({ chips, label, onAccept, onDismiss, onRemove, classNam
               {suggested && onAccept ? (
                 <button
                   type="button"
-                  className="rounded-sm whitespace-pre outline-none before:content-['✓_'] focus-visible:focus-ring focus-visible:-outline-offset-2"
+                  className="rounded-sm whitespace-pre outline-none focus-visible:focus-ring focus-visible:-outline-offset-2"
                   aria-label={`Add ${c.value}`}
                   onClick={() => onAccept(c.value)}
                 >
+                  {/* The bundled Inter subsets have no U+2713 (a system face would draw it taller and heavier): drawn at the design glyph's size and stroke. */}
+                  <Check data-slot="chip-check" aria-hidden className={CHIP_CHECK} strokeWidth={2.2} />
                   {c.value}
                 </button>
               ) : (

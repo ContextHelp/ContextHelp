@@ -19,20 +19,28 @@ export function SettingsHeader({ title, onBack, autoFocus = true }: { title: str
   }, []);
   return (
     <header className="flex min-w-0 items-center gap-2 border-b border-border px-3 py-2.5">
-      <div className="flex w-16 shrink-0">
-        {onBack && (
-          <Button type="button" variant="ghost" size="sm" onClick={onBack} className="h-[30px] gap-1 pr-2.5 pl-1.5 text-body/[18px] font-medium has-[>svg]:pr-2.5 has-[>svg]:pl-1.5">
-            <ChevronLeft aria-hidden className="size-[18px]" />
-            Back
-          </Button>
-        )}
-      </div>
+      {/* As drawn: Back as wide as its content; without it, a block as wide as the right end's keeps the title centred. */}
+      {onBack ? (
+        <Button
+          type="button"
+          variant="ghost"
+          size="sm"
+          onClick={onBack}
+          className="h-[30px] shrink-0 gap-1 pr-2.5 pl-1.5 text-body/[18px] font-medium has-[>svg]:pr-2.5 has-[>svg]:pl-1.5"
+        >
+          <ChevronLeft aria-hidden className="size-[18px]" />
+          Back
+        </Button>
+      ) : (
+        <div aria-hidden className="w-16 shrink-0" />
+      )}
+      {/* The title takes the rest of the bar, centred; its ink a pixel under the line's centre, as drawn. */}
       <div
         ref={ref}
         role="heading"
         aria-level={1}
         tabIndex={-1}
-        className="min-w-0 grow text-center text-heading font-semibold break-words text-foreground outline-none"
+        className="relative top-px min-w-0 grow basis-0 text-center text-heading font-semibold break-words text-foreground outline-none"
       >
         {title}
       </div>

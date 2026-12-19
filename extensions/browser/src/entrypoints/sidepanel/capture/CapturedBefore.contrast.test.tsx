@@ -1,10 +1,8 @@
 /**
  * Secondary text on the Captured before details panel (the raised fill),
- * in the light and the dark theme. Light, the design's value reads 6:1 on
- * the white panel, so the panel draws it as drawn. Dark, the design's value
- * falls under 4.5:1 on the raised fill, so the panel draws the stronger
- * secondary value. Built with the real Tailwind compiler from the classes
- * the panel renders.
+ * in the light and the dark theme. The design's value passes on the raised
+ * fill in both (6:1 light, 5.1:1 dark), so the panel draws it as drawn.
+ * Built with the real Tailwind compiler from the classes the panel renders.
  */
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { DataProvider } from '../../../data/provider';
@@ -26,7 +24,7 @@ const { join } = require('node:path') as { join(...p: string[]): string };
 const TOKENS = readFileSync(join(__dirname, '../../../ui/tokens.css'), 'utf8');
 const MIN = 4.5;
 /** What the panel's secondary text paints, per theme. */
-const EXPECTED = { light: '#5b6470', dark: '#a4aebb' } as const;
+const EXPECTED = { light: '#5b6470', dark: '#9aa4b1' } as const;
 
 const NOW = Date.parse('2026-12-18T12:00:00Z');
 const WHEN = new Date(NOW - 9 * 30 * 86_400_000 - 86_400_000).toISOString();

@@ -237,6 +237,10 @@ test('one staged: its row with remove, Capture element sends it once with the hi
   await expect(row).toContainText('Visits per month');
   await expect(row.getByRole('button', { name: 'Remove figure.chart' })).toBeVisible();
   await expect(panel.getByRole('button', { name: 'Clear all' })).toHaveCount(0);
+  // As drawn: the remove face 10px inside the row's right border.
+  const face = (await row.locator('[data-slot=icon-button-face]').boundingBox())!;
+  const edge = (await row.boundingBox())!;
+  expect(edge.x + edge.width - 1 - (face.x + face.width)).toBe(10);
 
   await still(panel);
   await panel.screenshot({ path: testInfo.outputPath('Element-tab-one-staged.png'), animations: 'disabled' });
