@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { BROWSER } from '../../env/build';
 import { OPEN_IN_VALUES, type OpenIn } from '../../open-in';
 import { settingsService } from '../../services/settings';
-import { Field, FieldHelp, FieldLabel } from '../../ui/composites/Field';
+import { Field, FieldLabel } from '../../ui/composites/Field';
 import { cn } from '../../ui/lib/cn';
 import type { SettingsView } from '../../worker/settings';
 import { SettingsPage } from './SettingsPage';
@@ -77,7 +77,7 @@ export function OpenInPage({ view, onSaved, onBack }: { view: SettingsView; onSa
         </FieldLabel>
         <RadioGroupPrimitive.Root
           aria-labelledby="openIn-label"
-          {...f.invalid('openIn', 'openIn-help')}
+          {...f.invalid('openIn')}
           value={openIn ?? ''}
           disabled={!f.live('openIn')}
           orientation="horizontal"
@@ -106,7 +106,6 @@ export function OpenInPage({ view, onSaved, onBack }: { view: SettingsView; onSa
         </RadioGroupPrimitive.Root>
         {f.fieldError('openIn')}
         {f.unreadable('openIn', LABELS.openIn)}
-        <FieldHelp id="openIn-help">Where the toolbar button, shortcuts, menus and the address bar open ctxt.</FieldHelp>
       </Field>
     </SettingsPage>
   );
