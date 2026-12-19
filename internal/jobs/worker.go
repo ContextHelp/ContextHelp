@@ -257,11 +257,16 @@ func (p *WorkerPool) keyedLookup(ctx context.Context, job *storage.Job, key, pro
 
 // hiddenFromSubmitter reports whether the object id a content-hash
 // match names is one the submitting principal cannot see. A job with no
-// restricted principal sees every object. A failed lookup settles the
-// job as a retry or failure and reports settled.
+// principal sees every object. A principal's job on a pool with no job
+// scope is refused (refusedWithoutJobScope), never taken to see it. A
+// failed lookup settles the job as a retry or failure and reports
+// settled.
 func (p *WorkerPool) hiddenFromSubmitter(ctx context.Context, job *storage.Job, id string) (hidden, settled bool) {
-	if p.jobScope == nil || job.UserPrincipal == "" {
+	if job.UserPrincipal == "" {
 		return false, false
+	}
+	if p.refusedWithoutJobScope(ctx, job) {
+		return false, true
 	}
 	sctx, st, err := p.jobScope(ctx, job)
 	if err != nil {
@@ -275,6 +280,22 @@ func (p *WorkerPool) hiddenFromSubmitter(ctx context.Context, job *storage.Job, 
 	}
 	return err != nil || visible == nil, false
 }
+
+// refusedWithoutJobScope fails job for good, and reports true, when it
+// has a submitting principal and the pool has no job scope: every lookup
+// on its behalf would run on the pool's store, where the principal would
+// see every object, and its submission could reach one hidden from it.
+func (p *WorkerPool) refusedWithoutJobScope(ctx context.Context, job *storage.Job) bool {
+	if job.UserPrincipal == "" || p.jobScope != nil {
+		return false
+	}
+	p.markFailed(ctx, job.ID, pipeline.Permanent(errNoJobScope).Error())
+	return true
+}
+
+// errNoJobScope refuses a principal's job on a pool with no job scope.
+var errNoJobScope = errors.New("the job has a submitting principal and the worker has no job scope to look up the store as it: " +
+	"refusing to run it")
 
 // staleScratchAge is how old a scratch dir must be before start-up
 // removes it; a live run finishes long before.
@@ -1246,8 +1267,13 @@ func (p *WorkerPool) stubRow(ctx context.Context, st storage.StorageDriver, stub
 }
 
 // settledBeforePipeline settles job when it must not reach its pipeline,
-// and reports whether it did.
+// and reports whether it did. A principal's job on a pool with no job
+// scope is refused first: keyedLookup and every later lookup on its
+// behalf would otherwise run on the pool's store, unscoped.
 func (p *WorkerPool) settledBeforePipeline(ctx context.Context, job *storage.Job, start time.Time) bool {
+	if p.refusedWithoutJobScope(ctx, job) {
+		return true
+	}
 	// A job queued before its pipeline was archived must not run it:
 	// archived pipelines are retained but disabled.
 	if p.pipelineArchived(ctx, job.Pipeline) {
