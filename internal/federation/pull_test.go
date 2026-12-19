@@ -241,3 +241,43 @@ func TestPullNeverOverwritesALocalObject(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"mine"}, got.Summaries)
 }
+
+// A pulled encrypted object is stored with no content hash, as the push
+// receivers store it: the publisher's hash is either a plain hash of the
+// plaintext (a publisher that never keyed them) or keyed under the
+// publisher's own key, meaningless here. That holds for the first pull
+// and for an update of the row the pull wrote. A plain object keeps its
+// hash.
+func TestPullDropsTheHashOfAnEncryptedObject(t *testing.T) {
+	sealed := pubObj("s", "sealed")
+	sealed.Encrypted, sealed.ContentHash = true, "sha256:plain-of-the-plaintext"
+	plain := pubObj("p", "plain")
+	plain.ContentHash = "sha256:p-hash"
+	pub := &fakePublisher{key: "k1", rows: []storage.KnowledgeObject{sealed, plain}}
+	p, dst := newPuller(t, pub, 10)
+	ctx := context.Background()
+
+	n, err := p.Pull(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 2, n)
+	got, err := dst.Objects().Get(ctx, "s")
+	require.NoError(t, err)
+	assert.True(t, got.Encrypted)
+	assert.Empty(t, got.ContentHash, "the publisher's hash was stored on a new encrypted object")
+	kept, err := dst.Objects().Get(ctx, "p")
+	require.NoError(t, err)
+	assert.Equal(t, "sha256:p-hash", kept.ContentHash)
+
+	edited := pubObj("s", "sealed, edited")
+	edited.Encrypted, edited.ContentHash = true, "sha256:plain-of-the-edit"
+	pub.mu.Lock()
+	pub.rows = append(pub.rows, edited)
+	pub.mu.Unlock()
+	n, err = p.Pull(ctx)
+	require.NoError(t, err)
+	require.Equal(t, 1, n)
+	got, err = dst.Objects().Get(ctx, "s")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"sealed, edited"}, got.Summaries)
+	assert.Empty(t, got.ContentHash, "the publisher's hash was stored on an updated encrypted object")
+}
