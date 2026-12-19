@@ -529,4 +529,30 @@ describe('Recent view, design values', () => {
     expect(c(face)).toEqual(expect.arrayContaining(['size-7', 'border-border', 'bg-secondary']));
     expect(c(r.querySelector('[data-part="actions"]')!)).toEqual(expect.arrayContaining(['w-[66px]', 'gap-0.5']));
   });
+
+  it("the row glyphs are the design's: open, retry and a plain bin, 15px in the 24 grid at stroke 2", async () => {
+    mount({
+      captures: [local('r', 2, { state: 'rejected', error: 'bad url' }), local('d', 1, { objectId: 'o1' })],
+      recent: [],
+      uiLink: null,
+    });
+    const r = await row('Page r');
+    const glyph = (button: HTMLElement) => {
+      const svg = button.querySelector('svg')!;
+      return {
+        d: [...svg.querySelectorAll('path')].map((p) => p.getAttribute('d')).join(' '),
+        others: svg.querySelectorAll(':not(path)').length,
+        viewBox: svg.getAttribute('viewBox'),
+        size: c(svg).includes('size-[15px]'),
+        stroke: svg.getAttribute('stroke-width'),
+      };
+    };
+    const at = { viewBox: '0 0 24 24', size: true, stroke: '2', others: 0 };
+    expect(glyph(within(r).getByRole('button', { name: 'Retry' }))).toEqual({ ...at, d: 'M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5' });
+    expect(glyph(within(r).getByRole('button', { name: 'Discard' }))).toEqual({ ...at, d: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13' });
+    expect(glyph(within(await row('Page d')).getByRole('button', { name: 'Open in ctxt' }))).toEqual({
+      ...at,
+      d: 'M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5',
+    });
+  });
 });
