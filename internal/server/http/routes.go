@@ -91,6 +91,9 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: get, Pattern: "/holds", Scope: authn.ScopeDeleteObjects, CLI: "hold list", Handler: ListHolds(svc)},
 		{Method: post, Pattern: "/holds", Scope: authn.ScopeDeleteObjects, CLI: "hold place", Handler: PlaceHold(svc)},
 		{Method: del, Pattern: "/holds/{hold_id}", Scope: authn.ScopeDeleteObjects, CLI: "hold release", Handler: ReleaseHold(svc)},
+		// Obligations (erase, hold, release) applied by the owner: the
+		// same receiver as the access protocol's POST /obligations.
+		{Method: post, Pattern: "/obligations", Scope: authn.ScopeDeleteObjects, CLI: "obligation apply", Handler: http.HandlerFunc(newObligationRoutes(svc).submit)},
 		{Method: get, Pattern: "/tags", Scope: authn.ScopeReadObjects, CLI: "tags", Handler: ListTags(svc)},
 
 		// Suggestions for a capture draft: existing tags and entities

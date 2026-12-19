@@ -1,0 +1,5 @@
+{
+  "id": "ob-cli-erase",
+  "message": "pending: a sealed set note cannot be erased until the key is available; send the obligation again once it is",
+  "state": "accepted"
+}
