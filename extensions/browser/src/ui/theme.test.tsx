@@ -50,6 +50,15 @@ describe('theme', () => {
     expect(on(':root')).toContainEqual(['color-scheme', 'light dark']);
   });
 
+  it('every page and in-page root draws text with greyscale antialiasing, as the design does, in both schemes', async () => {
+    const base = rules(await buildCss([]));
+    for (const sel of [':root', ':host']) {
+      const decls = base.filter((r) => r.selector.split(',').map((x) => x.trim()).includes(sel)).flatMap((r) => r.decls);
+      expect(decls).toContainEqual(['-webkit-font-smoothing', 'antialiased']);
+      expect(decls).toContainEqual(['-moz-osx-font-smoothing', 'grayscale']);
+    }
+  });
+
   it("a stance tile's tooltip names the stance and its key: Agree · key 1 … Disagree · key 5", async () => {
     const base = rules(await buildCss([]));
     for (const [i, appearance] of [0, 1, 2, 3, 4].flatMap((n) => ['thumbs', 'face', 'swatch', 'emoji'].map((a) => [n, a] as const))) {
