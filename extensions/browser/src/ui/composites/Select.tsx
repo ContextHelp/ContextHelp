@@ -73,7 +73,7 @@ export function Select({ id, value, options, onValueChange, disabled, className,
                   'data-highlighted:outline-2 data-highlighted:-outline-offset-2 data-highlighted:outline-ring',
                 )}
               >
-                {/* The picked item is told by its fill and weight (and aria-selected), no mark. */}
+                {/* The picked item is told by its fill and weight (data-state=checked), no mark. Radix sets aria-selected only while that item has focus; the trigger reads out the pick. */}
                 <SelectPrimitive.ItemText>{o.label}</SelectPrimitive.ItemText>
               </SelectPrimitive.Item>
             ))}
