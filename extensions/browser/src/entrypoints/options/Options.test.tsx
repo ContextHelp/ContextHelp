@@ -1490,10 +1490,13 @@ describe('settings pages, design values', () => {
     expect(c(saveButton())).toContain('h-[38px]');
   });
 
-  it('Privacy: fields 16px apart; the picked preset has no shadow', async () => {
+  it('Privacy: fields 16px apart; the picked preset is the white fill only: no shadow, no edge', async () => {
     await onPage('Privacy');
     expect(c(screen.getByRole('switch', { name: 'Look up the page you are on' }).closest('form')!.firstElementChild!)).toContain('gap-4');
-    for (const r of within(screen.getByRole('radiogroup', { name: REDACT_LABEL })).getAllByRole('radio')) expect(c(r)).not.toContain('data-[state=checked]:shadow-xs');
+    for (const r of within(screen.getByRole('radiogroup', { name: REDACT_LABEL })).getAllByRole('radio')) {
+      expect(c(r)).toContain('data-[state=checked]:bg-secondary');
+      expect(c(r).filter((x) => x.startsWith('data-[state=checked]:') && /(shadow|ring|border|outline)/.test(x))).toEqual([]);
+    }
   });
 
   it('Open ctxt in: group label 13/16 bold, tiles 8px apart, the picked tile edged in the ring colour; the panel drawing has its strip', async () => {
