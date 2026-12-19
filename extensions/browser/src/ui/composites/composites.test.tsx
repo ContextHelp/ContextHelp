@@ -1023,6 +1023,14 @@ describe('ChipInput', () => {
     expect(chip.textContent).toBe('a.test');
   });
 
+  it('the remove button answers a 24 by 24 square around the mark, drawn as nothing', () => {
+    render(<Chips initial={['a.test']} />);
+    const remove = screen.getByRole('button', { name: 'Remove a.test' });
+    expect(remove.className.split(/\s+/)).toEqual(
+      expect.arrayContaining(['relative', 'after:absolute', 'after:size-6', 'after:top-1/2', 'after:left-1/2', 'after:-translate-1/2', "after:content-['']"]),
+    );
+  });
+
   it('Enter and comma add a trimmed entry once; each chip has its own remove button', () => {
     render(<Chips />);
     fireEvent.change(input(), { target: { value: ' a.test ' } });

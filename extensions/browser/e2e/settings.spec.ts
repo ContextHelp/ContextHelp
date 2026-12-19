@@ -206,6 +206,14 @@ test('Privacy: lookups, domains as chips, the four presets, review of queued cap
       return [li.getBoundingClientRect().width, w];
     });
   expect(Math.abs(chipWidth - designWidth)).toBeLessThanOrEqual(0.5);
+  // Its remove button answers anywhere in a 24 by 24 square centred on the mark.
+  const missed = await options.getByRole('button', { name: 'Remove ads.example.com' }).evaluate((b) => {
+    const r = b.getBoundingClientRect();
+    const [cx, cy] = [r.left + r.width / 2, r.top + r.height / 2];
+    const points = [-11.5, 0, 11.5].flatMap((dx) => [-11.5, 0, 11.5].map((dy) => [cx + dx, cy + dy]));
+    return points.filter(([x, y]) => document.elementFromPoint(x, y) !== b);
+  });
+  expect(missed).toEqual([]);
   await savePage(options);
 
   await options.reload();
