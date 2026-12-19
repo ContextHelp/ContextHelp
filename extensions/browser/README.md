@@ -678,8 +678,12 @@ later full-tab page) and in-page UI. They never import from
   no ✓ (U+2713), so a suggested chip draws its check (a 12px svg at
   Inter's regular stroke) rather than letting a system face set a taller,
   heavier one. Captured content (page titles, quotes) is set in
-  `font-serif` (Georgia); controls stay sans. Shadow roots cannot declare a
-  face, so in-page UI falls back to the system faces. Chrome gives extension
+  `font-serif` (Georgia); controls stay sans. Text is drawn with greyscale
+  antialiasing (`-webkit-font-smoothing: antialiased`,
+  `-moz-osx-font-smoothing: grayscale` on `:root` and `:host` in
+  `theme.css`), as the design draws it; subpixel smoothing makes light text
+  on dark look heavier. Shadow roots cannot declare a face, so in-page UI
+  falls back to the system faces. Chrome gives extension
   pages an unlayered `body` font of its own; `styles.css` (extension pages
   only) answers it with one unlayered `:root body` rule.
 - States: one keyboard focus ring everywhere, the `focus-ring` utility
@@ -764,8 +768,11 @@ later full-tab page) and in-page UI. They never import from
   unset gray and the icon on a swatch, the picked item's ring and bar are
   `--foreground` (in the thumbs and face styles a ring only, no bar under
   the glyph: its own stance colour on the tile's own edge, over a
-  `--stance-tint` wash), and `--exo-rating-dim: 1` turns off the control's fade of
-  the stances beside a pick. Keyboard focus on a face is the shared
+  `--stance-tint` wash; at the compact size, the side panel and the options
+  Defaults, in dark that wash is the stance colour blended in sRGB into the
+  ground, `--background`, as the design lays it over the ground rather than
+  the tile), and `--exo-rating-dim: 1` turns off the control's fade of the
+  stances beside a pick. Keyboard focus on a face is the shared
   `focus-ring`, outside the tile: the picked ring and the focus ring show
   together, apart (`e2e/stance.spec.ts`).
 - `src/ui/stance.contrast.test.tsx` holds every stance mark to 3:1 against
