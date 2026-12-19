@@ -379,8 +379,8 @@ named "Settings": the app header (mark, server pill, gear), nav and
 footer are not drawn while they show, so their Back bar tops the panel
 (0-51 px) and the cards start 16 px under it. Back is as wide as its
 content; the title is centred in the rest of the bar, before a 64 px block
-at its right end. A bad connection's alert
-still shows above the Back bar, with no way to settings. The root's Back
+at its right end. No connection alert shows over settings (their server
+pages show the connection's state); Back brings it back. The root's Back
 returns to the form. The form's draft is kept. Focus moves to the
 settings' title, and closing them returns it to the gear; a route
 handed to the panel (a gesture, a related object) leaves them. All open them with one function, `openSettings`
@@ -1167,7 +1167,7 @@ fixtures and the options, side panel and badge helpers.
 | `auth` | wrong token: unauthorized state, one POST answered 401, no retry | runs |
 | `recent` | Recent captures: Sent with Open in ctxt, Failed (the proxy refuses the send with a 422) with Retry and Discard, Queued (the proxy drops the send) with Retry and Discard, Retry sending it once the server answers again, a server job dated ten months back under Earlier, one status width on every row, a row action's tooltip on keyboard focus, Discard drops a row; no captures: "No captures yet" and no search field; a search with no match offers the server search, then Clear search by keyboard returns focus to the field; after a server change, two captures held for the first server in their own group with the note, Discard and Send, the new server's capture under "Active server", and nothing sent to either server (no attempt on the first server after the change, dropped ones included). With `SHOTS_DIR` set it writes each state as PNGs, light and dark | runs |
 | `stance` | side panel picker: picked by click, key and arrow, painted from the stance tokens, sent with the capture; settings Defaults: two pickers on one copy of the control stylesheet, faces by default; picker bar (closed shadow root): picked by click, key and arrow; options Stance style saved: the open side panel's picker redraws in it; the bar opened again after Done draws the style saved meanwhile, as does the card; the card's Done (added state) is closed with Esc before the bar is used | runs |
-| `shell` | the panel at 380 px, light and dark: mark, server pill and gear; Capture / Recent nav (selected tab semibold, its underline on the bar's line; arrow keys walk it, focus staying on the tab); on Capture the footer at the panel's bottom with "Saving to {server} › {profile}" (40 px) and the form's submit, which submits it; Recent and settings without footer; Tab from the nav reaches a control in the view (main landmark, its tab panel no tab stop), the scroll padding is the footer's drawn height and the view's last control scrolls clear of the footer; the profile list opens from the footer, Esc back to it; the pill per state: online, connecting… (a server that never answers), token rejected, unreachable; long server and profile names cut with an ellipsis, the whole name on hover, nothing wider than the panel | runs |
+| `shell` | the panel at 380 px, light and dark: mark, server pill and gear; Capture / Recent nav (selected tab semibold, its underline on the bar's line; arrow keys walk it, focus staying on the tab); on Capture the footer at the panel's bottom with "Saving to {server} › {profile}" (40 px) and the form's submit, which submits it; Recent and settings without footer; Tab from the nav reaches a control in the view (main landmark, its tab panel no tab stop), the scroll padding is the footer's drawn height and the view's last control scrolls clear of the footer; the profile list opens from the footer, Esc back to it; the pill per state: online, connecting… (a server that never answers), token rejected, unreachable, and no connection alert while settings show; a named server in the pill and in "Saving to", its host again once the name is cleared; long server and profile names cut with an ellipsis, the whole name on hover, nothing wider than the panel | runs |
 | `strict-redaction` | Strict: emails, both phone forms and IPv4, full and compressed IPv6 in page text reach dpkms as `<EMAIL>`, `<PHONE>`, `<IP>`, Default's secrets too; Default: secrets replaced, personal data as written; Off: everything as written; a postal address under Strict is a known gap: no rule exists for it, so that test is red by design, never skipped | runs; the postal-address test fails |
 | `in-page-card` | the card on a selection, light and dark: profile in the title, "Captured before, just now." for a page seeded in dpkms, owner's note label, Close, "Stance · keys 1 to 5", the URL line, picked face ringed, no face faded; keyboard focus on Capture: the keys line, a 2px solid ring, Tab wraps to Close, Esc closes; Capture: "Added to your capture", Done focused, nothing on the server, Enter closes, capture mode on; lookups off: no captured-before line; a script-made release opens no card, and the card sits in a closed root the page cannot read (empty host) or reach into with keys and clicks dispatched at the host (the trust check on events inside the card is unit-tested) | runs |
 
@@ -2471,8 +2471,9 @@ popup window (`src/entrypoints/sidepanel/Sidebar.tsx`, `SidebarHeader.tsx`).
 Designed at 380 px wide; every control's hit area is at least 32 px.
 
 - Header: the mark "c", the server pill and the settings gear. The pill
-  shows a dot, the saved server's host (with its port; one line, cut with
-  an ellipsis, the whole name on hover) and its state from the settings
+  shows a dot, the saved server's name (the instance name set on the
+  Servers page; while none is set, its host with the port; one line, cut
+  with an ellipsis, the whole name on hover) and its state from the settings
   service's connection test: "online", "connecting…" while the test has
   not answered, "unreachable", "token rejected", "no access", "server
   error" (the failing ones in the error colours). "No server" only when
@@ -2480,12 +2481,14 @@ Designed at 380 px wide; every control's hit area is at least 32 px.
   named (the setting cannot be read, no host is left in it) or the session
   cannot be read. An address that is no URL ("example.com:8080") is named
   by its host; the worker cuts any scheme, credentials, path and query, so
-  neither reaches a page. The test is kept per saved server (a new server
+  neither reaches a page. "No name set" is an empty name or the install
+  default ("default"; a dev or staging build's badge), which is also what a
+  cleared name field saves. The test is kept per saved server address (a new server
   is "connecting…", never the old one's state) and runs again on any
   settings change and when settings in the panel close. It is a status,
-  read out whole ("Server ctxt.example.test, online"). Unreachable, a
+  read out whole ("Server Home, online"). Unreachable, a
   rejected token, no access and a server error also say so under the
-  header, with a way to options. The gear opens settings in the panel.
+  header, with a way to options; not while settings show. The gear opens settings in the panel.
 - Nav: Capture / Recent as underlined tabs; arrow keys move and open the
   tab reached, focus staying on it. A view reached from another (an object,
   an entity) selects neither tab and has its Back; there a tab opens on
@@ -2503,7 +2506,8 @@ Designed at 380 px wide; every control's hit area is at least 32 px.
 The panel footer's "Saving to" trigger on the Capture view (the shared
 `ProfileSwitcher` composite).
 
-- Reads "Saving to" over "{server} › {profile}" ("default profile" when
+- Reads "Saving to" over "{server} › {profile}" (the server named as the
+  header's pill names it; "default profile" when
   none is picked or set), each line cut with an ellipsis, the whole target
   in a tooltip on hover and focus; the `switch-profile` shortcut is
   announced on it.
