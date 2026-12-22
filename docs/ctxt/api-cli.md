@@ -420,6 +420,9 @@ ctxt delete <selector> --confirm-token=<sha>
 | `--mention <@ns.slug>` | Delete the active objects mentioning the entity |
 | `--type <type>` | Delete the active objects of the type |
 | `--all` | Delete every active object |
+| `--source-key <key> [--tombstone]` | Erase every object stored under the key and what is derived from it (`DELETE /api/v1/objects/by-source`); `--tombstone` records an erasure tombstone so nothing is stored under the key again |
+
+`--source-key` on an authority address (`bos://…`), or on a key an authority record is stored under, is refused (403, exit 5) and erases nothing: only the access authority erases its records, through its obligations.
 
 `--tagged`, `--mention` and `--type` combine with AND. `--id` wins over the filters, and `--all` over `--tagged`, `--mention` and `--type`.
 
@@ -458,8 +461,8 @@ ctxt hold place (--object <id> | --source-key <key>) --hold-id <id> --reason <te
 ctxt hold release --hold-id <id> [--object <id>] [--source-key <key>] [--reason <text>]
 ```
 
-- **Who releases which hold.** The command always acts as the operator and has no source flag. It places and releases operator holds. A hold the access authority placed (source `bos`) is released only by the authority, through its obligations. The operator and the authority may each hold an object under the same hold id: `ctxt hold release` releases only the operator's, and the authority's stays in force. When only the authority's hold matches, the release is refused (403, exit 5).
-- **Authority records.** No command stores or changes an object of source `bos` or with a `bos://` source key: `ctxt analyze --source-key bos://…`, and `ctxt edit`, `ctxt expire`, `ctxt reprocess` or `ctxt remind` on an authority record, are refused (exit 5); `ctxt ingest --stdin` refuses such a source or key before storing anything.
+- **Who releases which hold.** The command always acts as the operator and has no source flag. It places operator holds, and releases every hold that is not the access authority's, whatever source it is stored under. The authority's holds (source `bos`) are released only by the authority, through its obligations (`POST /bos/v1/obligations`), never through this command or the hold routes. The operator and the authority may each hold an object under the same hold id: `ctxt hold release` releases only the operator's, and the authority's stays in force. When only the authority's hold matches, the release is refused (403, exit 5).
+- **Authority records.** No command acts for the access authority. None stores, changes or erases an object of source `bos` or with a `bos://` source key. `ctxt analyze --source-key bos://…`, `ctxt delete --source-key bos://…`, and `ctxt edit`, `ctxt expire`, `ctxt reprocess` or `ctxt remind` on an authority record are refused (exit 5). `ctxt ingest --stdin` refuses such a source or key before storing anything. `ctxt delete --id` deletes an authority record like any other object, without a tombstone, so the authority's feed stores it again on the next event for its address.
 
 ---
 
