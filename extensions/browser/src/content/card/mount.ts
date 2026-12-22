@@ -36,6 +36,12 @@ export interface CardDeps {
   now?: () => number;
   /** The wall clock, in ms, "captured before" is told against; `Date.now` by default. */
   today?: () => number;
+  /**
+   * Whether the extension that started this card is still there; false
+   * once it reloaded or went (its runtime id is gone). By default the
+   * browser's answer.
+   */
+  alive?: () => boolean;
 }
 
 /**
@@ -92,6 +98,14 @@ function browserRects(range: Range): { bounds: Box; rects: Box[] } {
  * grey (an unfocused selection) would show around the preview band.
  */
 const HIDE_SELECTION_CSS = '::selection{background-color:transparent!important}';
+/** Marks that stylesheet as the card's, so a card started later can find one an earlier load left. */
+const HIDE_SELECTION_MARK = 'data-ctxt-card-selection';
+
+/** Only the part of the extension API the card reads; absent outside an extension. */
+declare const chrome: { runtime?: { id?: string } } | undefined;
+
+/** Whether this content script's extension is still loaded: a reload leaves the old script without a runtime id. */
+const extensionAlive = (): boolean => typeof chrome === 'undefined' || chrome.runtime?.id !== undefined;
 
 /** A selection inside a text field or an editable region is editing, not reading. */
 function isEditing(node: Node | null): boolean {
@@ -151,8 +165,11 @@ export function startCard({
   mode,
   now = () => performance.now(),
   today = () => Date.now(),
+  alive = extensionAlive,
 }: CardDeps): CardController {
   const view = doc.defaultView ?? window;
+  // A card of an earlier load (the extension reloaded with a card open) left its stylesheet: it goes.
+  for (const left of Array.from(doc.querySelectorAll(`style[${HIDE_SELECTION_MARK}]`))) left.remove();
   let current: { host: HTMLElement; mount: ShadowMount; back: HTMLElement | null; added: boolean } | null = null;
   let opening = 0;
   let hiding: HTMLStyleElement | null = null;
@@ -164,6 +181,7 @@ export function startCard({
       hiding = null;
     } else if (!hiding) {
       hiding = doc.createElement('style');
+      hiding.setAttribute(HIDE_SELECTION_MARK, '');
       hiding.textContent = HIDE_SELECTION_CSS;
       (doc.head ?? doc.documentElement).append(hiding);
     }
@@ -273,6 +291,8 @@ export function startCard({
   // release the browser did not see from the user opens nothing.
   const onRelease = (e: Event) => {
     if (!isTrusted(e)) return;
+    // The extension reloaded or went: this script's card, its stylesheet and its listeners go.
+    if (!alive()) return controller.stop();
     view.setTimeout(() => {
       if (mode?.active) {
         // Capture mode takes the selection. An added card has said its
@@ -290,7 +310,7 @@ export function startCard({
   doc.addEventListener('mouseup', onRelease);
   doc.addEventListener('keyup', onKeyUp);
 
-  return {
+  const controller: CardController = {
     open,
     close: () => close(),
     stop() {
@@ -299,4 +319,5 @@ export function startCard({
       close();
     },
   };
+  return controller;
 }
