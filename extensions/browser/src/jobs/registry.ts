@@ -124,7 +124,11 @@ export function createCaptureJobs({
   }
 
   // Drains, and the tries and discards a user asks for, run one at a time:
-  // an alarm can fire while one is in progress.
+  // an alarm can fire while one is in progress. Lock order: a caller that
+  // also holds captures takes them first (captures.exclusive), then its
+  // turn here; nothing run here waits for a capture (a drain's tries and
+  // reconcile, a user's try and discard never call exclusive), so the two
+  // never wait on each other.
   let chain: Promise<unknown> = Promise.resolve();
   function serial<T>(fn: () => Promise<T>): Promise<T> {
     const run = chain.then(fn);
@@ -219,7 +223,7 @@ export function createCaptureJobs({
      * finds nothing to send. A sent capture is refused (the store's rule).
      */
     discard(captureId: string): Promise<void> {
-      return serial(() => captures.discard(captureId, { queued: true }));
+      return captures.exclusive(captureId, () => serial(() => captures.drop(captureId, { queued: true })));
     },
 
     /**
