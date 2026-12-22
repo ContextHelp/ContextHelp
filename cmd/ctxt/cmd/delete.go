@@ -29,6 +29,12 @@ holds: a writer token exits 5 and deletes nothing. A filter selects the
 instance's active objects (GET /api/v1/objects); each match is then
 deleted with its own DELETE /api/v1/objects/{id}.
 
+An access authority record (source bos, or a bos:// source key) is
+deleted only by the authority, through its erase obligation: --id and
+--source-key on one exit 5 and delete nothing, with or without a hold.
+A filter delete deletes its other matches, keeps the records and
+exits 5.
+
 ` + cliconv.DestructiveTokenHelp + `
 
 Examples:
@@ -389,10 +395,12 @@ func isNotFound(err error) bool {
 	return errors.As(err, &e) && e.Code == output.CodeNotFound
 }
 
-// isUnauthorized reports a dpkms 401 or 403.
+// isUnauthorized reports a dpkms 401 or 403 that refuses the token, not
+// the one object: a 403 NOT_AUTHORITY refuses only an access authority
+// record, which only the authority deletes.
 func isUnauthorized(err error) bool {
 	var e *output.Error
-	return errors.As(err, &e) && e.Code == output.CodeUnauthorized
+	return errors.As(err, &e) && e.Code == output.CodeUnauthorized && !dpkmsclient.IsNotAuthority(err)
 }
 
 // inheritedFlag reads a flag's value as seen by cmd, walking up to the

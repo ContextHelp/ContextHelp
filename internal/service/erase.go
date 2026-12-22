@@ -70,9 +70,10 @@ type EraseResult struct {
 //
 // Only a context acting for the access authority erases under the
 // authority's source, or erases its records: an authority address as the
-// key, or a key a matched object that is an authority record is stored
-// under. Any other caller erases as the operator, and is refused with
-// ErrNotAuthority before anything is erased or tombstoned.
+// key, a key a matched object that is an authority record is stored
+// under, or a key whose derived objects hold one. Any other caller
+// erases as the operator, and is refused with ErrNotAuthority before
+// anything is erased or tombstoned.
 func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOptions) (*EraseResult, error) {
 	sourceKey := strings.TrimSpace(opts.SourceKey)
 	if sourceKey == "" {
@@ -90,7 +91,7 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		DeletedIDs: []string{},
 	}
 
-	plan, err := planEraseBySource(ctx, drv, sourceKey)
+	plan, err := s.planEraseBySource(ctx, drv, sourceKey)
 	if err != nil {
 		return nil, err
 	}
@@ -173,9 +174,10 @@ type erasePlan struct {
 
 // planEraseBySource reads what erasing sourceKey would delete and
 // refuses, nothing deleted, when the caller may not erase it
-// (refuseAuthorityErasure: ErrNotAuthority) or while any of it is held
+// (refuseAuthorityErasure and refuseDerivedAuthorityRecords:
+// ErrNotAuthority) or while any of it is held
 // (checkClosureHolds: an error wrapping storage.ErrObjectHeld).
-func planEraseBySource(ctx context.Context, drv storage.StorageDriver, sourceKey string) (erasePlan, error) {
+func (s *Service) planEraseBySource(ctx context.Context, drv storage.StorageDriver, sourceKey string) (erasePlan, error) {
 	roots, _, err := drv.Objects().List(ctx, storage.ObjectFilter{
 		SourceKey: sourceKey,
 		Status:    storage.ObjectStatusAll,
@@ -193,6 +195,13 @@ func planEraseBySource(ctx context.Context, drv storage.StorageDriver, sourceKey
 	// Cycle-safe BFS over incoming derives_from / discovered_by edges.
 	if p.closureOrder, p.closureSet, err = collectDerivedClosure(ctx, drv.Edges(), p.roots); err != nil {
 		return erasePlan{}, fmt.Errorf("erase by source %q: collect derived: %w", sourceKey, err)
+	}
+	rootSet := make(map[string]bool, len(p.roots))
+	for _, id := range p.roots {
+		rootSet[id] = true
+	}
+	if err := s.refuseDerivedAuthorityRecords(ctx, p.closureOrder, rootSet); err != nil {
+		return erasePlan{}, err
 	}
 	// Find affected entity pages referencing any object in closureSet.
 	if p.affectedPages, err = findAffectedEntityPages(ctx, drv.Objects(), p.closureSet); err != nil {
@@ -227,7 +236,7 @@ func (s *Service) sourceNoteStep(ctx context.Context, drv storage.StorageDriver,
 // would erase (checkPageNoteHolds: the page key or any capture of the
 // page). The error wraps storage.ErrObjectHeld. It reports too, with
 // ErrNotAuthority, an erasure of an access authority record the caller
-// may not make (refuseAuthorityErasure). A caller erasing several source
+// may not make, matched or derived. A caller erasing several source
 // keys as one checks every key first, so a hold on a later key's page
 // leaves the earlier keys whole.
 func (s *Service) CheckEraseBySourceKey(ctx context.Context, sourceKey string) error {
@@ -236,7 +245,7 @@ func (s *Service) CheckEraseBySourceKey(ctx context.Context, sourceKey string) e
 		return fmt.Errorf("%w: source_key is required", ErrInvalidSubmission)
 	}
 	drv := s.Store(ctx)
-	plan, err := planEraseBySource(ctx, drv, sourceKey)
+	plan, err := s.planEraseBySource(ctx, drv, sourceKey)
 	if err != nil {
 		return err
 	}
