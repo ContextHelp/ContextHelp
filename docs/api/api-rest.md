@@ -1152,8 +1152,9 @@ How a set note lives:
   never holds the write lock, and a failure is met once. The
   set note is sealed again once the captures are stored, for a plain
   one a concurrent writer stored in between. A raw capture (`POST
-  /analyze` with `raw`) whose second seal fails is stored with
-  everything that follows its store, and answered as stored; the plain
+  /analyze` with `raw`) or an inbox capture (`POST /inbox`) whose second
+  seal fails is stored with everything that follows its store, and
+  answered as stored; the plain
   set note left is sealed by the owner's next read or write of it. A federation push whose
   batch was stored but whose second seal fails for want of the key is
   answered `503 KEY_UNAVAILABLE` saying the batch was stored and the set
