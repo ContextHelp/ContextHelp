@@ -1761,26 +1761,38 @@ A hold stops every change to, and every deletion of, the objects it covers until
 - `POST /holds` takes `{"object_id" | "source_key", "hold_id", "reason", "source"?, "placed_by"?}` and answers 201 with the holds in force. A `source_key` with no stored object yet places an address-level hold on the key. Placing a hold the same source already holds under that `hold_id` stores nothing and answers the hold already in force.
 - `DELETE /holds/{hold_id}` takes `object_id`, `source_key`, `source` and `reason` as query parameters and answers `{"hold_id", "released"}`.
 
-Each hold carries the source it was placed under, and only that source releases it. An active hold is keyed by object, source and `hold_id`, so the operator and the authority may each hold the same object under the same `hold_id`; each release names its source and releases only that source's hold, and the other stays in force.
+Each hold carries the source it was placed under. An active hold is keyed by object, source and `hold_id`, so the operator and the access authority may each hold the same object under the same `hold_id`. A release frees only the holds its source owns, and the other stays in force.
 
-- **Operator holds** (`source` empty or `operator`, the default) are placed and released by any caller the routes admit.
-- **Authority holds** (`source` `bos`) are placed and released only by the access authority: the peer principal bound by `sharing.authority.principal` (with `sharing.authority.scope`), the same check that guards the `/bos/v1` access routes. The authority acts through `POST /bos/v1/obligations` (kinds `hold` and `release`); on a private instance, which has no authentication, the owner is the authority when one is bound.
+- **The authority's holds** (source `bos`) are placed and released only by the access authority, through `POST /bos/v1/obligations` (kinds `hold` and `release`). A `release` obligation names the `hold` id and, as its subject, the source key of each object the hold covers. The access authority is the peer principal bound by `sharing.authority.principal` (with `sharing.authority.scope`), the check that guards the `/bos/v1` routes. On a private instance, which has no authentication, the owner passes that check when an authority is bound.
+- **The operator's holds** are every other hold, whatever source it is stored under. The hold routes place them under the source `operator` and release them.
 
-Any other caller acts as the operator. Asking for the authority's source (`source=bos`, or any source other than `operator`), or naming the authority as `placed_by`, is refused with 403 `NOT_AUTHORITY` and nothing is placed or released. An operator release that finds only an authority hold under that `hold_id` is refused with 403 `FORBIDDEN`. The rule is enforced in the service, so the CLI and every other surface answer the same.
-
-`DELETE /objects/by-source?source_key=<key>&tombstone=true` follows the same rule: an erasure records the operator as its source and actor, and `source=bos` from a caller that is not the authority is 403 `NOT_AUTHORITY` with nothing erased.
+The hold routes act as the operator for every caller, the authority peer and a private instance's owner included. A `source` other than `operator`, or `placed_by` naming the authority, is refused with 403 `NOT_AUTHORITY`, and nothing is placed or released. An operator release that finds only an authority hold under that `hold_id` is refused with 403 `FORBIDDEN`. The rule is enforced in the service: `ctxt hold` answers the same (exit 5), and gRPC and MCP have no hold methods.
 
 The `placed_by` name of an operator hold is what the caller sends; only the authority's name is refused.
 
+### Erasure by source key: `DELETE /objects/by-source`
+
+`DELETE /objects/by-source?source_key=<key>&tombstone=true` erases every object stored under the key, and what is derived from them, as the operator; with `tombstone=true` it records an erasure tombstone, and while the tombstone stands no object is stored under that key again. Scope: `delete:objects`. CLI: `ctxt delete --source-key <key> [--tombstone]`. An active hold of any source on a matched or derived object refuses the erasure with 409 `hold_in_force`.
+
+Erasing the authority's records is the authority's alone, through an `erase` obligation, which writes the tombstone under its source. The route refuses with 403 `NOT_AUTHORITY`, from every caller, and erases nothing and writes no tombstone, when:
+
+- `source` is anything other than `operator`;
+- the key is an authority address (`bos://…`, any case);
+- an object stored under the key is an authority record.
+
 ### Authority records
 
-Objects of source `bos`, or with a `bos://` source key, are the access authority's records: the authority's feed stores them, and record-level access reads objects of source `bos` as the authority's. Only the access authority stores or changes one. Any other caller is refused with 403 `NOT_AUTHORITY` (gRPC `PermissionDenied`, `NOT_AUTHORITY: …`) and nothing is stored or changed. The value is matched without regard to case or surrounding space.
+Objects of source `bos`, or with a `bos://` source key, are the access authority's records. Record-level access reads objects of source `bos` as the authority's. The value is matched without regard to case or surrounding space.
+
+The authority writes its records through two paths only. Its feed, which ctxt reads from the authority, stores them. Its obligations on `POST /bos/v1/obligations` hold, release and erase them. No `/api/v1` route, MCP tool, gRPC method or `ctxt` command acts for the authority. Each one refuses to store or change an authority record from every caller, the authority peer and a private instance's owner included. The refusal is 403 `NOT_AUTHORITY` (gRPC `PermissionDenied` `NOT_AUTHORITY: …`, CLI exit 5), and nothing is stored or changed.
 
 - **Create.** A `source`, `source_key`, page `url`, item `source` or list `url`, or a URL submitted as content, that names the authority is refused on `POST /analyze`, `POST /pipelines/enqueue`, `POST /capture/{page,selection,element,item}`, `POST /inbox`, `POST /lateral/candidates` and each record of `POST /import`. `POST /federation/push` with such an object is refused whole.
 - **Change.** `PATCH /objects/{id}`, a body replacement, `PUT` and `DELETE /objects/{id}/expiry`, `POST /objects/{id}/reprocess`, and setting a class or a reminder on an authority record are refused.
-- **Without a caller to answer.** A feed or batch item that names the authority as its source is not enqueued; a pulled object labelled as an authority record is left out and the pull goes on past it.
+- **A restricted caller** whose view leaves out the record's source fields is refused as for any other change it may not make (403 `NOT_SHARED`). The answer names neither the source nor the key.
+- **Erasure** by source key is refused as described above.
+- **Without a caller to answer.** A feed or batch item that names the authority as its source is not enqueued. A pulled object labelled as an authority record is left out, and the pull goes on past it.
 
-The rule is enforced in the service, so the CLI and every other surface answer the same.
+`DELETE /objects/{id}` deletes an authority record like any other object: scope `delete:objects`, which is the owner's, and an active hold still refuses it. It writes no tombstone, so the authority's feed stores the record again on the next event for its address. The rule applies to new writes: an object stored with the authority's label by another path keeps it, and only the authority changes it.
 
 ### `POST /objects/{id}/reprocess`
 
