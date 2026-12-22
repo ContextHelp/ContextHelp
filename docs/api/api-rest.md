@@ -1686,7 +1686,7 @@ Errors, with nothing written:
 
 ### `DELETE /objects/{id}`
 
-Deletes the object and its edges. The entity pages it fed drop it as a source: a page keeps its other sources and is recompiled, and a page left with none is deleted. A hold on the object or on a page it fed refuses the delete with 409 `hold_in_force` before anything is deleted. A page that cannot be rewritten after the delete is logged and does not fail the call. Answers 204 with no body. Scope: `delete:objects`, which only `admin` tokens hold: a `writer` gets 403 `INSUFFICIENT_SCOPE`. An unknown ID is a 404 `NOT_FOUND`. REST only; gRPC has no equivalent method.
+Deletes the object and its edges. The entity pages it fed drop it as a source: a page keeps its other sources and is recompiled, and a page left with none is deleted. A hold on the object or on a page it fed refuses the delete with 409 `hold_in_force` before anything is deleted. A page that cannot be rewritten after the delete is logged and does not fail the call. Answers 204 with no body. Scope: `delete:objects`, which only `admin` tokens hold: a `writer` gets 403 `INSUFFICIENT_SCOPE`. An unknown ID is a 404 `NOT_FOUND`. Deleting an access authority record is a change, refused with 403 `NOT_AUTHORITY` before any hold is read (see [Authority records](#authority-records)). REST only; gRPC has no equivalent method.
 
 To delete by filter, list the IDs with `GET /objects` and delete each one; `ctxt delete` does this.
 
@@ -1783,21 +1783,26 @@ Erasing the authority's records is the authority's alone, through an `erase` obl
 
 - `source` is anything other than `operator`;
 - the key is an authority address (`bos://…`, any case);
-- an object stored under the key is an authority record.
+- an object stored under the key, or derived from one, is an authority record.
 
 ### Authority records
 
 Objects of source `bos`, or with a `bos://` source key, are the access authority's records. Record-level access reads objects of source `bos` as the authority's. The value is matched without regard to case or surrounding space.
 
-The authority writes its records through two paths only. Its feed, which ctxt reads from the authority, stores them. Its obligations on `POST /bos/v1/obligations` hold, release and erase them. No `/api/v1` route, MCP tool, gRPC method or `ctxt` command acts for the authority. Each one refuses to store or change an authority record from every caller, the authority peer and a private instance's owner included. The refusal is 403 `NOT_AUTHORITY` (gRPC `PermissionDenied` `NOT_AUTHORITY: …`, CLI exit 5), and nothing is stored or changed.
+The authority writes its records through two paths only. Its feed, which ctxt reads from the authority, stores them. Its obligations on `POST /bos/v1/obligations` hold, release and erase them. No `/api/v1` route, MCP tool, gRPC method or `ctxt` command acts for the authority. Each one refuses to store, change or delete an authority record from every caller, the authority peer and a private instance's owner included. The refusal is 403 `NOT_AUTHORITY` (gRPC `PermissionDenied` `NOT_AUTHORITY: …`, CLI exit 5), and nothing is stored, changed or deleted.
 
 - **Create.** A `source`, `source_key`, page `url`, item `source` or list `url`, or a URL submitted as content, that names the authority is refused on `POST /analyze`, `POST /pipelines/enqueue`, `POST /capture/{page,selection,element,item}`, `POST /inbox`, `POST /lateral/candidates` and each record of `POST /import`. `POST /federation/push` with such an object is refused whole.
 - **Change.** `PATCH /objects/{id}`, a body replacement, `PUT` and `DELETE /objects/{id}/expiry`, `POST /objects/{id}/reprocess`, and setting a class or a reminder on an authority record are refused.
-- **A restricted caller** whose view leaves out the record's source fields is refused as for any other change it may not make (403 `NOT_SHARED`). The answer names neither the source nor the key.
+- **Delete.** Deleting a record is a change. `DELETE /objects/{id}` on an authority record is refused, with a hold and without one: the refusal comes before any hold is read, so a held record answers 403 `NOT_AUTHORITY`, not 409. Only the authority deletes its records, through an `erase` obligation, which writes its tombstone so its feed does not store the record again.
+- **A restricted caller** whose view leaves out the record's source fields is refused as for any other change it may not make (403 `NOT_SHARED`). The answer names neither the source nor the key. A record the caller does not see answers 404, as any object it does not see.
 - **Erasure** by source key is refused as described above.
 - **Without a caller to answer.** A feed or batch item that names the authority as its source is not enqueued. A pulled object labelled as an authority record is left out, and the pull goes on past it.
 
-`DELETE /objects/{id}` deletes an authority record like any other object: scope `delete:objects`, which is the owner's, and an active hold still refuses it. It writes no tombstone, so the authority's feed stores the record again on the next event for its address. The rule applies to new writes: an object stored with the authority's label by another path keeps it, and only the authority changes it.
+The rule holds with an authority bound and with none. With none bound, no obligation reaches the instance, so a record stays until an authority is bound again and erases it. This differs from holds on purpose: with no authority bound the operator releases a hold under `bos`, because the hold locks the operator's own object and nothing else could lift it; a record is the authority's content, and keeping it changes nothing of the operator's. Deletion and erasure by key agree: both are refused, bound or not.
+
+Deletions that no caller starts are not checked: the expiry sweep erases an object whose expiry has passed, a record included. Callers cannot set or clear the expiry of a record, so the expiry it carries is the one it was stored with. `dpkms housekeeping prune` is a caller's delete: it keeps authority records, in its `--dry-run` plan as in a run, and says how many it kept.
+
+The rule applies to new writes: an object stored with the authority's label by another path keeps it, and only the authority changes or deletes it.
 
 ### `POST /objects/{id}/reprocess`
 
