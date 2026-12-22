@@ -99,8 +99,12 @@ describe('Captured before banner', () => {
     const title = within(captures).getAllByRole('button')[0];
     const classes = title.className.split(/\s+/);
     // The button base does not shrink: the row's own classes must undo it.
-    expect(classes).toEqual(expect.arrayContaining(['min-w-0', 'shrink', 'grow', 'truncate']));
+    expect(classes).toEqual(expect.arrayContaining(['min-w-0', 'shrink', 'grow']));
     expect(classes).not.toContain('shrink-0');
+    // Cut inside: the button does not clip, so its 24px target reaches past its drawn line.
+    expect(classes).not.toContain('truncate');
+    expect(classes).toContain('target-24');
+    expect(title.firstElementChild!.className.split(/\s+/)).toEqual(expect.arrayContaining(['block', 'truncate']));
   });
 
   it('an object that is not the page object shows its own type', () => {

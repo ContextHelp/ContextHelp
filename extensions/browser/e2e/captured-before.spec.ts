@@ -107,6 +107,20 @@ test('a page captured from the panel shows as captured before when the panel ope
     return { captures: rel(heads[0]), row: rel(list.firstElementChild!), mentions: rel(heads[1]), chips: rel(chips) };
   });
   expect(inner).toEqual({ captures: [10, 16], row: [34, 22], mentions: [64, 16], chips: [88, 22] });
+  // Drawn as above; each answers a 24px tall target centred on it, the title as wide as it shows.
+  const missed = await banner.evaluate((b) => {
+    const title = b.querySelector('[aria-label="Captures from this page"] button')!;
+    const pill = b.querySelector('[aria-label="Mentions"] button')!;
+    return [title, pill].flatMap((el) => {
+      const r = el.getBoundingClientRect();
+      const [cx, cy] = [r.left + Math.min(r.width / 2, 11.5), r.top + r.height / 2];
+      return [-11.5, -6, 0, 6, 11.5]
+        .map((dy) => [cx, cy + dy])
+        .filter(([x, y]) => !el.contains(document.elementFromPoint(x, y)))
+        .map(([x, y]) => `${el.textContent} ${Math.round(x)},${Math.round(y)}`);
+    });
+  });
+  expect(missed).toEqual([]);
   await picture(panel, info, 'Page-tab-seen-before-detail-expanded-captures-mentions-related');
 
   // Update sends the page again under the same key: still one object.
@@ -233,8 +247,9 @@ test("Details: a long page title is cut, and the capture's date keeps the panel'
   const box = await row.evaluate((li) => {
     const inner = li.closest('.bg-raised')!.getBoundingClientRect();
     const date = li.lastElementChild!.getBoundingClientRect();
-    const button = li.querySelector('button')!;
-    return { innerRight: inner.right, dateRight: date.right, cut: button.scrollWidth > button.clientWidth };
+    // The title's text is cut inside the button (the button itself does not clip: its target reaches past it).
+    const text = li.querySelector('button')!.firstElementChild!;
+    return { innerRight: inner.right, dateRight: date.right, cut: text.scrollWidth > text.clientWidth };
   });
   expect(box.cut).toBe(true);
   expect(box.innerRight - box.dateRight).toBeGreaterThanOrEqual(10);
