@@ -1,6 +1,6 @@
 import type { Page, TestInfo } from '@playwright/test';
 import { GRANTED_TIMEOUT_MS, captureGrants, clipPage, configure, expect, openPanel, searchBySource, seedCapture, test } from './fixtures';
-import { E2E_TOKEN, apiGet, type Server } from './dpkms';
+import { E2E_PROFILE, E2E_TOKEN, apiGet, type Server } from './dpkms';
 
 test.use({ exoGrants: captureGrants('tabs', 'scripting') });
 test.describe.configure({ timeout: GRANTED_TIMEOUT_MS });
@@ -238,4 +238,50 @@ test("Details: a long page title is cut, and the capture's date keeps the panel'
   });
   expect(box.cut).toBe(true);
   expect(box.innerRight - box.dateRight).toBeGreaterThanOrEqual(10);
+});
+
+test("a suggested chip: Dismiss answers a 24 by 24 square; no point at the end of Accept does", async ({
+  extension,
+  server,
+  site,
+  page,
+}) => {
+  // A page the server already holds: the form offers a suggested chip for it.
+  const res = await fetch(`${server.dpkms.url}/api/v1/capture/page`, {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${E2E_TOKEN}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url: site.article, title: 'Apples', content: '# Apples\n\nApples grow on trees.', hints: ['reading'], profile: E2E_PROFILE }),
+  });
+  expect(res.status).toBe(202);
+  const { job_id } = (await res.json()) as { job_id: string };
+  await expect.poll(async () => (await apiGet<{ status: string }>(server, `/api/v1/jobs/${job_id}`)).status).toBe('completed');
+  await configure(extension, server);
+  await page.goto(site.article);
+  const panel = await openPanel(extension, page);
+  await panel.setViewportSize(PANEL);
+  const chip = panel.getByRole('list', { name: 'Suggested' }).getByRole('listitem').first();
+  await expect(chip.getByRole('button', { name: /^Add / })).toBeVisible();
+
+  const hits = await chip.evaluate((li) => {
+    const add = li.querySelector('button[aria-label^="Add "]')!;
+    const dismiss = li.querySelector('button[aria-label^="Dismiss "]')!;
+    const a = add.getBoundingClientRect();
+    const d = dismiss.getBoundingClientRect();
+    const at = (x: number, y: number) => {
+      const el = document.elementFromPoint(x, y);
+      return add.contains(el) ? 'accept' : dismiss.contains(el) ? 'dismiss' : 'other';
+    };
+    const cy = d.top + d.height / 2;
+    // Accept's last 8px, from 1px in (the browser snaps the shared edge to a whole pixel), across its height.
+    const ends = [1, 2, 4, 6, 7.5];
+    const acceptEnd = ends.flatMap((dx) => [a.top + 1, a.top + a.height / 2, a.bottom - 1].map((y) => at(a.right - dx, y)));
+    const acceptMid = ends.map((dx) => at(a.right - dx, a.top + a.height / 2));
+    // A 24 by 24 square from the end of Accept, centred on the × line.
+    const square = [0.5, 6, 12, 18, 23.5].flatMap((dx) => [-11.5, -6, 0, 6, 11.5].map((dy) => at(d.left + dx, cy + dy)));
+    return { acceptEnd, acceptMid, square, gap: d.left - a.right };
+  });
+  expect(hits.gap).toBeGreaterThanOrEqual(0);
+  expect(hits.acceptEnd).not.toContain('dismiss');
+  expect(hits.acceptMid).toEqual(hits.acceptMid.map(() => 'accept'));
+  expect(hits.square).toEqual(hits.square.map(() => 'dismiss'));
 });
