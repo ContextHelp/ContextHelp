@@ -10,7 +10,7 @@ import type {
   InboxRequest,
 } from '../api/types';
 import { sameOrigin } from '../env/server-url.ts';
-import { ElementNotSendable, elementContents, SERVER_CHANGED, type Capture, type CaptureStore } from '../models/captures';
+import { ElementNotSendable, elementContents, NOT_DUE, SERVER_CHANGED, TRY_FAILED, type Capture, type CaptureStore } from '../models/captures';
 import {
   CAPTURE_OFF,
   CaptureOff,
@@ -30,6 +30,20 @@ import { CAPTURE_BACKOFF, retryAfterDelay } from './retry-delay';
 
 /** Why a capture waits when the server was not reached (network, timeout): Recent's words. */
 export const UNREACHABLE = 'server unreachable';
+
+/**
+ * A user's Retry of a queued capture did not send it: its next try was not
+ * due (`tried` false: nothing was sent) or it ran and failed. The capture
+ * stays queued (or, out of attempts, failed). `kind` survives extension
+ * messaging; the message is one of the fixed texts.
+ */
+export class NotSent extends Error {
+  readonly kind = 'not-sent' as const;
+  override readonly name = 'NotSent';
+  constructor(readonly tried: boolean) {
+    super(tried ? TRY_FAILED : NOT_DUE);
+  }
+}
 
 /** Registry and queue key. Set as the class name too, so minified builds keep it. */
 export const CAPTURE_SUBMIT = 'capture.submit';

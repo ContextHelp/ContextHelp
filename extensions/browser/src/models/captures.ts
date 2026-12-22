@@ -67,6 +67,11 @@ export type JobOutcome =
  */
 export const GRANT_DENIED = 'Access to this site was not granted, so nothing was captured. Allow access and clip again.';
 
+/** A user's Retry of a queued capture whose next try is not due (backoff or the server's Retry-After): nothing was sent. */
+export const NOT_DUE = 'Not sent yet: the next try is not due. It runs on its own.';
+/** A user's Retry of a queued capture: the try ran and did not send it. */
+export const TRY_FAILED = 'Not sent: the try failed. The next one runs on its own.';
+
 /** Why a Resend to another server was refused: the stored body was made for the other kind of pipeline. */
 export const NEEDS_RECAPTURE = 'This capture was made for another pipeline. Clip the page again.';
 

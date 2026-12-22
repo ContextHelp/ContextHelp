@@ -10,7 +10,7 @@ import {
   type FakeClock,
 } from '@exo/testing';
 import { createApiClient } from '../api/client';
-import { ElementNotSendable, createCaptureStore, elementBody, type Capture, type CaptureStore, type NewCapture } from '../models/captures';
+import { ElementNotSendable, NOT_DUE, TRY_FAILED, createCaptureStore, elementBody, type Capture, type CaptureStore, type NewCapture } from '../models/captures';
 import type { DayCounter } from '../models/day-counter';
 import { seededCaptureCounter } from '../worker/testing/day-counter';
 import { CAPTURE_OFF, type OutboundRules } from '../models/outbound';
@@ -889,7 +889,7 @@ describe('daily capture limit', () => {
     expect(await w.captures.get(c.id)).toMatchObject({ state: 'held', serverOrigin: 'http://h:1' });
   });
 
-  it('two retries at once of a capture the server failed: counted once, the second a try of the queued capture, sent once', async () => {
+  it('two retries at once of a capture the server failed: counted once, sent once; the second finds it sent', async () => {
     const w = world();
     const c = await staged(w);
     await w.jobs.submit([c.id]);
@@ -901,6 +901,25 @@ describe('daily capture limit', () => {
     expect(a).toEqual({ status: 'fulfilled', value: { ok: true } });
     expect(b).toEqual({ status: 'fulfilled', value: { ok: true } });
     await w.jobs.settled();
+    expect((await w.captures.get(c.id))?.state).toBe('sent');
+    expect(await w.limit.used('http://h:1')).toBe(2);
+    expect(posts(w)).toHaveLength(2);
+  });
+
+  it('two retries at once of a capture the server failed, server down: one try; the second refused as not sent yet', async () => {
+    const w = world();
+    const c = await staged(w);
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    const jobId = (await w.captures.get(c.id))!.jobId!;
+    await w.captures.settleJob('http://h:1', jobId, { status: 'failed', error: 'pipeline broke' });
+    w.server.mode = 'down';
+
+    const [a, b] = await Promise.allSettled([w.jobs.retry(c.id), w.jobs.retry(c.id)]);
+    expect(a).toEqual({ status: 'fulfilled', value: { ok: true } });
+    expect(b).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ kind: 'not-sent', message: NOT_DUE }) });
+    await w.jobs.settled();
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'queued', error: UNREACHABLE });
     expect(await w.limit.used('http://h:1')).toBe(2);
     expect(posts(w)).toHaveLength(2);
   });
@@ -1018,6 +1037,73 @@ describe('a queued capture: retry and discard', () => {
     expect(await w.captures.get(x.id)).toBeNull();
     await within(w.jobs.settled());
     expect((await w.captures.get(y.id))?.state).toBe('sent');
+  });
+
+  it('retry while its next try waits out the backoff: nothing sent, refused as not sent yet, every click', async () => {
+    const w = world();
+    const c = await waiting(w);
+    const before = posts(w).length;
+    for (let i = 0; i < 3; i++) {
+      await expect(w.jobs.retry(c.id)).rejects.toMatchObject({ kind: 'not-sent', message: NOT_DUE });
+    }
+    expect(posts(w)).toHaveLength(before);
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'queued', error: UNREACHABLE });
+  });
+
+  it("retry under the server's Retry-After: nothing sent before it", async () => {
+    const w = world();
+    const c = await staged(w);
+    w.server.mode = 503;
+    w.server.retryAfter = '600';
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    w.server.mode = 'up';
+    const before = posts(w).length;
+    await advance(w, 300_000);
+    await expect(w.jobs.retry(c.id)).rejects.toMatchObject({ kind: 'not-sent', message: NOT_DUE });
+    expect(posts(w)).toHaveLength(before);
+    expect((await w.captures.get(c.id))?.state).toBe('queued');
+  });
+
+  it('retry once its waiting try is due: run now through the queue, sent once', async () => {
+    const w = world();
+    const c = await waiting(w);
+    // The browser deferred the alarm: the try is due and nothing has run it.
+    w.unlisten();
+    await advance(w, HOUR);
+    const before = posts(w).length;
+    await expect(w.jobs.retry(c.id)).resolves.toEqual({ ok: true });
+    expect(posts(w)).toHaveLength(before + 1);
+    expect((await w.captures.get(c.id))?.state).toBe('sent');
+    expect(await w.jobs.queue.depth()).toBe(0);
+  });
+
+  it('retry of a due try that fails again: refused as not sent, still queued, the next try waits its backoff', async () => {
+    const w = world();
+    const c = await waiting(w);
+    w.unlisten();
+    await advance(w, HOUR);
+    w.server.mode = 'down';
+    const before = posts(w).length;
+    await expect(w.jobs.retry(c.id)).rejects.toMatchObject({ kind: 'not-sent', message: TRY_FAILED });
+    expect(posts(w)).toHaveLength(before + 1);
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'queued', error: UNREACHABLE });
+    // The failed try counted as one of its attempts: the next waits.
+    expect((await w.jobs.queue.all())[0]).toMatchObject({ state: 'pending', failures: 2 });
+    await expect(w.jobs.retry(c.id)).rejects.toMatchObject({ kind: 'not-sent', message: NOT_DUE });
+    expect(posts(w)).toHaveLength(before + 1);
+  });
+
+  it('retry of one staged for another server, once due: held, nothing sent', async () => {
+    const w = world();
+    const c = await waiting(w);
+    w.unlisten();
+    await advance(w, HOUR);
+    w.server.url = 'https://other.example';
+    const before = posts(w).length;
+    await expect(w.jobs.retry(c.id)).resolves.toEqual({ ok: true });
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'held', serverOrigin: 'http://h:1' });
+    expect(posts(w)).toHaveLength(before);
   });
 
   it('retry first, then discard, while a drain runs: both settle', async () => {

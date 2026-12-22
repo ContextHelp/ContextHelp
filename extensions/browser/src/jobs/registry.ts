@@ -13,7 +13,7 @@ import type { StorageAdapter } from '@exo/types';
 import { InvalidTransition, originOf, type CaptureStore, type ResendStamp } from '../models/captures';
 import type { DailyLimitResult } from '../models/daily-limit';
 import type { DayCounter } from '../models/day-counter';
-import { CAPTURE_SUBMIT, captureIdOf, captureSubmitJob, submitCapture, type CaptureSubmitDeps } from './capture-submit';
+import { CAPTURE_SUBMIT, NotSent, captureIdOf, captureSubmitJob, type CaptureSubmitDeps } from './capture-submit';
 import { MAX_RETRY_DELAY_MS, RETRY_MIN_DELAY_MS } from './retry-delay';
 import { CAPTURE_POLL, createCapturePoll, scheduleStore } from './job-poll';
 
@@ -95,12 +95,41 @@ export function createCaptureJobs({
     return (await queue.all()).filter((r) => captureIdOf(r) === captureId);
   }
 
-  /** Run a queued capture: revive its parked job (a fresh round of tries) or dispatch one. */
-  async function enqueue(captureId: string): Promise<void> {
+  /**
+   * A user's Retry of a queued capture, on the queue turn: its waiting try
+   * runs now through a drain, the path every try takes (attempts, backoff,
+   * the server's Retry-After), only once it is due. Not due: nothing is
+   * sent. Still queued (or out of attempts) after the try: refused.
+   */
+  async function tryQueued(captureId: string): Promise<DailyLimitResult> {
+    const c = await captures.get(captureId);
+    if (!c) throw new Error(`capture: ${captureId} not found`);
+    // Settled by a drain that ran first (sent, held, refused).
+    if (c.state !== 'queued') return { ok: true };
+    const mine = await records(captureId);
+    const at = now();
+    if (mine.some((r) => r.state === 'leased' || (r.state === 'pending' && r.runAfter !== null && r.runAfter > at))) {
+      throw new NotSent(false);
+    }
+    if (!mine.some((r) => r.state === 'pending')) await revive(captureId);
+    await drainHere();
+    void poll.sync();
+    const after = (await captures.get(captureId))?.state;
+    if (after === 'queued' || after === 'failed') throw new NotSent(true);
+    return { ok: true };
+  }
+
+  /** Give a queued capture a job: revive its parked one (a fresh round of tries) or dispatch one. */
+  async function revive(captureId: string): Promise<void> {
     const parked = (await records(captureId)).find((r) => r.state === 'failed');
     if (!(parked && (await queue.reviveFailed(parked.jobId)))) {
       await runtime.dispatch(new Submit({ captureId }));
     }
+  }
+
+  /** Run a queued capture: give it a job, then drain. */
+  async function enqueue(captureId: string): Promise<void> {
+    await revive(captureId);
     void drain();
   }
 
@@ -135,13 +164,15 @@ export function createCaptureJobs({
     chain = run.catch(() => undefined);
     return run;
   }
+  /** One drain. Only on the queue turn (`serial`). */
+  async function drainHere(): Promise<DrainResult> {
+    await reconcile();
+    const result = await runtime.drain();
+    await reconcile();
+    return result;
+  }
   function drain(): Promise<DrainResult> {
-    const run = serial(async () => {
-      await reconcile();
-      const result = await runtime.drain();
-      await reconcile();
-      return result;
-    });
+    const run = serial(drainHere);
     // A capture sent (or settled) by this drain turns the poll on (or off).
     void run.then(
       () => poll.sync(),
@@ -191,20 +222,18 @@ export function createCaptureJobs({
      * one) is re-run by the server on replay, so it takes one from its
      * server's daily limit; refused -> still failed, nothing sent. One that
      * never reached the server is not counted again. A queued capture
-     * (waiting for its next try) gets one try now, never alongside a drain,
-     * counted at submit already: the same checks as any try, so one staged
-     * for another server is held, not sent. Still unreachable, it stays
-     * queued and its waiting try keeps its time. Held and every other state
-     * are refused: a held capture is sent by resend only.
+     * (counted at submit already) has its waiting try run now, never
+     * alongside a drain, once that try is due: before the backoff or the
+     * server's Retry-After has passed, nothing is sent and `NotSent` says
+     * so. The try is any try (one staged for another server is held, not
+     * sent); still queued after it, `NotSent` again. Held and every other
+     * state are refused: a held capture is sent by resend only.
      */
     retry(captureId: string): Promise<DailyLimitResult> {
       return captures.exclusive(captureId, async () => {
         const c = await captures.get(captureId);
         if (!c) throw new Error(`capture: ${captureId} not found`);
-        if (c.state === 'queued') {
-          await serial(() => submitCapture({ captures, connect, now }, captureId).catch(() => undefined));
-          return { ok: true };
-        }
+        if (c.state === 'queued') return serial(() => tryQueued(captureId));
         if (c.state !== 'failed' && c.state !== 'rejected') throw new InvalidTransition(c.state, 'queued');
         let taken: DailyLimitResult = { ok: true };
         if (c.state === 'failed' && c.jobId) {
