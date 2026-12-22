@@ -47,7 +47,7 @@ func goldenObjectRows() []gRow {
 		{"PA7", 400, "INVALID_REQUEST", gPatch(map[string]any{}, "", nil)},
 		{"PA8", 404, CodeNotFound, gReq(http.MethodPatch, "/api/v1/objects/no-such-object", title)},
 		{"PA9", 409, "hold_in_force", gPatch(title, "", func(t *testing.T, e *gEnv) {
-			if err := e.svc.Store(ownerCtx()).Holds().Place(ownerCtx(), &storage.ObjectHold{
+			if _, err := e.svc.Store(ownerCtx()).Holds().Place(ownerCtx(), &storage.ObjectHold{
 				ObjectID: "o-g", HoldID: "h1", Source: "bos", Reason: "litigation", PlacedBy: "bos", PlacedAt: time.Now(),
 			}); err != nil {
 				t.Fatal(err)

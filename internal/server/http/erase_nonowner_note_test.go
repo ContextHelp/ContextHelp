@@ -45,7 +45,8 @@ func TestEraseBySource_NonOwnerAdminLeavesPageNote(t *testing.T) {
 	now := time.Now()
 	require.NoError(t, drv.Objects().Create(ownerCtx(), &storage.KnowledgeObject{ID: "nh-hid", Type: "contact", RawContent: "x", Source: page,
 		ContentHash: "sha256:nh-hid", Status: storage.ObjectStatusInbox, CreatedAt: now, UpdatedAt: now}))
-	require.NoError(t, drv.Holds().Place(ownerCtx(), &storage.ObjectHold{ObjectID: "nh-hid", HoldID: "lh-secret", Source: "bos", Reason: "secret case", PlacedBy: "bos", PlacedAt: now}))
+	_, perr := drv.Holds().Place(ownerCtx(), &storage.ObjectHold{ObjectID: "nh-hid", HoldID: "lh-secret", Source: "bos", Reason: "secret case", PlacedBy: "bos", PlacedAt: now})
+	require.NoError(t, perr)
 	resp, body = erase()
 	assert.Equal(t, http.StatusOK, resp.StatusCode, "%s", body)
 	for _, hidden := range []string{"nh-hid", "lh-secret", "secret case", "owner note"} {

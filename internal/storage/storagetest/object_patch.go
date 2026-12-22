@@ -136,7 +136,7 @@ func patchIfVersion(t *testing.T, f *patchFixture) {
 
 func patchHeld(t *testing.T, f *patchFixture) {
 	before := f.create(t, "op-held")
-	if err := f.drv.Holds().Place(f.ctx, &storage.ObjectHold{ObjectID: "op-held", HoldID: "op-hold", Source: "test", PlacedBy: "prn_owner", PlacedAt: f.at}); err != nil {
+	if _, err := f.drv.Holds().Place(f.ctx, &storage.ObjectHold{ObjectID: "op-held", HoldID: "op-hold", Source: "test", PlacedBy: "prn_owner", PlacedAt: f.at}); err != nil {
 		t.Fatalf("Place hold: %v", err)
 	}
 	for name, p := range map[string]storage.ObjectPatchWrite{

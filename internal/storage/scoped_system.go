@@ -416,11 +416,11 @@ type restrictedHolds struct{ inner HoldStore }
 
 var _ HoldStore = restrictedHolds{}
 
-func (v restrictedHolds) Place(_ context.Context, _ *ObjectHold) error {
-	return restrictedWrite("Holds", "Place")
+func (v restrictedHolds) Place(_ context.Context, _ *ObjectHold) (bool, error) {
+	return false, restrictedWrite("Holds", "Place")
 }
 
-func (v restrictedHolds) Release(_ context.Context, _, _, _, _ string, _ time.Time) (bool, error) {
+func (v restrictedHolds) Release(_ context.Context, _, _, _, _, _ string, _ time.Time) (bool, error) {
 	return false, restrictedWrite("Holds", "Release")
 }
 

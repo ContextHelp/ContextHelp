@@ -75,13 +75,18 @@ type HoldFilter struct {
 
 // HoldStore persists legal and operator holds on knowledge objects.
 type HoldStore interface {
-	// Place records an active hold on (h.ObjectID, h.HoldID). Calling Place
-	// again while an active hold for the same pair already exists is a no-op.
-	Place(ctx context.Context, h *ObjectHold) error
-	// Release marks the active hold for (objectID, holdID) released at `at`
-	// with releasedBy and reason. Returns true if an active hold was released,
-	// false if no active hold matched. Released rows are retained for audit.
-	Release(ctx context.Context, objectID, holdID, releasedBy, reason string, at time.Time) (bool, error)
+	// Place records an active hold on (h.ObjectID, h.Source, h.HoldID): an
+	// active hold is keyed per source, so two sources may each hold an
+	// object under the same hold id. It reports true when it stored h. When
+	// that source already holds the object under that hold id, nothing is
+	// stored, it reports false and h is set to the hold in force.
+	Place(ctx context.Context, h *ObjectHold) (bool, error)
+	// Release marks the active hold for (objectID, source, holdID) released
+	// at `at` with releasedBy and reason; another source's hold under the
+	// same hold id stays in force. Returns true if an active hold was
+	// released, false if no active hold matched. Released rows are retained
+	// for audit.
+	Release(ctx context.Context, objectID, source, holdID, releasedBy, reason string, at time.Time) (bool, error)
 	// ListActive returns all active (unreleased) holds on objectID, ordered by placed_at asc.
 	ListActive(ctx context.Context, objectID string) ([]ObjectHold, error)
 	// ListActiveBySourceKey returns active holds matching sourceKey (including

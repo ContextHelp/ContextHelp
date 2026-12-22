@@ -126,6 +126,77 @@ func RunHoldAuthority(t *testing.T, newDriver func(*testing.T) storage.StorageDr
 		assert.False(t, erased, "no tombstone written")
 	})
 
+	t.Run("owner then authority under the same hold id: each keeps its own", func(t *testing.T) {
+		svc, drv := fresh(t)
+		_, err := svc.PlaceHold(ownerCtx(), PlaceHoldOptions{ObjectID: authHoldObject, HoldID: "case-42", Reason: "review"})
+		require.NoError(t, err)
+		placed, err := svc.PlaceHold(WithAuthority(ownerCtx()), PlaceHoldOptions{
+			ObjectID: authHoldObject, HoldID: "case-42", Source: AuthoritySource, Reason: "litigation",
+		})
+		require.NoError(t, err)
+		require.Len(t, placed, 1)
+		assert.Equal(t, AuthoritySource, placed[0].Source, "the answer names the hold stored")
+		assertHoldSources(t, drv, "case-42", "operator", AuthoritySource)
+		assert.Equal(t, placed[0].ID, holdOf(t, drv, "case-42", AuthoritySource).ID, "the answered hold is the stored one")
+
+		n, err := svc.ReleaseHold(ownerCtx(), ReleaseHoldOptions{HoldID: "case-42", ObjectID: authHoldObject, Reason: "done"})
+		require.NoError(t, err)
+		assert.Equal(t, 1, n)
+		assertHoldSources(t, drv, "case-42", AuthoritySource)
+
+		n, err = svc.ReleaseHold(ownerCtx(), ReleaseHoldOptions{HoldID: "case-42", ObjectID: authHoldObject, Reason: "again"})
+		require.ErrorIs(t, err, ErrHoldAuthority, "only the authority's hold is left")
+		assert.Zero(t, n)
+		assertHoldSources(t, drv, "case-42", AuthoritySource)
+
+		n, err = svc.ReleaseHold(WithAuthority(ownerCtx()), ReleaseHoldOptions{HoldID: "case-42", Source: AuthoritySource, Reason: "closed"})
+		require.NoError(t, err)
+		assert.Equal(t, 1, n)
+		assert.Empty(t, activeHolds(t, drv, "case-42"))
+	})
+
+	t.Run("authority then owner under the same hold id: each keeps its own", func(t *testing.T) {
+		svc, drv := fresh(t)
+		_, err := svc.PlaceHold(WithAuthority(ownerCtx()), PlaceHoldOptions{
+			ObjectID: authHoldObject, HoldID: "case-42", Source: AuthoritySource, Reason: "litigation",
+		})
+		require.NoError(t, err)
+		placed, err := svc.PlaceHold(ownerCtx(), PlaceHoldOptions{ObjectID: authHoldObject, HoldID: "case-42", Reason: "review"})
+		require.NoError(t, err)
+		require.Len(t, placed, 1)
+		assert.Equal(t, "operator", placed[0].Source)
+		assertHoldSources(t, drv, "case-42", AuthoritySource, "operator")
+
+		n, err := svc.ReleaseHold(WithAuthority(ownerCtx()), ReleaseHoldOptions{HoldID: "case-42", Source: AuthoritySource, Reason: "closed"})
+		require.NoError(t, err)
+		assert.Equal(t, 1, n)
+		assertHoldSources(t, drv, "case-42", "operator")
+
+		n, err = svc.ReleaseHold(WithAuthority(ownerCtx()), ReleaseHoldOptions{HoldID: "case-42", Source: AuthoritySource, Reason: "again"})
+		require.NoError(t, err, "the authority releasing again changes nothing")
+		assert.Zero(t, n)
+		assertHoldSources(t, drv, "case-42", "operator")
+
+		n, err = svc.ReleaseHold(ownerCtx(), ReleaseHoldOptions{HoldID: "case-42", Reason: "done"})
+		require.NoError(t, err)
+		assert.Equal(t, 1, n)
+		assert.Empty(t, activeHolds(t, drv, "case-42"))
+	})
+
+	t.Run("placing a hold again answers the hold in force", func(t *testing.T) {
+		svc, drv := fresh(t)
+		first := holdOf(t, drv, authHoldID, AuthoritySource)
+		placed, err := svc.PlaceHold(WithAuthority(ownerCtx()), PlaceHoldOptions{
+			ObjectID: authHoldObject, HoldID: authHoldID, Source: AuthoritySource, Reason: "litigation, again",
+		})
+		require.NoError(t, err)
+		require.Len(t, placed, 1)
+		assert.Equal(t, first.ID, placed[0].ID)
+		assert.Equal(t, first.Reason, placed[0].Reason, "the stored reason, not the one sent")
+		assert.Len(t, activeHolds(t, drv, authHoldID), 1)
+		assert.Len(t, auditEvents(t, drv, "hold.placed"), 1, "no second placement recorded")
+	})
+
 	t.Run("operator holds are unchanged", func(t *testing.T) {
 		svc, drv := fresh(t)
 		placed, err := svc.PlaceHold(ownerCtx(), PlaceHoldOptions{ObjectID: authHoldObject, HoldID: "op-1", Reason: "review"})
@@ -138,6 +209,28 @@ func RunHoldAuthority(t *testing.T, newDriver func(*testing.T) storage.StorageDr
 		assert.Empty(t, activeHolds(t, drv, "op-1"))
 		assert.Len(t, activeHolds(t, drv, authHoldID), 1)
 	})
+}
+
+// assertHoldSources checks the active holds under holdID carry exactly
+// the sources given, in any order (two placements may share a
+// millisecond).
+func assertHoldSources(t *testing.T, drv storage.StorageDriver, holdID string, sources ...string) {
+	t.Helper()
+	got := activeHolds(t, drv, holdID)
+	have := make([]string, 0, len(got))
+	for _, h := range got {
+		have = append(have, h.Source)
+	}
+	assert.ElementsMatch(t, sources, have)
+}
+
+// holdOf returns the active hold under holdID and source.
+func holdOf(t *testing.T, drv storage.StorageDriver, holdID, source string) storage.ObjectHold {
+	t.Helper()
+	got, err := drv.Holds().ListAllActive(ownerCtx(), storage.HoldFilter{HoldID: holdID, Source: source})
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	return got[0]
 }
 
 func TestHoldAuthority(t *testing.T) {

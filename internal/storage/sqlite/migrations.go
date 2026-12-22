@@ -478,6 +478,11 @@ var migrations = []migration{
 	// the owner) and the (origin, id) key: each origin has its own id
 	// space. Table rebuild; stored rows take the authority's origin.
 	{Version: 92, fn: migrate092ObligationOrigin},
+	// Migration 093: active holds keyed by (object, source, hold id), so
+	// the operator and the access authority may each hold an object under
+	// the same hold id and each releases only its own. Index swap only;
+	// every stored hold keeps its source.
+	{Version: 93, fn: migrate093HoldsKeyedPerSource},
 }
 
 // MaskedPIIMigration names the migration that moves the masked index's

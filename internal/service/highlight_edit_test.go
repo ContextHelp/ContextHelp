@@ -229,9 +229,10 @@ func TestPageHighlights_Color(t *testing.T) {
 // colour all sent to a held highlight, nothing of it is written.
 func TestPatchObject_HeldObjectRefusesWholePatch(t *testing.T) {
 	svc, driver := pcEnv(t)
-	require.NoError(t, driver.Holds().Place(ownerCtx(), &storage.ObjectHold{
+	_, err := driver.Holds().Place(ownerCtx(), &storage.ObjectHold{
 		ObjectID: "pc-hl-1", HoldID: "h-hl", Source: "legal", Reason: "litigation", PlacedBy: "legal", PlacedAt: time.Now(),
-	}))
+	})
+	require.NoError(t, err)
 	before := regrGet(t, driver, "pc-hl-1")
 
 	for name, p := range map[string]ObjectPatch{
@@ -276,9 +277,10 @@ func (o holdMidPatchObjects) hold(ctx context.Context, id, write string) error {
 		return nil
 	}
 	*o.d.placed = true
-	return o.d.Holds().Place(ctx, &storage.ObjectHold{
+	_, err := o.d.Holds().Place(ctx, &storage.ObjectHold{
 		ObjectID: id, HoldID: "h-mid", Source: "legal", Reason: "litigation", PlacedBy: "legal", PlacedAt: time.Now(),
 	})
+	return err
 }
 
 func (o holdMidPatchObjects) Update(ctx context.Context, obj *storage.KnowledgeObject) error {

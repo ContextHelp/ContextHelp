@@ -107,3 +107,7 @@ func TestEraseObligation_PartialStopThenApplied_Postgres(t *testing.T) {
 func TestEraseObligation_PageNoteHoldOnLaterSubjectErasesNothing_Postgres(t *testing.T) {
 	RunPageNoteHoldOnLaterSubjectErasesNothing(t, freshPostgres)
 }
+
+func TestReleaseUnderSharedHoldIDFreesOnlyOwn_Postgres(t *testing.T) {
+	RunReleaseUnderSharedHoldIDFreesOnlyOwn(t, freshPostgres)
+}

@@ -317,9 +317,10 @@ func TestReanalyzeRegressions_RefusesEncryptedAndHeld(t *testing.T) {
 				seeded.Encrypted, seeded.EncryptScope = true, "all"
 				require.NoError(t, driver.Objects().Update(ownerCtx(), seeded))
 			} else {
-				require.NoError(t, driver.Holds().Place(ownerCtx(), &storage.ObjectHold{
+				_, err := driver.Holds().Place(ownerCtx(), &storage.ObjectHold{
 					ObjectID: "ref-1", HoldID: "h1", Source: "bos", PlacedBy: "bos", PlacedAt: regrNow,
-				}))
+				})
+				require.NoError(t, err)
 			}
 			before := regrGet(t, driver, "ref-1")
 			headBefore, _ := svc.Outbox().Head(context.Background())
