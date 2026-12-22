@@ -1763,12 +1763,17 @@ A hold stops every change to, and every deletion of, the objects it covers until
 
 Each hold carries the source it was placed under. An active hold is keyed by object, source and `hold_id`, so the operator and the access authority may each hold the same object under the same `hold_id`. A release frees only the holds its source owns, and the other stays in force.
 
-- **The authority's holds** (source `bos`) are placed and released only by the access authority, through `POST /bos/v1/obligations` (kinds `hold` and `release`). A `release` obligation names the `hold` id and, as its subject, the source key of each object the hold covers. The access authority is the peer principal bound by `sharing.authority.principal` (with `sharing.authority.scope`), the check that guards the `/bos/v1` routes. On a private instance, which has no authentication, the owner passes that check when an authority is bound.
-- **The operator's holds** are every other hold, whatever source it is stored under. The hold routes place them under the source `operator` and release them.
+An access authority is bound when `sharing.authority.enabled` is on and both `sharing.authority.principal` and `sharing.authority.scope` are set. The access authority is the peer principal bound that way; the same check guards the `/bos/v1` routes. On a private instance, which has no authentication, the owner passes that check when an authority is bound.
 
-The hold routes act as the operator for every caller, the authority peer and a private instance's owner included. A `source` other than `operator`, or `placed_by` naming the authority, is refused with 403 `NOT_AUTHORITY`, and nothing is placed or released. An operator release that finds only an authority hold under that `hold_id` is refused with 403 `FORBIDDEN`. The rule is enforced in the service: `ctxt hold` answers the same (exit 5), and gRPC and MCP have no hold methods.
+- **The authority's holds**, while an authority is bound, are the holds under source `bos`, whoever placed them. Only the authority places and releases them, through `POST /bos/v1/obligations` (kinds `hold` and `release`). A `release` obligation names the `hold` id and, as its subject, the source key of each object the hold covers: it releases the holds under that id that carry one of those keys.
+- **The operator's holds** are every other hold, whatever source it is stored under. The hold routes place them under the source `operator` and release them.
+- **With no authority bound**, the `/bos/v1` routes refuse every call, so no obligation can release a hold. The operator then releases the holds under `bos` too: `DELETE /holds/{hold_id}` and `ctxt hold release` free them, and the stored source is kept. Binding an authority makes the holds still under `bos` the authority's again.
+
+The hold routes act as the operator for every caller, the authority peer and a private instance's owner included. A `source` other than `operator`, or `placed_by` naming the authority, is refused with 403 `NOT_AUTHORITY`, bound or not, and nothing is placed or released. While an authority is bound, an operator release that finds only an authority hold under that `hold_id` is refused with 403 `FORBIDDEN`. The rule is enforced in the service: `ctxt hold` answers the same (exit 5), and gRPC and MCP have no hold methods.
 
 The `placed_by` name of an operator hold is what the caller sends; only the authority's name is refused.
+
+A hold under `bos` stored with no source key, one placed by `object_id` on an object that has no source key (before only the authority could name `bos`), is named by no `release` obligation, whose subjects are source keys. While an authority is bound, the operator is refused it too, so it stays in force with no release path. With no authority bound, the operator releases it like any other.
 
 ### Erasure by source key: `DELETE /objects/by-source`
 
