@@ -889,11 +889,7 @@ func (s *Service) analyzeRaw(ctx context.Context, req AnalyzeRequest, detectedTy
 	// answered stored (as a federation push is). A note left plain is
 	// sealed by the owner's next read or set of it: the page has an
 	// encrypted capture now. The log names no page.
-	if err := s.SealPageNotesFor(ctx, []storage.KnowledgeObject{*obj}); err != nil {
-		code := keys.Code(err)
-		slog.Warn("analyze raw: the capture is stored; a set note on its page is left for the owner's next read to seal", "object_id", obj.ID, "code", code)
-		slog.Debug("analyze raw: late seal", "object_id", obj.ID, "err", err)
-	}
+	s.lateSealPageNotes(ctx, "analyze raw", obj)
 	if err := blob.Ensure(ctx, s.Store(cctx).Blobs(), obj); err != nil {
 		return "", fmt.Errorf("analyze raw: store: %w", err)
 	}
@@ -905,6 +901,19 @@ func (s *Service) analyzeRaw(ctx context.Context, req AnalyzeRequest, detectedTy
 	}
 	s.publish(ctx, rawEv)
 	return obj.ID, nil
+}
+
+// lateSealPageNotes seals the set note of a stored encrypted capture's
+// page once more, after the store. A failure does not fail the capture:
+// it is logged with the object and the key error's code, never the page
+// or the error text, and the note is left for the owner's next read or
+// set to seal.
+func (s *Service) lateSealPageNotes(ctx context.Context, op string, obj *storage.KnowledgeObject) {
+	if err := s.SealPageNotesFor(ctx, []storage.KnowledgeObject{*obj}); err != nil {
+		code := keys.Code(err)
+		slog.Warn(op+": the capture is stored; a set note on its page is left for the owner's next read to seal", "object_id", obj.ID, "code", code)
+		slog.Debug(op+": late seal", "object_id", obj.ID, "err", err)
+	}
 }
 
 // updateRawBySourceKey applies a raw submission to the object its source
