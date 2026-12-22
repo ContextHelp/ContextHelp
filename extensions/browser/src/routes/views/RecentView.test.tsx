@@ -9,15 +9,38 @@ import { RouteRoot } from '../RouteRoot';
 const HOME = 'https://ctxt.example.test';
 const WORK = 'https://ctxt.work.example';
 const MIN = 60_000;
+/**
+ * The clock every test reads: a fixed local midday, so a row minutes old
+ * is from today and Today and Earlier never depend on when the suite runs.
+ * Only Date is frozen; timers stay real.
+ */
+const NOW = new Date(2026, 5, 15, 12, 0);
+beforeEach(() =>
+  jest.useFakeTimers({
+    now: NOW,
+    doNotFake: [
+      'hrtime',
+      'nextTick',
+      'performance',
+      'queueMicrotask',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'requestIdleCallback',
+      'cancelIdleCallback',
+      'setImmediate',
+      'clearImmediate',
+      'setInterval',
+      'clearInterval',
+      'setTimeout',
+      'clearTimeout',
+    ],
+  }),
+);
+afterEach(() => jest.useRealTimers());
 /** `n` minutes before now: rows read their age against the clock. */
 const ago = (n: number) => new Date(Date.now() - n * MIN).toISOString();
-/** Midday ten months back: Earlier whatever the time of day. */
-const longAgo = () => {
-  const d = new Date();
-  d.setMonth(d.getMonth() - 10, 15);
-  d.setHours(12, 0, 0, 0);
-  return d.toISOString();
-};
+/** Ten months before now: Earlier. */
+const longAgo = () => new Date(2025, 7, 15, 12, 0).toISOString();
 
 function local(id: string, minutes: number, extra: Partial<CaptureSummary> = {}): CaptureSummary {
   return {
