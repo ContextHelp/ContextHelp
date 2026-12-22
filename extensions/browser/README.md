@@ -308,7 +308,9 @@ why, with Retry.
   the pipeline (a list of the server's pipelines, archived ones left out;
   the list needs a token that may read pipelines, otherwise the field takes
   a typed name and says why; open, a list holds its place under the field,
-  so the fields after it move down rather than hide under it), the default
+  so the fields after it move down rather than hide under it; low in a
+  short window the page scrolls so the whole list fits under the field,
+  never opening upward), the default
   stance for highlights (`neutral`)
   and for page and element captures (none; picking the chosen stance again
   saves none), and the stance style (how every stance picker draws the
@@ -359,7 +361,9 @@ until the server changes once more. Only captures held after it was turned
 off are resent: the time it was turned off is stored with the setting,
 in the same write, so a worker restart resends none held before (a save
 that fails keeps both as they were); those stay held for you to resend or
-discard. Turning it on clears that time.
+discard. Turning it on clears that time. Turning it off reads the setting
+and writes it as one step, so turning it on again at the same moment is
+never lost.
 
 ## Where ctxt opens
 
@@ -754,6 +758,12 @@ later full-tab page) and in-page UI. They never import from
   `className` places that wrapper. `SearchBox`'s submit and
   `SidebarTrigger` are icon buttons too. Primary actions and destructive
   confirms stay text `Button`s.
+- `target-24` (`src/ui/theme.css`): a pointer target at least 24px each
+  way, centred on a control drawn smaller and drawn as nothing, so the
+  control keeps the design's size (Captured before's title buttons and
+  mention pills). The control must not clip: truncate an inner span. A
+  suggested chip's dismiss target runs from where Accept ends, never over
+  it.
 - `ProfileAvatar` (`src/ui/composites/ProfileAvatar.tsx`) is a profile's
   initial (of its name after any `namespace:`) on a 20px neutral tile, the
   same for every profile (`--muted` fill, `--foreground` ink, `--input`
@@ -2370,46 +2380,16 @@ The side panel's start view (`src/entrypoints/sidepanel/capture/`).
 The form draws no Related section of its own: as designed, Related shows
 only inside the open Captured before banner (its Details: objects sharing
 the page object's mentions, see Side panel: this page, related, search).
-The worker's `related` service (`src/assist/related.ts`,
-`src/worker/related.ts`; extension pages only, content scripts refused)
-still answers related objects and seen-before for a draft
-(`POST /api/v1/related`); the form does not ask it. Its rules:
+It is read from the page's object as the server stores it, never from the
+draft: the page lookup, the object read and a history-off search for that
+object's mentions, all `GET`s behind the lookup gate. The tab's title and
+the note or anything typed in the form never go out for it, whatever
+embedder the server reports. There is no related read for a draft.
 
-- The worker reads the tab's URL and title from the browser, never from the
-  page. It asks only while lookups are on in options and the server is
-  local (remote lookups have no opt-in yet; lookups must be on even for a
-  local server, as for the page badge), and only for a tab a capture
-  would take: not incognito, http(s), not a page of the ctxt server, no
-  credential-shaped query key, a domain the lists allow. Otherwise it sends
-  nothing and answers `off` with the reason (lookups, remote, page).
-- Sent: the tab URL as a capture posts it, the mentions given, the
-  session's profile (a lens), at most 5 rows. The page title and the typed
-  text go too, redacted, only when the server's embedder is known not to
-  be hosted (`local` or `none`): no hosted opt-in exists yet, so a
-  `hosted` embedder, or one not known yet, gets no title and no typed
-  text, related comes from same source and shared mentions only, and the
-  answer says what was withheld. The worker keeps the embedder kind per
-  server origin in memory.
-  Before the first related request to a server it asks the kind once, under
-  the same lookups and local-server rules: `GET /api/v1/suggest/tags?q=a&limit=1`,
-  a fixed letter, no page data. The worker holds one kind per server for
-  both suggest and related: every suggest answer (the chips' `POST`s,
-  autocomplete's `GET`s) and every related answer replace it, so a kind
-  learned from the chips needs no probe. Each answer names the server's
-  embedder whether or not that request embedded anything. A probe that fails (an older server
-  without suggest, a key that is not the owner's) is not repeated while the
-  worker runs, and the kind stays unknown; so does any value that is not
-  `none`, `local` or `hosted`. Page content is never read for related.
-- The kind can be stale: a server switched to a hosted embedder after the
-  probe said `local` still gets the title and typed text. Every related
-  request therefore carries `no_hosted_embedding: true` (the same
-  decision as suggest's `no_hosted_model`), and the server
-  then runs no hosted embedder on them: the similar leg is skipped and the
-  answer says `hosted`. From then on the worker sends no title and no typed
-  text to that server; the answers to those requests still say `hosted`.
-- Up to 5 rows, same page first, then shared mention, then similar; each
-  with type, title, reason, date and the caller's own stance (a restricted
-  caller's rows carry none).
+The worker keeps the embedder kind each server reports per server origin,
+in memory: every suggest answer (the chips' `POST`s, autocomplete's
+`GET`s) replaces it, and any value that is not `none`, `local` or `hosted`
+is ignored. The question before more than 50 items shows it.
 
 ### Suggestions
 
@@ -2426,8 +2406,8 @@ sidebar form. The form asks the worker's suggest service
   `local` or `hosted`). Each body also carries `no_hosted_model: true`, so
   the server sends the draft to no hosted model. There is no per-server
   hosted opt-in yet; one decision (`refusesHosted` in
-  `src/models/hosted.ts`) sets this flag and the related
-  `no_hosted_embedding` for every server, and a server opted in later gets
+  `src/models/hosted.ts`) sets this flag for every server, and a server
+  opted in later gets
   neither.
   The worker reads URL and title from the tab itself; the form sends only
   the tab id. The title is redacted whatever the redaction setting; the URL
@@ -2681,13 +2661,17 @@ server's `GET /api/v1/capture/recent`, both read through the worker.
   server job no local capture sent shows the same label when it failed,
   with no actions.
 - A queued capture (waiting for its next try, "server unreachable" when
-  the server was not reached) offers Retry and Discard. Retry gives it
-  one try now, never at the same time as a send the worker is running,
-  and counts nothing (it was counted when captured). Still unreachable,
-  it stays queued and its next try keeps its time. Staged for a server
-  other than the one now saved, it is held, as any try would hold it, and
-  nothing is sent: a held capture leaves only by Send or Discard, never
-  by Retry. Discard drops the capture and its body; its waiting try then
+  the server was not reached) offers Retry and Discard. Retry runs its
+  waiting try now, through the same queue every try takes (never at the
+  same time as a send the worker is running), and counts nothing (it was
+  counted when captured). It keeps the backoff and the server's
+  Retry-After: before the waiting try is due, nothing is sent and Recent
+  says "Not sent yet: the next try is not due. It runs on its own."; a try
+  that runs and does not send it counts as one of its attempts, the
+  capture stays queued, and Recent says "Not sent: the try failed. The
+  next one runs on its own." Staged for a server other than the one now
+  saved, it is held, as any try would hold it, and nothing is sent: a held
+  capture leaves only by Send or Discard, never by Retry. Discard drops the capture and its body; its waiting try then
   finds nothing to send. A sent capture still offers no Discard.
 - A capture whose job the server cancelled shows "Cancelled on the
   server" (with the server's reason, if it gave one) and offers Discard
