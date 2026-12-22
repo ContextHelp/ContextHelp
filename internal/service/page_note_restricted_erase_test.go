@@ -83,13 +83,17 @@ func RunRestrictedEraseLeavesPageNotes(t *testing.T, newDriver func(*testing.T) 
 		noteKept(t)
 	})
 
+	// A restricted caller that matches a capture it can see is refused at
+	// the hold check: holds are the owner's to read. The refusal names
+	// nothing hidden and the note is kept.
 	t.Run("by source key of a visible capture", func(t *testing.T) {
 		res, err := svc.EraseBySourceKey(viewer, EraseBySourceOptions{SourceKey: hl.SourceKey})
-		if err != nil {
-			assertNothingHidden(t, err.Error(), hidden...)
-		} else {
-			assert.Zero(t, res.PageNotesDeleted)
-		}
+		require.ErrorIs(t, err, storage.ErrRestrictedViewer)
+		assert.Nil(t, res)
+		assertNothingHidden(t, err.Error(), hidden...)
+		stored, gerr := drv.Objects().Get(ownerCtx(), hl.ID)
+		require.NoError(t, gerr)
+		assert.NotNil(t, stored, "the visible capture is not erased")
 		noteKept(t)
 	})
 
@@ -101,11 +105,12 @@ func RunRestrictedEraseLeavesPageNotes(t *testing.T, newDriver func(*testing.T) 
 
 	t.Run("by id", func(t *testing.T) {
 		res, err := svc.EraseObject(viewer, hl.ID, "test")
-		if err != nil {
-			assertNothingHidden(t, err.Error(), hidden...)
-		} else {
-			assert.Zero(t, res.PageNotesDeleted)
-		}
+		require.ErrorIs(t, err, storage.ErrRestrictedViewer, "refused at the hold check, as by source key")
+		assert.Nil(t, res)
+		assertNothingHidden(t, err.Error(), hidden...)
+		stored, gerr := drv.Objects().Get(ownerCtx(), hl.ID)
+		require.NoError(t, gerr)
+		assert.NotNil(t, stored, "the visible capture is not erased")
 		noteKept(t)
 	})
 
