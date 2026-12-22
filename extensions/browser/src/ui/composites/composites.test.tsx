@@ -895,12 +895,13 @@ describe('TagChips: a suggested chip as the design draws it', () => {
     expect(add.querySelectorAll('svg')).toHaveLength(1);
   });
 
-  it('its dismiss button answers a 24 by 24 square around the ×, drawn as nothing', () => {
+  // Measured in the browser by the e2e suite: no point of Accept answers to Dismiss.
+  it('its dismiss button answers a 24 by 24 square from its own left edge, never back over Accept, drawn as nothing', () => {
     suggested();
     const dismiss = screen.getByRole('button', { name: 'Dismiss #reading' });
-    expect(dismiss.className.split(/\s+/)).toEqual(
-      expect.arrayContaining(['relative', 'after:absolute', 'after:size-6', 'after:top-1/2', 'after:left-1/2', 'after:-translate-1/2', "after:content-['']"]),
-    );
+    const cls = dismiss.className.split(/\s+/);
+    expect(cls).toEqual(expect.arrayContaining(['relative', 'after:absolute', 'after:size-6', 'after:top-1/2', 'after:left-0', 'after:-translate-y-1/2', "after:content-['']"]));
+    expect(cls.filter((c) => /^after:(-?translate-x|-?translate-1\/2|left-1\/2|right-)/.test(c))).toEqual([]);
   });
 });
 

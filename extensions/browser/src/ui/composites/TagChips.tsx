@@ -81,8 +81,9 @@ export function TagChips({ chips, label, onAccept, onDismiss, onRemove, classNam
               {suggested && onDismiss && (
                 <button
                   type="button"
-                  // An empty 24px square centred on the × takes the clicks; nothing of it is drawn.
-                  className="relative rounded-sm whitespace-pre outline-none before:content-['_×'] after:absolute after:top-1/2 after:left-1/2 after:size-6 after:-translate-1/2 after:content-[''] focus-visible:focus-ring focus-visible:-outline-offset-2"
+                  // An empty 24px square takes the clicks, nothing of it drawn: from where Accept ends
+                  // (never over it) rightward, through the chip's padding into the gap after it.
+                  className="relative rounded-sm whitespace-pre outline-none before:content-['_×'] after:absolute after:top-1/2 after:left-0 after:size-6 after:-translate-y-1/2 after:content-[''] focus-visible:focus-ring focus-visible:-outline-offset-2"
                   aria-label={`Dismiss ${c.value}`}
                   onClick={() => onDismiss(c.value)}
                 />
