@@ -3,6 +3,7 @@ import { createApiClient, type EntityStanceLookup, type LookupResponse } from '.
 import type { KnowledgeObject } from '../api/types';
 import { createLookupStore } from '../models/lookups';
 import { capturedBefore, LookupWorker, type LookupContext, type PageLookup } from './lookup';
+import { PageWorker, relatedQuery } from './page';
 
 const LOCAL = 'http://localhost:8080';
 const PAGE = 'https://example.com/a';
@@ -186,6 +187,44 @@ describe('related search for the sidebar (history off, behind the lookup gate)',
     const [q, opts] = w.api.lookup.mock.calls.at(-1)!;
     expect(q).toBe('related=="ctxt://entity/a",related=="ctxt://entity/b"');
     expect(opts).toEqual({ limit: 10 });
+  });
+
+  // Related shows only in the open Captured before banner. It is built from the page's stored
+  // object, never from the draft: whatever the server's embedder, the tab's title and the
+  // form's note never go out, and nothing is posted.
+  it("the banner's related, end to end: GETs about the stored object only; no title, no draft, nothing posted", async () => {
+    const TITLE = 'SENTINEL-title-4c2e';
+    const sent: { method: string; url: string; body: unknown }[] = [];
+    const json = (body: unknown) =>
+      ({
+        status: 200,
+        ok: true,
+        text: async () => JSON.stringify(body),
+        headers: { get: (n: string) => (n.toLowerCase() === 'x-search-history' ? 'off' : null) },
+      }) as unknown as Response;
+    const api = createApiClient({
+      baseUrl: LOCAL,
+      fetchImpl: async (input, init) => {
+        const url = decodeURIComponent(String(input));
+        sent.push({ method: String(init?.method ?? 'GET'), url, body: init?.body ?? null });
+        if (url.includes('/api/v1/objects/o1')) return json({ id: 'o1', mentions: ['ctxt://entity/a'], embedding: 'hosted' });
+        return json({ data: [{ id: 'o1' }, { id: 'r1' }], total: 2, embedding: 'hosted' });
+      },
+    });
+    const lookups = world({ api }).worker;
+    const page = new PageWorker({
+      tabs: { query: async () => [{ id: 7, windowId: 1, url: PAGE, title: TITLE, active: true, incognito: false }] },
+      lookups,
+      knowledge: { objects: { get: async () => Promise.reject(new Error('not asked')) } },
+      uiProbe: async () => null,
+      revisit: { pageFor: async () => ({ blocked: 'lookups-off' }), missingOn: () => [] },
+    });
+    await expect(page.related({ objectId: 'o1', windowId: 1 })).resolves.toEqual({ items: [{ id: 'r1' }] });
+    expect(sent.length).toBeGreaterThan(0);
+    expect(sent.every((r) => r.method === 'GET' && r.body === null)).toBe(true);
+    expect(sent.filter((r) => r.url.includes(TITLE))).toEqual([]);
+    expect(sent.filter((r) => new URL(r.url).pathname === '/api/v1/related')).toEqual([]);
+    expect(sent.some((r) => r.url.includes(relatedQuery(['ctxt://entity/a'])!))).toBe(true);
   });
 
   it('pins history=false on the related request on the wire', async () => {

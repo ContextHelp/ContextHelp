@@ -39,7 +39,7 @@ import { EVENT_STREAM_PORT, PREVIEW_PORT, acceptPagePorts } from '../worker/port
 import { PageCaptureWorker } from '../worker/page-capture';
 import { PendingWorker } from '../worker/pending';
 import { IngestPreviews, formHolds } from '../worker/preview';
-import { EmbeddingKinds, RelatedWorker } from '../worker/related';
+import { EmbeddingKinds } from '../worker/embedding-kinds';
 import { PAGES_ONLY, contentBus, servePageCapture, servePageServices, serveTokenServices, workerBus } from '../worker/serve';
 import { SessionWorker } from '../worker/session';
 import { SettingsService, readStanceStyle } from '../worker/settings';
@@ -267,9 +267,8 @@ export default defineBackground(() => {
   // clear the captures' marks in the sitting's tab. A pending page capture
   // holds its tab's ingest preview until ×, Discard all or Capture N.
   // The embedder kind per server (ADR-092 rule 18), one for every worker:
-  // every suggest answer, the related kind probe and every related answer
-  // set it; related reads it to decide whether the draft's text goes out;
-  // the question before more than 50 items shows it.
+  // every suggest answer sets it; the question before more than 50 items
+  // shows it.
   const embeddings = new EmbeddingKinds();
   const pending = new PendingWorker({
     captures,
@@ -521,31 +520,9 @@ export default defineBackground(() => {
     // cache; nothing goes to the tab.
     revisit,
   });
-  // Related and seen-before for the sidebar's draft: lookups rules,
-  // and the draft only to an embedder known not to be hosted.
-  const related = new RelatedWorker({
-    connect: async () => {
-      const { serverUrl: url, api: client } = await streamConnection(apiDeps);
-      return { serverUrl: url, api: client, rules: await readRules(apiDeps.rules) };
-    },
-    // An unreadable switch is off.
-    lookupsEnabled: async () => {
-      const r = await stored.lookupsEnabled.read();
-      return r.ok && r.value;
-    },
-    tabInfo: {
-      get: async (tabId) => {
-        const { url, incognito, title } = await chrome.tabs.get(tabId);
-        return { url, incognito, title };
-      },
-    },
-    embeddings,
-    profile: profileOn,
-  });
   const sidepanel = new SidepanelWorker(navigator);
   servePageServices(bus, {
     capture,
-    related,
     lookup: lookups,
     knowledge,
     navigate: navigator,

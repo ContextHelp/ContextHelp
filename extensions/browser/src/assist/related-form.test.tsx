@@ -2,17 +2,15 @@
  * The sidebar capture form, as the panel mounts it: the real Sidebar and
  * CaptureForm over a fake source and fake worker services. The form draws
  * no Related section of its own (Related shows only inside the open
- * Captured before banner) and asks no related read for its draft.
+ * Captured before banner).
  */
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { fakeSource, type FakeData } from '../data/testing/fake-source';
-import type { KnowledgeSource } from '../data/source';
 import type { Capture } from '../models/captures';
 import type { Page } from '../page';
 import type { CaptureRequest } from '../services/contracts';
 import { installDomShims } from '../ui/testing/dom';
 import { memoryRouteStore, memorySwitcherStore } from '../worker/testing/navigator';
-import type { RelatedAnswer, RelatedRow } from './related';
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 installDomShims();
@@ -31,31 +29,12 @@ const PROFILES = [
   { slug: 'work', description: '', tags: [], default: false },
 ];
 
-const row = (objectId: string, reason: RelatedRow['reason'], extra: Partial<RelatedRow> = {}): RelatedRow => ({
-  objectId,
-  title: `Title ${objectId}`,
-  type: 'article',
-  createdAt: '2026-11-02T09:00:00Z',
-  reason,
-  stance: null,
-  ...extra,
-});
-
-const ok = (rows: RelatedRow[], extra: Partial<Extract<RelatedAnswer, { status: 'ok' }>> = {}): RelatedAnswer => ({
-  status: 'ok',
-  rows,
-  seenBefore: null,
-  embedding: 'none',
-  draftSent: false,
-  ...extra,
-});
-
 /** The page the form shows. */
 function pageControl(page: Page = PAGE) {
   return { activePage: async () => page, watchActivePage: () => () => undefined };
 }
 
-function setup(data: FakeData = {}, related?: KnowledgeSource['related'], pages = pageControl()) {
+function setup(data: FakeData = {}, pages = pageControl()) {
   const requests: CaptureRequest[] = [];
   const services: FormServices = {
     clipAccess: { request: async () => true },
@@ -85,7 +64,6 @@ function setup(data: FakeData = {}, related?: KnowledgeSource['related'], pages 
     watchSettings: () => () => undefined,
   };
   const source = fakeSource({ profiles: PROFILES, connection: 'connected', ...data });
-  if (related) source.related = related;
   const draft = createFormDraft();
   render(
     <Sidebar
@@ -97,8 +75,7 @@ function setup(data: FakeData = {}, related?: KnowledgeSource['related'], pages 
       home={<CaptureForm services={services} draft={draft} />}
     />,
   );
-  const relatedCalls = () => source.calls.filter((c) => c.startsWith('related '));
-  return { requests, source, relatedCalls };
+  return { requests, source };
 }
 
 async function ready() {
@@ -107,8 +84,8 @@ async function ready() {
 }
 
 describe('the form draws no Related section of its own', () => {
-  it('with related rows on offer: no Related section, no related list, and no related read for the draft', async () => {
-    const w = setup({ related: ok([row('a1', 'same_source'), row('m1', 'shared_mention')]) });
+  it('with a draft typed: no Related section and no related list', async () => {
+    setup();
     await ready();
     fireEvent.change(screen.getByRole('combobox', { name: 'Hints' }), { target: { value: '@person.ada ' } });
     fireEvent.change(screen.getByLabelText(/^Note \(optional/), { target: { value: 'orbits' } });
@@ -116,7 +93,6 @@ describe('the form draws no Related section of its own', () => {
     expect(screen.queryByRole('region', { name: 'Related' })).toBeNull();
     expect(screen.queryByRole('list', { name: 'Related captures' })).toBeNull();
     expect(screen.queryByText('Related')).toBeNull();
-    expect(w.relatedCalls()).toEqual([]);
   });
 
   it('options in the panel replace the form; back, the draft is kept', async () => {

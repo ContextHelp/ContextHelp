@@ -115,7 +115,6 @@ describe('cookies', () => {
     ['suggestDraft', (c) => c.suggestDraft('tags', { title: 't' })],
     ['suggestQuery', (c) => c.suggestQuery('mentions', 'a')],
     ['entity', (c) => c.entity('a')],
-    ['related', (c) => c.related({ url: 'u' })],
   ];
 
   it('covers every client method', () => {
@@ -241,15 +240,6 @@ describe('timeouts', () => {
 });
 
 describe('endpoints', () => {
-  it('related posts the draft in the body, never in the URL; a null data reads as no rows', async () => {
-    const f = fakeFetch(respond(200, { data: null, seen_before: null, embedding: 'none' }));
-    const req = { url: 'https://example.com/a', title: 'T', content: 'draft text', mentions: ['@p.ada'], limit: 5 };
-    await expect(client(f).related(req)).resolves.toEqual({ data: [], seen_before: null, embedding: 'none' });
-    expect(call(f)[0]).toBe('http://h:1/api/v1/related');
-    expect(call(f)[1].method).toBe('POST');
-    expect(JSON.parse(call(f)[1].body as string)).toEqual(req);
-  });
-
   it('captureSelection and captureElement post to their routes', async () => {
     const f = fakeFetch(() => Promise.resolve(respond(202, { job_id: 'j' })));
     const c = client(f);

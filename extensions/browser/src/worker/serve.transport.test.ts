@@ -7,7 +7,7 @@
  * minimal chrome.runtime fake stamps platform senders the way the browser
  * does, Exo classifies them, and its serve guard decides.
  */
-import { SenderNotAllowed, defineMessages } from '@exo/messaging';
+import { SenderNotAllowed, ServiceNotFound, defineMessages, defineService } from '@exo/messaging';
 import type { PlatformSenderLike, RuntimeLike } from '@exo/messaging';
 import type { MessageBus } from '@exo/types';
 import { describeError } from '../api/errors';
@@ -18,7 +18,6 @@ import { createMemoryStorageAdapter } from '@exo/testing';
 import { createCaptureStore } from '../models/captures';
 import { inboxService } from '../services/inbox';
 import { pendingService, type PendingService } from '../services/pending';
-import { relatedService, type RelatedRequest } from '../assist/related';
 import { ApiService } from './api';
 import type { TabFacts } from './capture';
 import { InboxWorker } from './inbox';
@@ -315,7 +314,6 @@ describe('note to inbox over the extension transport', () => {
       knowledge: unused,
       navigate: unused,
       inbox,
-      related: unused,
       session: unused,
       pending: unused,
       page: unused,
@@ -397,7 +395,6 @@ describe('pending captures over the extension transport', () => {
       knowledge: unused,
       navigate: unused,
       inbox: unused,
-      related: unused,
       session: unused,
       pending,
       page: unused,
@@ -438,15 +435,13 @@ describe('pending captures over the extension transport', () => {
   });
 });
 
-describe('related over the extension transport', () => {
-  let rt: ReturnType<typeof fakeRuntime>;
-  let asked: RelatedRequest[];
-  let off: () => void;
-  beforeEach(() => {
-    rt = fakeRuntime();
-    asked = [];
+describe('no related service for a draft', () => {
+  // Related shows only in the Captured before banner, read through the page service from the
+  // page's stored object; the side panel has no draft read to ask, and the worker serves none.
+  it('a side panel asking one finds no such service', async () => {
+    const rt = fakeRuntime();
     const unused = {} as never;
-    off = servePageServices(workerBus(rt.worker()), {
+    const services = {
       capture: unused,
       lookup: unused,
       knowledge: unused,
@@ -456,30 +451,17 @@ describe('related over the extension transport', () => {
       pending: unused,
       page: unused,
       sidepanel: unused,
-      related: {
-        forDraft: async (r) => {
-          asked.push(r);
-          return { status: 'ok', rows: [], seenBefore: null, embedding: 'none', draftSent: false, withheld: 'unknown' };
-        },
-      },
-    });
-  });
-  afterEach(() => off());
-
-  const relatedFrom = (runtime: RuntimeLike, context: 'content-script' | 'sidepanel' = 'sidepanel') =>
-    relatedService.get({ bus: callerBus(context, runtime), timeoutMs: 200 });
-
-  it('serves the side panel', async () => {
-    await expect(relatedFrom(rt.sidePanel()).forDraft({ tabId: 1 })).resolves.toMatchObject({ status: 'ok' });
-    expect(asked).toEqual([{ tabId: 1 }]);
-  });
-
-  it.each([
-    ['a content script', 'contentScript'],
-    ['a content script in an about:blank frame', 'blankFrame'],
-    ['another extension', 'otherExtension'],
-  ] as const satisfies readonly (readonly [string, Caller])[])('refuses %s before the worker reads anything', async (_, who) => {
-    await expect(relatedFrom(rt[who](), 'content-script').forDraft({ tabId: 1 })).rejects.toBeInstanceOf(SenderNotAllowed);
-    expect(asked).toEqual([]);
+    } as PageServices;
+    const off = servePageServices(workerBus(rt.worker()), services);
+    try {
+      const related = defineService<{ forDraft(r: { tabId: number }): Promise<unknown> }>('related').get({
+        bus: callerBus('sidepanel', rt.sidePanel()),
+        timeoutMs: 200,
+      });
+      await expect(related.forDraft({ tabId: 1 })).rejects.toBeInstanceOf(ServiceNotFound);
+    } finally {
+      off();
+    }
   });
 });
+

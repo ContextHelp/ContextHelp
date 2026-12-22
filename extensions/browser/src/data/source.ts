@@ -3,7 +3,6 @@ import type { PageBlock, PageCapture, PageCapturesView, PageView, RelatedView, S
 import type { ConnectionState } from '../worker/settings';
 import type { Stance } from '../ui/stance';
 import type { PendingService } from '../services/pending';
-import type { RelatedAnswer, RelatedRequest } from '../assist/related';
 
 /**
  * What the data layer reads, as a port. The worker's knowledge service
@@ -79,12 +78,6 @@ export interface KnowledgeSource {
    * failing, pages take the caller as not the owner.
    */
   caller?: { isOwner(): Promise<boolean> };
-  /**
-   * Related objects and seen-before for the capture form's draft.
-   * Optional: absent, the form shows neither. The worker reads the tab and
-   * decides what of the draft is sent.
-   */
-  related?: { forDraft(request: RelatedRequest): Promise<RelatedAnswer> };
   /**
    * Changes made elsewhere (another extension page, the worker): session
    * switched, captures moved state. Optional; without it only the event

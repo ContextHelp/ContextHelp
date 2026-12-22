@@ -21,8 +21,6 @@ import type {
   PipelineSummary,
   Profile,
   RecentCapturesResponse,
-  RelatedDraftRequest,
-  RelatedDraftResponse,
   SearchOptions,
   SearchResponse,
   SuggestDraftRequest,
@@ -253,12 +251,6 @@ export function createApiClient({
     async backlinks(slug: string): Promise<KnowledgeObject[]> {
       const res = await request<{ data?: KnowledgeObject[] }>('GET', `/api/v1/entities/${id(slug)}/backlinks`);
       return (res.data ?? []).map(withMentionText);
-    },
-
-    /** Related objects and seen-before for a draft; the draft travels in the body, never the URL. */
-    async related(req: RelatedDraftRequest): Promise<RelatedDraftResponse> {
-      const res = await request<Nullable<RelatedDraftResponse, 'data'>>('POST', '/api/v1/related', { body: req });
-      return { ...res, data: res.data ?? [] };
     },
 
     analyze: (req: AnalyzeRequest): Promise<AnalyzeResponse> => request('POST', '/api/v1/analyze', { body: req }),
