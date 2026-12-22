@@ -106,12 +106,12 @@ func TestEraseBySourceKey_ScrubsPagesAndTopicIndex(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 
 	const (
-		srcKey   = "bos://acct/records/99"
+		srcKey   = "https://example.com/records/99"
 		sentinel = "SECRET-PAGE-SENTINEL-7788"
 	)
 	require.NoError(t, drv.Objects().Create(ctx, &storage.KnowledgeObject{
 		ID: "obj-root", Type: "note", RawContent: sentinel, TextContent: sentinel,
-		Source: "bos", SourceKey: srcKey, Status: storage.ObjectStatusActive,
+		Source: "manual", SourceKey: srcKey, Status: storage.ObjectStatusActive,
 		Metadata:  map[string]any{"enrichment.structured_metadata": map[string]any{"topics": []string{"finance"}}},
 		Summaries: []string{"summary of " + sentinel},
 		CreatedAt: now, UpdatedAt: now,
@@ -162,7 +162,7 @@ func TestEraseBySourceKey_HoldRefusesAllOrNothing(t *testing.T) {
 	svc, drv, _ := newEraseTestService(t)
 	now := time.Now().UTC().Truncate(time.Second)
 
-	const srcKey = "bos://acct/records/held-1"
+	const srcKey = "https://example.com/records/held-1"
 	require.NoError(t, drv.Objects().Create(ctx, &storage.KnowledgeObject{
 		ID: "obj-h-root", Type: "note", RawContent: "root", SourceKey: srcKey,
 		Status: storage.ObjectStatusActive, CreatedAt: now, UpdatedAt: now,

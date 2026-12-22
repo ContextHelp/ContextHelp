@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 
@@ -164,7 +165,7 @@ func RunAuthorityLabel(t *testing.T, newDriver func(*testing.T) storage.StorageD
 		assert.Nil(t, got.ExpiresAt)
 	})
 
-	t.Run("a restricted caller whose view hides the source is refused", func(t *testing.T) {
+	t.Run("a restricted caller whose view hides the source is refused as for any change it may not make", func(t *testing.T) {
 		svc, drv := fresh(t)
 		now := time.Now().UTC().Truncate(time.Second)
 		require.NoError(t, drv.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
@@ -184,12 +185,23 @@ func RunAuthorityLabel(t *testing.T, newDriver func(*testing.T) storage.StorageD
 		require.NoError(t, err, "the viewer sees the record")
 		require.Empty(t, seen.Source+seen.SourceKey, "its view leaves out the source fields")
 
+		// Refused as any other change the caller may not make, without
+		// naming the source or key its view leaves out.
 		tags := []string{"reviewed"}
-		_, err = svc.PatchObject(ctx, "o-record-note", ObjectPatch{Tags: &tags})
-		require.ErrorIs(t, err, ErrNotAuthority, "patch")
-		_, err = svc.ReplaceBody(ctx, "o-record-note", storageutil.BodyReplacement{Content: "rewritten", Raw: true})
-		require.ErrorIs(t, err, ErrNotAuthority, "replace body")
-		require.ErrorIs(t, svc.SetObjectReminder(ctx, "o-record-note", time.Now().Add(time.Hour)), ErrNotAuthority, "reminder")
+		_, patchErr := svc.PatchObject(ctx, "o-record-note", ObjectPatch{Tags: &tags})
+		_, bodyErr := svc.ReplaceBody(ctx, "o-record-note", storageutil.BodyReplacement{Content: "rewritten", Raw: true})
+		for name, err := range map[string]error{
+			"patch":        patchErr,
+			"replace body": bodyErr,
+			"reminder":     svc.SetObjectReminder(ctx, "o-record-note", time.Now().Add(time.Hour)),
+			"expiry":       svc.SetObjectExpiry(ctx, "o-record-note", time.Now().Add(time.Hour), ""),
+		} {
+			require.ErrorIs(t, err, storage.ErrRestrictedViewer, name)
+			assert.NotErrorIs(t, err, ErrNotAuthority, name)
+			for _, hidden := range []string{"authority", AuthoritySource, "bos://"} {
+				assert.NotContains(t, strings.ToLower(err.Error()), hidden, name)
+			}
+		}
 		got, err := drv.Objects().Get(ownerCtx(), "o-record-note")
 		require.NoError(t, err)
 		assert.Empty(t, got.Tags)

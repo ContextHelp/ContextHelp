@@ -2,11 +2,14 @@ package bosingest_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/ideacrafterslabs/ctxt/internal/bosaccess"
 	"github.com/ideacrafterslabs/ctxt/internal/bosingest"
 	"github.com/ideacrafterslabs/ctxt/internal/ingest"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
@@ -98,5 +101,52 @@ func TestSinkRetractsOnDeleteAndErase(t *testing.T) {
 		if o4, _ := d.Objects().GetBySourceKey(ctx, addr, ""); o4 != nil {
 			t.Fatalf("%s left the record held", ch)
 		}
+	}
+}
+
+// The feed's eraser acts for the access authority: wired to the service
+// through AuthorityEraser, an erased event removes the record and leaves
+// the authority's tombstone on its address, and the feed does not store
+// the record again. The same erasure from a context that does not act
+// for the authority is refused, so wiring the service in directly could
+// not erase a record.
+func TestAuthorityEraserErasesAsTheAuthority(t *testing.T) {
+	ctx := context.Background()
+	d := storageutil.NewTestDriver(t)
+	svc := service.New(d, nil, nil, nil, "", nil)
+	rd := &reader{rec: bosingest.Record{Content: "engagement letter"}}
+	s := &bosingest.Sink{Reader: rd, Store: d.Objects(), Runner: ingest.NewRunner(d.Objects()), Eraser: bosingest.AuthorityEraser{Service: svc}}
+	if err := s.Apply(ctx, event("upserted")); err != nil {
+		t.Fatal(err)
+	}
+
+	owner := sharing.WithViewer(ctx, sharing.Unrestricted)
+	_, err := svc.EraseBySourceKey(owner, service.EraseBySourceOptions{SourceKey: addr, Tombstone: true, Source: service.AuthoritySource})
+	if !errors.Is(err, service.ErrNotAuthority) {
+		t.Fatalf("erasure without the authority's mark: err = %v, want ErrNotAuthority", err)
+	}
+	if o, _ := d.Objects().GetBySourceKey(ctx, addr, ""); o == nil {
+		t.Fatal("the refused erasure removed the record")
+	}
+
+	if err := s.Apply(ctx, event("erased")); err != nil {
+		t.Fatalf("erased: %v", err)
+	}
+	if o, _ := d.Objects().GetBySourceKey(ctx, addr, ""); o != nil {
+		t.Fatal("erased left the record")
+	}
+	ts, err := d.Tombstones().Get(ctx, addr)
+	if err != nil {
+		t.Fatalf("tombstone: %v", err)
+	}
+	if ts.Source != service.AuthoritySource || ts.ErasedBy != service.AuthoritySource {
+		t.Errorf("tombstone source, erased by = %q, %q; want the authority's", ts.Source, ts.ErasedBy)
+	}
+
+	// While the tombstone stands, the feed does not store the record
+	// again: the store refuses an object under an erased address.
+	_ = s.Apply(ctx, event("upserted"))
+	if o, _ := d.Objects().GetBySourceKey(ctx, addr, ""); o != nil {
+		t.Fatal("the feed stored an erased record again")
 	}
 }

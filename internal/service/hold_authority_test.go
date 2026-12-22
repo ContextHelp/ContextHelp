@@ -156,6 +156,41 @@ func RunHoldAuthority(t *testing.T, newDriver func(*testing.T) storage.StorageDr
 		assert.Zero(t, n, "the authority releases its own holds only")
 	})
 
+	t.Run("operator erasure of an authority record is refused", func(t *testing.T) {
+		svc, drv := fresh(t)
+		_, err := svc.ReleaseHold(WithAuthority(ownerCtx()), ReleaseHoldOptions{HoldID: authHoldID, Source: AuthoritySource})
+		require.NoError(t, err)
+		now := time.Now().UTC().Truncate(time.Second)
+		require.NoError(t, drv.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+			ID: "o-record-plain-key", Type: "document", Status: storage.ObjectStatusActive, RawContent: "minutes",
+			TextContent: "minutes", Source: AuthoritySource, SourceKey: "https://example.com/minutes", CreatedAt: now, UpdatedAt: now,
+		}))
+		for name, opts := range map[string]EraseBySourceOptions{
+			"its address":            {SourceKey: authHoldKey, Tombstone: true},
+			"its address, operator":  {SourceKey: authHoldKey, Tombstone: true, Source: "operator"},
+			"its address, any case":  {SourceKey: "BOS://core.documents/doc_authority", Tombstone: true},
+			"a key its record holds": {SourceKey: "https://example.com/minutes", Tombstone: true},
+		} {
+			_, err := svc.EraseBySourceKey(ownerCtx(), opts)
+			require.ErrorIs(t, err, ErrNotAuthority, name)
+		}
+		for _, id := range []string{authHoldObject, "o-record-plain-key"} {
+			_, err = drv.Objects().Get(ownerCtx(), id)
+			require.NoError(t, err, "%s is not erased", id)
+		}
+		for _, key := range []string{authHoldKey, "BOS://core.documents/doc_authority", "https://example.com/minutes"} {
+			erased, err := drv.Tombstones().Exists(ownerCtx(), key)
+			require.NoError(t, err)
+			assert.False(t, erased, "no tombstone on %s", key)
+		}
+
+		res, err := svc.EraseBySourceKey(WithAuthority(ownerCtx()), EraseBySourceOptions{
+			SourceKey: authHoldKey, Tombstone: true, Source: AuthoritySource,
+		})
+		require.NoError(t, err, "the authority erases its own record")
+		assert.Equal(t, []string{authHoldObject}, res.DeletedIDs)
+	})
+
 	t.Run("owner then authority under the same hold id: each keeps its own", func(t *testing.T) {
 		svc, drv := fresh(t)
 		_, err := svc.PlaceHold(ownerCtx(), PlaceHoldOptions{ObjectID: authHoldObject, HoldID: "case-42", Reason: "review"})

@@ -17,10 +17,10 @@ func TestDeleteBySourceAndFilter(t *testing.T) {
 	driver := storageutil.NewTestDriver(t)
 	srv := dpkmstest.Start(t, driver, dpkmstest.WithKeys())
 
-	const srcKey = "bos://acct/records/http-1"
+	const srcKey = "https://example.com/records/http-1"
 	require.NoError(t, driver.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
 		ID: "o-src-1", Type: "note", Status: "active",
-		RawContent: "body", TextContent: "body", Source: "bos", SourceKey: srcKey,
+		RawContent: "body", TextContent: "body", Source: "manual", SourceKey: srcKey,
 		CreatedAt: writeSeedTime, UpdatedAt: writeSeedTime,
 	}))
 

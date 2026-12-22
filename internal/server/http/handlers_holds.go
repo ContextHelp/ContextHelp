@@ -60,10 +60,11 @@ func PlaceHold(svc *service.Service) http.HandlerFunc {
 	}
 }
 
-// ReleaseHold handles DELETE /api/v1/holds/{hold_id}. Only the access
-// authority releases a hold it placed: source=bos is honored only from
-// the configured authority peer and refused 403 NOT_AUTHORITY for any
-// other caller, which acts as the operator.
+// ReleaseHold handles DELETE /api/v1/holds/{hold_id}. Every caller of
+// this route acts as the operator: source=bos is refused 403
+// NOT_AUTHORITY, the private instance's owner and the authority peer
+// included. The access authority releases its holds through its
+// obligations (POST /bos/v1/obligations).
 func ReleaseHold(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		holdID := chi.URLParam(r, "hold_id")
