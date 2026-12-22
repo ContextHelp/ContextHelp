@@ -82,14 +82,38 @@ export function lineBoxes(rects: Box[], lineHeight: number): Box[] {
   );
 }
 
-function browserRects(range: Range): { bounds: Box; rects: Box[] } {
-  const start = range.startContainer;
-  const el = start instanceof Element ? start : start.parentElement;
-  const view = el?.ownerDocument.defaultView;
-  const lineHeight = el && view ? parseFloat(view.getComputedStyle(el).lineHeight) : Number.NaN;
+const sameBox = (a: Box, b: Box) =>
+  Math.abs(a.top - b.top) < 0.5 && Math.abs(a.left - b.left) < 0.5 && Math.abs(a.width - b.width) < 0.5 && Math.abs(a.height - b.height) < 0.5;
+
+/**
+ * The range's bounds and line boxes, each line grown to the line height of
+ * the text on it (a paragraph's and a heading's differ). A box no text of
+ * the range draws (an element the range holds whole) is left as it is.
+ */
+export function selectionRects(range: Range): { bounds: Box; rects: Box[] } {
+  const doc = range.startContainer.ownerDocument ?? document;
+  const view = doc.defaultView;
+  // Each text node the range touches: its boxes within the range, and its element's line height.
+  const runs: { rects: Box[]; lineHeight: number }[] = [];
+  const root = range.commonAncestorContainer;
+  const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n: Node | null = root.nodeType === Node.TEXT_NODE ? root : walker.nextNode(); n; n = walker.nextNode()) {
+    if (!range.intersectsNode(n)) continue;
+    const part = doc.createRange();
+    part.selectNodeContents(n);
+    if (n === range.startContainer) part.setStart(n, range.startOffset);
+    if (n === range.endContainer) part.setEnd(n, range.endOffset);
+    const el = n.parentElement;
+    const lineHeight = el && view ? parseFloat(view.getComputedStyle(el).lineHeight) : Number.NaN;
+    runs.push({ rects: Array.from(part.getClientRects(), box), lineHeight });
+    if (n === root) break;
+  }
   return {
     bounds: box(range.getBoundingClientRect()),
-    rects: lineBoxes(Array.from(range.getClientRects(), box), lineHeight),
+    rects: Array.from(range.getClientRects(), box).map((r) => {
+      const run = runs.find((t) => t.rects.some((x) => sameBox(x, r)));
+      return run ? lineBoxes([r], run.lineHeight)[0] : r;
+    }),
   };
 }
 
@@ -160,7 +184,7 @@ export function startCard({
   service,
   css,
   doc = document,
-  rectsOf = browserRects,
+  rectsOf = selectionRects,
   isTrusted = (e) => e.isTrusted,
   mode,
   now = () => performance.now(),
