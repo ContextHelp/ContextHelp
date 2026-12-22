@@ -20,10 +20,10 @@ const AuthoritySource = storage.AuthoritySource
 var ErrNotAuthority = storage.ErrNotAuthority
 
 // WithAuthority marks ctx as acting for the access authority. Only the
-// serving layer sets it, once it has admitted the configured authority
-// peer (the check that guards the access routes), and the obligation
-// receiver, which that same check guards. A source named in a request
-// never sets it.
+// obligation receiver sets it, behind the check that guards the access
+// routes (the configured authority peer), and the feed's eraser. No
+// other route, command or RPC acts for the authority, and a source named
+// in a request never sets it.
 func WithAuthority(ctx context.Context) context.Context {
 	return storage.WithAuthority(ctx)
 }
@@ -72,6 +72,22 @@ func refuseSubmissionLabel(ctx context.Context, req AnalyzeRequest) error {
 	)
 }
 
+// refuseAuthorityErasure refuses (ErrNotAuthority) erasure by source key
+// from a caller that is not the access authority when the key is an
+// authority address or one of roots, the objects stored under it, is an
+// authority record: only the authority erases its records by key.
+func refuseAuthorityErasure(ctx context.Context, sourceKey string, roots []*storage.KnowledgeObject) error {
+	if err := storage.RefuseAuthorityLabel(ctx, storage.LabelField{Name: "source_key", Value: sourceKey}); err != nil {
+		return err
+	}
+	for _, r := range roots {
+		if err := storage.RefuseAuthorityRecord(ctx, r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // refuseAuthorityRecordByID refuses (ErrNotAuthority) a caller that is
 // not the access authority changing object id when it is an authority
 // record. The object is looked up as the caller sees it; one it does
@@ -90,12 +106,15 @@ func (s *Service) refuseAuthorityRecordByID(ctx context.Context, id string) erro
 	return s.refuseAuthorityRow(ctx, obj)
 }
 
-// refuseAuthorityRow refuses (ErrNotAuthority) a caller that is not the
-// access authority changing seen, an object it read, when it is an
-// authority record. A restricted caller's copy may leave out the source
-// fields (its field projection), so for one the stored row is checked
-// too, read on the instance-level driver by the id the caller already
-// sees.
+// refuseAuthorityRow refuses a caller that is not the access authority
+// changing seen, an object it read, when it is an authority record: with
+// ErrNotAuthority when the caller's own copy carries the label. A
+// restricted caller's copy may leave out the source fields (its field
+// projection), so for one the stored row is checked too, read on the
+// instance-level driver by the id the caller already sees; when only the
+// stored row carries the label, the caller is refused as for any other
+// change it may not make (storage.ErrRestrictedViewer), and the answer
+// names neither the source nor the key its view leaves out.
 func (s *Service) refuseAuthorityRow(ctx context.Context, seen *storage.KnowledgeObject) error {
 	if seen == nil || IsAuthority(ctx) {
 		return nil
@@ -110,5 +129,8 @@ func (s *Service) refuseAuthorityRow(ctx context.Context, seen *storage.Knowledg
 	if err != nil {
 		return fmt.Errorf("load stored row of %s: %w", seen.ID, err)
 	}
-	return storage.RefuseAuthorityRecord(ctx, row)
+	if storage.RefuseAuthorityRecord(ctx, row) != nil {
+		return fmt.Errorf("change object %s: %w", seen.ID, storage.ErrRestrictedViewer)
+	}
+	return nil
 }

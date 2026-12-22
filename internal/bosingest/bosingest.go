@@ -8,9 +8,12 @@ package bosingest
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/ideacrafterslabs/ctxt/internal/bosaccess"
 	"github.com/ideacrafterslabs/ctxt/internal/ingest"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -41,6 +44,31 @@ type ContentReader interface {
 // back to Store.Delete for lightweight tests.
 type Eraser interface {
 	EraseBySource(ctx context.Context, sourceKey string, tombstone bool) error
+}
+
+// AuthorityEraser is the Eraser that erases through the service as the
+// access authority, under its source: the service refuses erasure of an
+// authority record, and erasure under the authority's source, from any
+// context that does not act for the authority, so a Sink wired straight
+// to Service.EraseBySourceKey could not erase a record. The feed is the
+// authority's write path, so its retractions act for it.
+type AuthorityEraser struct {
+	Service *service.Service
+}
+
+// EraseBySource erases sourceKey as the access authority, writing the
+// authority's tombstone when tombstone is set.
+func (e AuthorityEraser) EraseBySource(ctx context.Context, sourceKey string, tombstone bool) error {
+	ctx = service.WithAuthority(sharing.WithViewer(ctx, sharing.Unrestricted))
+	if _, err := e.Service.EraseBySourceKey(ctx, service.EraseBySourceOptions{
+		SourceKey: sourceKey,
+		Tombstone: tombstone,
+		Source:    service.AuthoritySource,
+		ErasedBy:  service.AuthoritySource,
+	}); err != nil {
+		return fmt.Errorf("bosingest: erase %s: %w", sourceKey, err)
+	}
+	return nil
 }
 
 // Sink is a feed sink that ingests and retracts records.

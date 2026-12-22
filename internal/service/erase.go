@@ -69,7 +69,10 @@ type EraseResult struct {
 // note in PageNotesDeleted.
 //
 // Only a context acting for the access authority erases under the
-// authority's source; any other caller erases as the operator.
+// authority's source, or erases its records: an authority address as the
+// key, or a key a matched object that is an authority record is stored
+// under. Any other caller erases as the operator, and is refused with
+// ErrNotAuthority before anything is erased or tombstoned.
 func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOptions) (*EraseResult, error) {
 	sourceKey := strings.TrimSpace(opts.SourceKey)
 	if sourceKey == "" {
@@ -169,8 +172,9 @@ type erasePlan struct {
 }
 
 // planEraseBySource reads what erasing sourceKey would delete and
-// refuses, nothing deleted, while any of it is held (checkClosureHolds:
-// an error wrapping storage.ErrObjectHeld).
+// refuses, nothing deleted, when the caller may not erase it
+// (refuseAuthorityErasure: ErrNotAuthority) or while any of it is held
+// (checkClosureHolds: an error wrapping storage.ErrObjectHeld).
 func planEraseBySource(ctx context.Context, drv storage.StorageDriver, sourceKey string) (erasePlan, error) {
 	roots, _, err := drv.Objects().List(ctx, storage.ObjectFilter{
 		SourceKey: sourceKey,
@@ -178,6 +182,9 @@ func planEraseBySource(ctx context.Context, drv storage.StorageDriver, sourceKey
 	})
 	if err != nil {
 		return erasePlan{}, fmt.Errorf("erase by source %q: list matches: %w", sourceKey, err)
+	}
+	if err := refuseAuthorityErasure(ctx, sourceKey, roots); err != nil {
+		return erasePlan{}, err
 	}
 	p := erasePlan{roots: make([]string, 0, len(roots))}
 	for _, r := range roots {
@@ -218,7 +225,9 @@ func (s *Service) sourceNoteStep(ctx context.Context, drv storage.StorageDriver,
 // matched or derived object or an affected entity page
 // (checkClosureHolds), or, for the owner, on the set note of a page it
 // would erase (checkPageNoteHolds: the page key or any capture of the
-// page). The error wraps storage.ErrObjectHeld. A caller erasing several source
+// page). The error wraps storage.ErrObjectHeld. It reports too, with
+// ErrNotAuthority, an erasure of an access authority record the caller
+// may not make (refuseAuthorityErasure). A caller erasing several source
 // keys as one checks every key first, so a hold on a later key's page
 // leaves the earlier keys whole.
 func (s *Service) CheckEraseBySourceKey(ctx context.Context, sourceKey string) error {

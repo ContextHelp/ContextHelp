@@ -13,7 +13,6 @@ import (
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/bosaccess"
-	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -149,9 +148,9 @@ const (
 // authorityOf decides whether the caller of ctx is the one access
 // authority configured: the peer principal named by
 // sharing.authority.principal, with sharing.authority.scope set. A
-// private instance (no authentication) accepts its owner. The access
-// guard and markAuthority both decide by it, so the routes outside the
-// access mount recognise the same caller as the authority and no other.
+// private instance (no authentication) accepts its owner. Only the
+// access guard decides by it: the authority acts through the access
+// routes alone, and no route outside them acts for it.
 func authorityOf(ctx context.Context, rc RouterConfig) authorityCheck {
 	if rc.AccessPrincipal == "" || rc.AccessScope == "" {
 		return authorityUnconfigured
@@ -164,21 +163,6 @@ func authorityOf(ctx context.Context, rc RouterConfig) authorityCheck {
 		return authorityOther
 	}
 	return authorityMatched
-}
-
-// markAuthority marks the request's context as acting for the access
-// authority when its caller is the configured authority (authorityOf),
-// so the service honors the authority's source on the hold and erase
-// routes. A source named in the request never marks it.
-func markAuthority(rc RouterConfig) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if authorityOf(r.Context(), rc) == authorityMatched {
-				r = r.WithContext(service.WithAuthority(r.Context()))
-			}
-			next.ServeHTTP(w, r)
-		})
-	}
 }
 
 // scopeOK reports whether the business of the path is the configured scope:

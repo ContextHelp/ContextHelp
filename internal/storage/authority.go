@@ -26,10 +26,11 @@ var ErrNotAuthority = errors.New("only the access authority may act as the autho
 type authorityKey struct{}
 
 // WithAuthority marks ctx as acting for the access authority. Only the
-// serving layer sets it, once it has admitted the configured authority
-// peer (the check that guards the access routes), the obligation
-// receiver, which that same check guards, and the authority's own feed.
-// A value named in a request never sets it.
+// obligation receiver sets it, behind the check that guards the access
+// routes (the configured authority peer), and the feed's eraser
+// (bosingest.AuthorityEraser) when its retractions go through the
+// service. The feed stores records below the service (ingest.Runner.Run),
+// where no label is checked. A value named in a request never sets it.
 func WithAuthority(ctx context.Context) context.Context {
 	return context.WithValue(ctx, authorityKey{}, true)
 }

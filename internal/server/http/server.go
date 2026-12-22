@@ -243,7 +243,11 @@ func NewRouterWithConfig(svc *service.Service, rc RouterConfig) chi.Router {
 			// below (MCP mount included) never runs without one.
 			r.Use(WithViewer(sharing.Unrestricted))
 		}
-		r.Use(markAuthority(rc))
+		// No route here acts for the access authority: it acts through
+		// the access routes only (its obligations), so the service refuses
+		// the authority's source and its records to every caller of this
+		// mount, the private instance's owner and the authority peer
+		// included.
 		r.Use(UpgradeHeader(probes.Upgrade))
 		mountAPIRoutes(r, apiRoutes(svc, rc), rc, svc.Viewers())
 	})

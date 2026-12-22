@@ -97,6 +97,25 @@ func TestAuthorityLabel_RefusedFromTheCLI(t *testing.T) {
 	assert.Nil(t, obj.RemindAt, "no reminder set")
 }
 
+// ctxt delete --source-key on an authority record's address is refused
+// (exit 5): only the authority erases its records, through its
+// obligations. Nothing is erased and no tombstone is written.
+func TestAuthorityRecordErasure_RefusedFromTheCLI(t *testing.T) {
+	withTokenFlag(t)
+	db := setupTestDB(t)
+	seedObj(t, db, &storage.KnowledgeObject{ID: "obj_bos_erase", Status: "active", RawContent: "engagement letter",
+		TextContent: "engagement letter", Source: "bos", SourceKey: "bos://core.documents/doc_erase"})
+
+	out, err := db.exec("delete", "--confirm-token="+deleteToken(), "--source-key", "bos://core.documents/doc_erase", "--tombstone")
+	require.Error(t, err, out)
+	assert.Equal(t, 5, ExitCodeFor(err), "a refused erasure exits 5: %v", err)
+	_, err = db.Driver.Objects().Get(context.Background(), "obj_bos_erase")
+	require.NoError(t, err, "the record is not erased")
+	erased, err := db.Driver.Tombstones().Exists(context.Background(), "bos://core.documents/doc_erase")
+	require.NoError(t, err)
+	assert.False(t, erased, "no tombstone written")
+}
+
 // expire set and clear over /objects/{id}/expiry.
 func TestExpireCommands_AgainstInstance(t *testing.T) {
 	db := setupTestDB(t)

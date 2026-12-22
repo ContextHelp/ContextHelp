@@ -202,16 +202,29 @@ func RunHoldAuthoritySuite(t *testing.T, newDriver func(*testing.T) storage.Stor
 		assert.False(t, erased)
 	})
 
-	t.Run("the authority peer reaches no owner-only hold route", func(t *testing.T) {
+	t.Run("the authority peer is refused on every /api/v1 route that would act as it", func(t *testing.T) {
 		srv, driver, peer := holdAuthorityServer(t, newDriver)
 		code, body := obligation(t, srv, peer, "ob-hold-3", "hold")
 		require.Equal(t, http.StatusOK, code, string(body))
-		code, body = sendAs(t, srv, peer, http.MethodDelete, "/api/v1/holds/"+heldByPeer+"?source_key="+heldKey+"&source=bos", nil)
-		assert.Equal(t, http.StatusForbidden, code, string(body))
-		assert.Len(t, heldBy(t, driver, heldByPeer), 1)
+		before, err := driver.Objects().Get(ownerCtx(), heldObject)
+		require.NoError(t, err)
+
+		// The peer's view leaves out the owner's routes and objects, so a
+		// hold or change route may answer 403 NOT_SHARED, 404 or 409 before
+		// the record rule; storing a record is refused as the authority's.
+		for _, rq := range apiV1AuthorityRequests() {
+			code, body := sendAs(t, srv, peer, rq.method, rq.path, rq.body)
+			if rq.stores {
+				assert.Equal(t, http.StatusForbidden, code, "%s %s: %s", rq.method, rq.path, body)
+				assert.Equal(t, codeNotAuth, errorCode(t, body), "%s %s", rq.method, rq.path)
+				continue
+			}
+			assert.GreaterOrEqual(t, code, http.StatusBadRequest, "%s %s: %s", rq.method, rq.path, body)
+		}
+		assertAuthorityUntouched(t, driver, before)
 	})
 
-	t.Run("a private instance's owner is the authority only when one is bound", func(t *testing.T) {
+	t.Run("a private instance's owner never acts as the authority on /api/v1", func(t *testing.T) {
 		for name, bound := range map[string]bool{"bound": true, "unbound": false} {
 			t.Run(name, func(t *testing.T) {
 				driver := newDriver(t)
@@ -222,20 +235,37 @@ func RunHoldAuthoritySuite(t *testing.T, newDriver func(*testing.T) storage.Stor
 					opts = append(opts, dpkmstest.WithAuthority(peer), dpkmstest.WithAuthorityBinding(holdPeer, holdScope))
 				}
 				srv := dpkmstest.Start(t, driver, opts...)
+				now := time.Now().UTC().Truncate(time.Second)
+				require.NoError(t, driver.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+					ID: heldObject, Type: "document", Status: storage.ObjectStatusActive,
+					RawContent: "kept for counsel", TextContent: "kept for counsel",
+					Source: service.AuthoritySource, SourceKey: heldKey, CreatedAt: now, UpdatedAt: now,
+				}))
 				_, err := driver.Holds().Place(ownerCtx(), &storage.ObjectHold{
-					ObjectID: "source:" + heldKey, SourceKey: heldKey, HoldID: heldByPeer, Source: service.AuthoritySource,
-					Reason: "litigation", PlacedBy: service.AuthoritySource, PlacedAt: time.Now().UTC(),
+					ObjectID: heldObject, SourceKey: heldKey, HoldID: heldByPeer, Source: service.AuthoritySource,
+					Reason: "litigation", PlacedBy: service.AuthoritySource, PlacedAt: now,
 				})
 				require.NoError(t, err)
-				code, body := sendAs(t, srv, "", http.MethodDelete, "/api/v1/holds/"+heldByPeer+"?source_key="+heldKey+"&source=bos&reason=closed", nil)
-				if bound {
-					require.Equal(t, http.StatusOK, code, string(body))
-					assert.Empty(t, heldBy(t, driver, heldByPeer))
+				before, err := driver.Objects().Get(ownerCtx(), heldObject)
+				require.NoError(t, err)
+
+				for _, rq := range apiV1AuthorityRequests() {
+					code, body := sendAs(t, srv, "", rq.method, rq.path, rq.body)
+					assert.Equal(t, http.StatusForbidden, code, "%s %s: %s", rq.method, rq.path, body)
+					assert.Equal(t, codeNotAuth, errorCode(t, body), "%s %s", rq.method, rq.path)
+				}
+				assertAuthorityUntouched(t, driver, before)
+
+				// The owner reaches the authority's acts only through the
+				// access routes, and only when an authority is bound.
+				code, body := obligation(t, srv, "", "ob-release-private", "release")
+				if !bound {
+					assert.GreaterOrEqual(t, code, http.StatusBadRequest, "no access routes without an authority: %s", body)
+					assert.Len(t, heldBy(t, driver, heldByPeer), 1)
 					return
 				}
-				assert.Equal(t, http.StatusForbidden, code, string(body))
-				assert.Equal(t, codeNotAuth, errorCode(t, body))
-				assert.Len(t, heldBy(t, driver, heldByPeer), 1)
+				require.Equal(t, http.StatusOK, code, string(body))
+				assert.Empty(t, heldBy(t, driver, heldByPeer))
 			})
 		}
 	})
@@ -312,6 +342,53 @@ func RunHoldAuthoritySuite(t *testing.T, newDriver func(*testing.T) storage.Stor
 		require.Equal(t, http.StatusOK, code, string(body))
 		assert.Empty(t, heldBy(t, driver, "op-1"))
 	})
+}
+
+// authorityRequest is one /api/v1 request that would act as the access
+// authority: under its source, or on one of its records.
+type authorityRequest struct {
+	method, path string
+	body         any
+	// stores: the request would store a new authority record.
+	stores bool
+}
+
+// apiV1AuthorityRequests lists, for the held authority record, every
+// /api/v1 request that would act as the authority: release, place and
+// erase under its source, erase of its record's address, and storing or
+// changing a record. The authority acts through /bos/v1 only, so each is
+// refused from every caller.
+func apiV1AuthorityRequests() []authorityRequest {
+	obj := "/api/v1/objects/" + heldObject
+	return []authorityRequest{
+		{http.MethodDelete, "/api/v1/holds/" + heldByPeer + "?source_key=" + heldKey + "&source=bos&reason=try", nil, false},
+		{http.MethodDelete, "/api/v1/holds/" + heldByPeer + "?object_id=" + heldObject + "&source=bos", nil, false},
+		{http.MethodPost, "/api/v1/holds", map[string]any{"object_id": heldObject, "hold_id": "h-claimed", "source": "bos", "reason": "r"}, false},
+		{http.MethodDelete, "/api/v1/objects/by-source?source_key=" + heldKey + "&tombstone=true&source=bos", nil, false},
+		{http.MethodDelete, "/api/v1/objects/by-source?source_key=" + heldKey + "&tombstone=true", nil, false},
+		{http.MethodPost, "/api/v1/analyze", map[string]any{"content": "a record", "type": "text", "raw": true, "source": "bos", "source_key": "bos://core.documents/new"}, true},
+		{http.MethodPost, "/api/v1/inbox", map[string]any{"content": "a record", "type": "text", "source": "bos"}, true},
+		{http.MethodPatch, obj, map[string]any{"title": "renamed"}, false},
+		{http.MethodPut, obj + "/expiry", map[string]any{"ttl": "1h"}, false},
+	}
+}
+
+// assertAuthorityUntouched checks the authority's record, its hold and
+// its address are as before: no change, no new hold, no tombstone, no
+// new record.
+func assertAuthorityUntouched(t *testing.T, driver storage.StorageDriver, before *storage.KnowledgeObject) {
+	t.Helper()
+	got, err := driver.Objects().Get(ownerCtx(), heldObject)
+	require.NoError(t, err, "the record is not erased")
+	assert.Equal(t, before.Version, got.Version, "the record is unchanged")
+	assert.Len(t, heldBy(t, driver, heldByPeer), 1, "the authority's hold stays in force")
+	assert.Empty(t, heldBy(t, driver, "h-claimed"))
+	erased, err := driver.Tombstones().Exists(ownerCtx(), heldKey)
+	require.NoError(t, err)
+	assert.False(t, erased)
+	all, _, err := driver.Objects().List(ownerCtx(), storage.ObjectFilter{Status: storage.ObjectStatusAll, Limit: 100})
+	require.NoError(t, err)
+	assert.Len(t, all, 1, "nothing stored beside the record")
 }
 
 func TestHoldAuthority_SQLite(t *testing.T) {
