@@ -395,6 +395,15 @@ export function createCaptureStore({
     }
   }
 
+  async function drop(id: string, { queued = false }: { queued?: boolean } = {}): Promise<void> {
+    const c = await load(id);
+    if (IN_FLIGHT.includes(c.state) && !(queued && c.state === 'queued')) {
+      throw new Error(`capture: ${id} is in flight (${c.state})`);
+    }
+    await captures.delete(id);
+    await payloads.delete(id);
+  }
+
   async function load(id: string): Promise<Capture> {
     const c = await captures.find(id);
     if (!c) throw new Error(`capture: ${id} not found`);
@@ -600,25 +609,28 @@ export function createCaptureStore({
     /**
      * Drop a capture and its body. Not while the submit job may be using
      * it (queued or sent); held against a submit, retry or resend of the
-     * same capture. `queued: true` lets a queued one go: only the job
-     * registry passes it, which never runs a discard alongside a try.
+     * same capture.
      */
-    discard(id: string, { queued = false }: { queued?: boolean } = {}): Promise<void> {
-      return exclusive(id, async () => {
-        const c = await load(id);
-        if (IN_FLIGHT.includes(c.state) && !(queued && c.state === 'queued')) {
-          throw new Error(`capture: ${id} is in flight (${c.state})`);
-        }
-        await captures.delete(id);
-        await payloads.delete(id);
-      });
+    discard(id: string): Promise<void> {
+      return exclusive(id, () => drop(id));
     },
+
+    /**
+     * `discard` for a caller already holding `id` (see `exclusive`).
+     * `queued: true` lets a queued one go: only the job registry passes
+     * it, which never runs a discard alongside a try.
+     */
+    drop,
 
     /**
      * Run `fn` holding the captures `ids`: a check, a daily limit take and
      * the move it guards run as one, never interleaved with another of
      * them or a discard of the same capture. Store methods other than
      * `discard` do not hold, so `fn` may call them.
+     *
+     * Lock order: a caller that needs both takes the captures first, then
+     * the job registry's queue turn, never the reverse; nothing holding the
+     * queue turn waits for a capture.
      */
     exclusive,
   };

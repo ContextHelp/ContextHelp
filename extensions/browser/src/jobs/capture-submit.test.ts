@@ -22,6 +22,7 @@ import {
   CaptureSubmit,
   SEND_ANCHORS,
   SEND_SUGGESTIONS_FEEDBACK,
+  UNREACHABLE,
   captureRequest,
   outboundCapture,
 } from './capture-submit';
@@ -36,7 +37,16 @@ type Mode = 'up' | 'down' | 500 | 503 | 429 | 401 | 400 | 'attach-gone' | 'attac
 function fakeServer() {
   const calls: { origin: string; path: string; body: Record<string, unknown> }[] = [];
   const rules: OutboundRules = { domainAllow: [], domainDeny: [], redactPreset: 'default' as const, redactCustom: [] };
-  const server = { mode: 'up' as Mode, calls, token: 'tok', url: 'http://h:1', rules, retryAfter: undefined as string | undefined };
+  const server = {
+    mode: 'up' as Mode,
+    calls,
+    token: 'tok',
+    url: 'http://h:1',
+    rules,
+    retryAfter: undefined as string | undefined,
+    /** While set, every request waits for it before it is answered. */
+    gate: null as Promise<void> | null,
+  };
   const respond = (status: number, body: unknown) => {
     const text = JSON.stringify(body);
     const headers = { get: (n: string) => (n.toLowerCase() === 'retry-after' ? (server.retryAfter ?? null) : null) };
@@ -45,6 +55,7 @@ function fakeServer() {
   const fetchImpl = async (url: string, init: RequestInit) => {
     const { pathname: path, origin } = new URL(url);
     calls.push({ origin, path, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+    if (server.gate) await server.gate;
     switch (server.mode) {
       case 'down':
         throw new TypeError('Failed to fetch');
@@ -126,6 +137,8 @@ interface World {
   random: () => number;
   /** A new worker over the same storage, as after eviction. */
   respawn(): void;
+  /** Stop the alarm listeners: a due try then waits for the next drain (a browser that deferred the alarm). */
+  unlisten(): void;
 }
 
 function world(): World {
@@ -148,7 +161,7 @@ function world(): World {
       random: () => w.random(),
       onEvent: (e) => events.push({ e, at: clock.now() }),
     });
-    w.jobs.listen();
+    w.unlisten = w.jobs.listen();
   };
   w.respawn();
   return w;
@@ -165,6 +178,31 @@ async function staged(w: World, input: NewCapture = SELECTION, body = 'selected 
 }
 
 const HOUR = 3_600_000;
+
+/** One macrotask turn: every pending store read and write gets to run. */
+const turn = () => new Promise<void>((r) => setTimeout(r, 0));
+
+/**
+ * `p`, once it settles within `turns` macrotask turns; else a failure. A
+ * deadlock shows as this failure, not as the test's timeout.
+ */
+async function within<T>(p: Promise<T>, turns = 500): Promise<T> {
+  let done = false;
+  const settled = p.finally(() => (done = true));
+  for (let i = 0; i < turns && !done; i++) await turn();
+  if (!done) throw new Error(`still waiting after ${turns} turns`);
+  return settled;
+}
+
+/** Hold every request until the returned open() is called. */
+function hold(w: World): () => void {
+  let open!: () => void;
+  w.server.gate = new Promise<void>((r) => (open = r));
+  return () => {
+    w.server.gate = null;
+    open();
+  };
+}
 const posts = (w: World) => w.server.calls.filter((c) => c.path.startsWith('/api/v1/capture/'));
 
 describe('CaptureSubmit policy', () => {
@@ -944,6 +982,62 @@ describe('daily capture limit', () => {
     await expect(w.jobs.submit([b.id])).resolves.toMatchObject({ ok: false, left: 0 });
     w.clock.set(new Date(2026, 11, 13, 0, 1).getTime());
     await expect(w.jobs.submit([b.id])).resolves.toEqual({ ok: true });
+  });
+});
+
+describe('a queued capture: retry and discard', () => {
+  /** A capture whose first try did not reach the server: queued, its next try waiting. */
+  async function waiting(w: World, url = 'https://example.com/w') {
+    const c = await staged(w, { ...SELECTION, url });
+    w.server.mode = 'down';
+    await w.jobs.submit([c.id]);
+    await w.jobs.settled();
+    expect(await w.captures.get(c.id)).toMatchObject({ state: 'queued', error: UNREACHABLE });
+    w.server.mode = 'up';
+    return c;
+  }
+
+  it('retry and discard of it at once while a drain sends another: both settle, the discard first wins', async () => {
+    const w = world();
+    const x = await waiting(w);
+    // A drain holds the queue: it is sending another capture and the server has not answered.
+    const open = hold(w);
+    const y = await staged(w, { ...SELECTION, url: 'https://example.com/y' });
+    await w.jobs.submit([y.id]);
+    const sending = posts(w).length;
+    while (posts(w).length === sending) await turn();
+
+    const d = w.jobs.discard(x.id);
+    const r = w.jobs.retry(x.id);
+    for (let i = 0; i < 20; i++) await turn();
+    open();
+
+    const [dr, rr] = await within(Promise.allSettled([d, r]));
+    expect(dr.status).toBe('fulfilled');
+    expect(rr).toMatchObject({ status: 'rejected', reason: expect.objectContaining({ message: expect.stringMatching(/not found/) }) });
+    expect(await w.captures.get(x.id)).toBeNull();
+    await within(w.jobs.settled());
+    expect((await w.captures.get(y.id))?.state).toBe('sent');
+  });
+
+  it('retry first, then discard, while a drain runs: both settle', async () => {
+    const w = world();
+    const x = await waiting(w);
+    const open = hold(w);
+    const y = await staged(w, { ...SELECTION, url: 'https://example.com/y' });
+    await w.jobs.submit([y.id]);
+    const sending = posts(w).length;
+    while (posts(w).length === sending) await turn();
+
+    const r = w.jobs.retry(x.id);
+    const d = w.jobs.discard(x.id);
+    for (let i = 0; i < 20; i++) await turn();
+    open();
+
+    const [rr, dr] = await within(Promise.allSettled([r, d]));
+    expect(rr.status).not.toBe('pending');
+    expect(dr.status).not.toBe('pending');
+    await within(w.jobs.settled());
   });
 });
 
