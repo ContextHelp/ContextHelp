@@ -113,17 +113,20 @@ func (s *Service) PlaceHold(ctx context.Context, opts PlaceHoldOptions) ([]stora
 }
 
 // ReleaseHold releases the matching active hold(s) the caller's source
-// owns. The access authority owns the holds under its source; the
-// operator owns every other hold, its own and any a third source placed
-// before only the authority could name a source other than the
-// operator's. A hold the other owner holds under the same hold id stays
-// in force. The authority's source is honored only from a context acting
-// for the authority (WithAuthority); any other caller acts as the
-// operator, and asking for the authority's source is refused with
-// ErrNotAuthority before any hold is looked up. An operator release that
-// matches only the authority's holds is refused with ErrHoldAuthority;
-// the authority releasing a hold it no longer holds answers zero, so a
-// replayed obligation does not fail on an operator hold of the same id.
+// owns. With an access authority bound (authorityBound), the authority
+// owns the holds under its source; the operator owns every other hold,
+// its own and any a third source placed before only the authority could
+// name a source other than the operator's. With none bound, no
+// obligation can reach the instance, so the operator owns the holds
+// under the authority's source too. A hold the other owner holds under
+// the same hold id stays in force. The authority's source is honored
+// only from a context acting for the authority (WithAuthority); any
+// other caller acts as the operator, and asking for the authority's
+// source is refused with ErrNotAuthority before any hold is looked up.
+// An operator release that matches only the authority's holds is refused
+// with ErrHoldAuthority; the authority releasing a hold it no longer
+// holds answers zero, so a replayed obligation does not fail on an
+// operator hold of the same id.
 func (s *Service) ReleaseHold(ctx context.Context, opts ReleaseHoldOptions) (int, error) {
 	plan, err := s.planRelease(ctx, opts)
 	if err != nil {
@@ -195,10 +198,11 @@ func (s *Service) planRelease(ctx context.Context, opts ReleaseHoldOptions) (hol
 	if err != nil {
 		return holdRelease{}, fmt.Errorf("release hold: list active: %w", err)
 	}
+	ownsAll := src == defaultOperatorSource && !s.authorityBound()
 	var mine []storage.ObjectHold
 	var others *storage.ObjectHold
 	for i, h := range matched {
-		if holdOwner(h.Source) == src {
+		if ownsAll || holdOwner(h.Source) == src {
 			mine = append(mine, h)
 		} else if others == nil {
 			others = &matched[i]
@@ -218,6 +222,16 @@ func holdOwner(source string) string {
 		return AuthoritySource
 	}
 	return defaultOperatorSource
+}
+
+// authorityBound reports whether an access authority is bound to the
+// instance: its access state is held (WithAuthorityAccess) and
+// sharing.authority.principal and sharing.authority.scope are set. That
+// is when the access guard admits the authority, so only then can a
+// hold under its source be released by obligation.
+func (s *Service) authorityBound() bool {
+	a := s.Cfg.Sharing.Authority
+	return s.authority != nil && a.Principal != "" && a.Scope != ""
 }
 
 // ListHolds lists active holds matching filter.

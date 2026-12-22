@@ -157,7 +157,8 @@ func obligation(t *testing.T, srv *dpkmstest.Server, token, id, kind string) (in
 // erase route and nothing changes; the authority peer releases its hold
 // by obligation (the holds routes are the owner's, which the peer is
 // not); a private instance's owner is the authority only when one is
-// bound; operator holds are placed and released as before.
+// bound, and with none bound releases the authority's hold as the
+// operator; operator holds are placed and released as before.
 func RunHoldAuthoritySuite(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
 	t.Run("an administrator cannot act as the authority", func(t *testing.T) {
 		srv, driver, peer := holdAuthorityServer(t, newDriver)
@@ -255,13 +256,25 @@ func RunHoldAuthoritySuite(t *testing.T, newDriver func(*testing.T) storage.Stor
 					assert.Equal(t, codeNotAuth, errorCode(t, body), "%s %s", rq.method, rq.path)
 				}
 				assertAuthorityUntouched(t, driver, before)
+				if bound {
+					code, body := sendAs(t, srv, "", http.MethodDelete,
+						"/api/v1/holds/"+heldByPeer+"?object_id="+heldObject+"&reason=try", nil)
+					assert.Equal(t, http.StatusForbidden, code, string(body))
+					assert.Len(t, heldBy(t, driver, heldByPeer), 1, "the operator is refused the authority's hold")
+				}
 
 				// The owner reaches the authority's acts only through the
 				// access routes, and only when an authority is bound.
 				code, body := obligation(t, srv, "", "ob-release-private", "release")
+				operatorRelease := "/api/v1/holds/" + heldByPeer + "?object_id=" + heldObject + "&reason=done"
 				if !bound {
 					assert.GreaterOrEqual(t, code, http.StatusBadRequest, "no access routes without an authority: %s", body)
 					assert.Len(t, heldBy(t, driver, heldByPeer), 1)
+					// No authority can release it, so the operator does.
+					code, body = sendAs(t, srv, "", http.MethodDelete, operatorRelease, nil)
+					require.Equal(t, http.StatusOK, code, string(body))
+					assert.JSONEq(t, `{"hold_id":"`+heldByPeer+`","released":1}`, string(body))
+					assert.Empty(t, heldBy(t, driver, heldByPeer))
 					return
 				}
 				require.Equal(t, http.StatusOK, code, string(body))

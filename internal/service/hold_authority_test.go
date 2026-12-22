@@ -8,9 +8,35 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ideacrafterslabs/ctxt/internal/bosaccess"
+	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
+
+// newBoundService is a service over drv with an access authority bound:
+// its access state held, and sharing.authority principal and scope set.
+func newBoundService(t *testing.T, drv storage.StorageDriver) *Service {
+	t.Helper()
+	return newAuthorityService(t, drv, true, "prn_authority",
+		"bos://core.business_scopes/business_scopes_00000000000000000000000001")
+}
+
+// newAuthorityService is a service over drv that holds the access state
+// of an authority or not, with sharing.authority principal and scope as
+// given.
+func newAuthorityService(t *testing.T, drv storage.StorageDriver, held bool, principal, scope string) *Service {
+	t.Helper()
+	cfg := config.Config{Search: config.DefaultSearchConfig()}
+	cfg.Sharing.Authority.Principal, cfg.Sharing.Authority.Scope = principal, scope
+	var opts []Option
+	if held {
+		peer, err := bosaccess.Open(bosaccess.DeclaredProfile("test"), &bosaccess.MemStore{}, nil)
+		require.NoError(t, err)
+		opts = append(opts, WithAuthorityAccess(peer))
+	}
+	return NewWithOptions(drv, nil, nil, nil, "", nil, opts, cfg)
+}
 
 const (
 	authHoldObject = "o-authority-held"
@@ -48,16 +74,18 @@ func auditEvents(t *testing.T, drv storage.StorageDriver, eventType string) []*s
 	return all
 }
 
-// RunHoldAuthority pins that only the access authority acts under its
-// source: a caller that is not the authority cannot release, place or
-// erase as the authority, nor name it as the actor, and nothing changes
-// when it tries; the authority still releases its own hold; operator
-// holds are placed and released by any caller as before.
+// RunHoldAuthority pins that, with an access authority bound, only the
+// authority acts under its source: a caller that is not the authority
+// cannot release, place or erase as the authority, nor name it as the
+// actor, and nothing changes when it tries; the authority still releases
+// its own hold; operator holds are placed and released by any caller as
+// before. With no authority bound, no obligation can release a hold, so
+// the operator releases a hold under the authority's source too.
 func RunHoldAuthority(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
 	fresh := func(t *testing.T) (*Service, storage.StorageDriver) {
 		t.Helper()
 		drv := newDriver(t)
-		svc := New(drv, nil, nil, nil, "", nil)
+		svc := newBoundService(t, drv)
 		seedAuthorityHold(t, svc, drv)
 		return svc, drv
 	}
@@ -248,6 +276,36 @@ func RunHoldAuthority(t *testing.T, newDriver func(*testing.T) storage.StorageDr
 		assert.Empty(t, activeHolds(t, drv, "case-42"))
 	})
 
+	t.Run("with no authority bound the operator releases a hold under the authority's source", func(t *testing.T) {
+		const scope = "bos://core.business_scopes/business_scopes_00000000000000000000000001"
+		for name, unbound := range map[string]func(*testing.T, storage.StorageDriver) *Service{
+			"no authority configured": func(_ *testing.T, drv storage.StorageDriver) *Service { return New(drv, nil, nil, nil, "", nil) },
+			"no access state held": func(t *testing.T, drv storage.StorageDriver) *Service {
+				return newAuthorityService(t, drv, false, "prn_authority", scope)
+			},
+			"no principal": func(t *testing.T, drv storage.StorageDriver) *Service {
+				return newAuthorityService(t, drv, true, "", scope)
+			},
+			"no scope": func(t *testing.T, drv storage.StorageDriver) *Service {
+				return newAuthorityService(t, drv, true, "prn_authority", "")
+			},
+		} {
+			t.Run(name, func(t *testing.T) { operatorReleasesUnbound(t, newDriver, unbound) })
+		}
+	})
+
+	t.Run("with an authority bound the operator is refused a hold with no source key", func(t *testing.T) {
+		svc, drv := fresh(t)
+		_, err := drv.Holds().Place(ownerCtx(), &storage.ObjectHold{
+			ObjectID: authHoldObject, HoldID: "lit-bare", Source: AuthoritySource, Reason: "litigation",
+			PlacedBy: AuthoritySource, PlacedAt: time.Now().UTC(),
+		})
+		require.NoError(t, err)
+		_, err = svc.ReleaseHold(ownerCtx(), ReleaseHoldOptions{HoldID: "lit-bare", Reason: "try"})
+		require.ErrorIs(t, err, ErrHoldAuthority)
+		assert.Len(t, activeHolds(t, drv, "lit-bare"), 1, "it stays in force")
+	})
+
 	t.Run("placing a hold again answers the hold in force", func(t *testing.T) {
 		svc, drv := fresh(t)
 		first := holdOf(t, drv, authHoldID, AuthoritySource)
@@ -274,6 +332,42 @@ func RunHoldAuthority(t *testing.T, newDriver func(*testing.T) storage.StorageDr
 		assert.Empty(t, activeHolds(t, drv, "op-1"))
 		assert.Len(t, activeHolds(t, drv, authHoldID), 1)
 	})
+}
+
+// operatorReleasesUnbound pins that over a service with no authority
+// bound the operator releases holds under the authority's source, with
+// a source key and without one, and still may not act as the authority.
+func operatorReleasesUnbound(t *testing.T, newDriver func(*testing.T) storage.StorageDriver,
+	newService func(*testing.T, storage.StorageDriver) *Service) {
+	t.Helper()
+	drv := newDriver(t)
+	svc := newService(t, drv)
+	seedAuthorityHold(t, svc, drv)
+	_, err := drv.Holds().Place(ownerCtx(), &storage.ObjectHold{
+		ObjectID: authHoldObject, HoldID: "lit-bare", Source: AuthoritySource, Reason: "litigation",
+		PlacedBy: AuthoritySource, PlacedAt: time.Now().UTC(),
+	})
+	require.NoError(t, err, "a hold with no source key")
+
+	_, err = svc.ReleaseHold(ownerCtx(), ReleaseHoldOptions{HoldID: authHoldID, Source: AuthoritySource})
+	require.ErrorIs(t, err, ErrNotAuthority, "the operator still may not act as the authority")
+	assert.Len(t, activeHolds(t, drv, authHoldID), 1)
+
+	for _, opts := range []ReleaseHoldOptions{
+		{HoldID: authHoldID, ObjectID: authHoldObject, Reason: "no authority"},
+		{HoldID: "lit-bare", Reason: "no authority"},
+	} {
+		n, err := svc.ReleaseHold(ownerCtx(), opts)
+		require.NoError(t, err, opts.HoldID)
+		assert.Equal(t, 1, n, opts.HoldID)
+		assert.Empty(t, activeHolds(t, drv, opts.HoldID), opts.HoldID)
+	}
+	rel := auditEvents(t, drv, "hold.released")
+	require.Len(t, rel, 2)
+	for _, e := range rel {
+		assert.Equal(t, "operator", e.Actor)
+		assert.Equal(t, AuthoritySource, e.Payload["source"], "the stored source is kept")
+	}
 }
 
 // assertHoldSources checks the active holds under holdID carry exactly

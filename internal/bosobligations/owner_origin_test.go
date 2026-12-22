@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ideacrafterslabs/ctxt/internal/bosaccess"
 	"github.com/ideacrafterslabs/ctxt/internal/bosobligations"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
@@ -19,8 +20,23 @@ import (
 )
 
 // originReceivers are the owner's and the access authority's receivers
-// over one store.
-func originReceivers(drv storage.StorageDriver) (owner, authority *bosobligations.Receiver) {
+// over one store, on an instance with the authority bound (its access
+// state held, sharing.authority principal and scope set): the holds
+// under its source are then the authority's alone to release.
+func originReceivers(t *testing.T, drv storage.StorageDriver) (owner, authority *bosobligations.Receiver) {
+	t.Helper()
+	peer, err := bosaccess.Open(bosaccess.DeclaredProfile("test"), &bosaccess.MemStore{}, nil)
+	require.NoError(t, err)
+	cfg := config.Config{}
+	cfg.Sharing.Authority.Principal = "prn_authority"
+	cfg.Sharing.Authority.Scope = "bos://core.business_scopes/business_scopes_00000000000000000000000001"
+	svc := service.NewWithOptions(drv, nil, nil, nil, "", nil, []service.Option{service.WithAuthorityAccess(peer)}, cfg)
+	return bosobligations.NewOwnerReceiver(svc), bosobligations.NewReceiver(svc)
+}
+
+// unboundReceivers are the owner's and the authority's receivers over
+// one store, on an instance with no access authority bound.
+func unboundReceivers(drv storage.StorageDriver) (owner, authority *bosobligations.Receiver) {
 	svc := service.NewWithOptions(drv, nil, nil, nil, "", nil, nil, config.Config{})
 	return bosobligations.NewOwnerReceiver(svc), bosobligations.NewReceiver(svc)
 }
@@ -48,7 +64,7 @@ func TestOwnerObligationIsTheOperators(t *testing.T) {
 func RunOwnerObligationIsTheOperators(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
 	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
 	drv := newDriver(t)
-	owner, _ := originReceivers(drv)
+	owner, _ := originReceivers(t, drv)
 	const erased, held = "https://example.com/owner-erased", "https://example.com/owner-held"
 	seedSubject(t, drv, "o-owner-erased", erased)
 	seedSubject(t, drv, "o-owner-held", held)
@@ -101,7 +117,7 @@ func TestOwnerReleaseOfAuthorityHoldRefused(t *testing.T) {
 func RunOwnerReleaseOfAuthorityHoldRefused(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
 	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
 	drv := newDriver(t)
-	owner, authority := originReceivers(drv)
+	owner, authority := originReceivers(t, drv)
 	const mine, legal = "https://example.com/release-mine", "https://example.com/release-legal"
 	seedSubject(t, drv, "o-release-mine", mine)
 	seedSubject(t, drv, "o-release-legal", legal)
@@ -135,6 +151,39 @@ func RunOwnerReleaseOfAuthorityHoldRefused(t *testing.T, newDriver func(*testing
 	require.NoError(t, err)
 }
 
+// With no access authority bound no obligation of the authority can
+// reach the instance, so the owner releases the holds under its source
+// too: a hold stored under it is not left in force for good.
+func TestOwnerReleasesAuthorityHoldWhenNoneBound(t *testing.T) {
+	RunOwnerReleasesAuthorityHoldWhenNoneBound(t, storageutil.NewTestDriver)
+}
+
+func RunOwnerReleasesAuthorityHoldWhenNoneBound(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	drv := newDriver(t)
+	owner, authority := unboundReceivers(drv)
+	const mine, legal = "https://example.com/unbound-mine", "https://example.com/unbound-legal"
+	seedSubject(t, drv, "o-unbound-mine", mine)
+	seedSubject(t, drv, "o-unbound-legal", legal)
+
+	_, code, err := owner.Apply(ctx, obligation("ob-unbound-mine", bosobligations.KindHold, "lh-2", mine))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, code)
+	_, code, err = authority.Apply(ctx, obligation("ob-unbound-legal", bosobligations.KindHold, "lh-2", legal))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, code)
+
+	st, code, err := owner.Apply(ctx, obligation("ob-unbound-release", bosobligations.KindRelease, "lh-2", mine, legal))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, bosobligations.StateApplied, st.State)
+	for _, subj := range []string{mine, legal} {
+		holds, err := drv.Holds().ListActiveBySourceKey(ctx, subj)
+		require.NoError(t, err)
+		assert.Empty(t, holds, "%s: released", subj)
+	}
+}
+
 // The owner's obligation ids and the access authority's are two id
 // spaces: an id one takes is free for the other, the other's body is
 // never refused as a reuse, and the authority's status shows only what
@@ -146,7 +195,7 @@ func TestOwnerAndAuthorityObligationIDsApart(t *testing.T) {
 func RunOwnerAndAuthorityObligationIDsApart(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
 	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
 	drv := newDriver(t)
-	owner, authority := originReceivers(drv)
+	owner, authority := originReceivers(t, drv)
 	const ownerSubj, authSubj = "https://example.com/ids-owner", "https://example.com/ids-authority"
 	seedSubject(t, drv, "o-ids-owner", ownerSubj)
 	seedSubject(t, drv, "o-ids-authority", authSubj)
