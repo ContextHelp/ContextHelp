@@ -242,6 +242,25 @@ describe('kind tabs', () => {
     expect(classesOf(on)).toContain('group-data-[variant=default]/tabs-list:h-full');
     expect(classesOf(on)).toContain('forced-colors:group-data-[variant=default]/tabs-list:data-[state=active]:border-b-[Highlight]');
   });
+
+  // The raised fill on the list is too faint to show the state alone (under 3:1, see the
+  // token contrast tests): the label shows it, in ink and semibold; the others muted, regular.
+  it('the selected tab is told apart by its label, not by its fill alone', async () => {
+    const { container } = render(
+      <Tabs defaultValue="a">
+        <TabsList>
+          <TabsTrigger value="a">Page</TabsTrigger>
+          <TabsTrigger value="b">Selection</TabsTrigger>
+        </TabsList>
+      </Tabs>,
+    );
+    const [on, off] = screen.getAllByRole('tab');
+    expect(on.getAttribute('aria-selected')).toBe('true');
+    expect(await restingOn(on, container, 'color')).toBe('var(--foreground)');
+    expect(await restingOn(off, container, 'color')).toBe('var(--muted-foreground)');
+    expect(await restingOn(on, container, 'font-weight')).toBe('var(--font-weight-semibold)');
+    expect(await restingOn(off, container, 'font-weight')).toBe('var(--font-weight-normal)');
+  });
 });
 
 describe('checkbox and radio', () => {

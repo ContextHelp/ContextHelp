@@ -213,10 +213,16 @@ describe.each(SCHEMES)('state fills, %s theme', (scheme: Scheme) => {
     expect(new Set(values).size).toBe(FILLS.length);
   });
 
-  // A hovered tab beside the selected one: the two fills are told apart.
-  const apart = contrast(rgb(hex(vars, '--accent')), rgb(hex(vars, '--raised')));
-  it(`hover apart from raised: --accent on --raised ${ratio(apart)} (>= 1.05)`, () => {
-    expect(apart).toBeGreaterThanOrEqual(1.05);
+  // The selected kind tab rests on --raised in a --muted list, as drawn: under the 3:1 a
+  // state shown by a fill alone needs (WCAG 1.4.11). So the fill is not what shows it: the
+  // label does, in --foreground and semibold against the others' --muted-foreground at
+  // regular weight (states.test), each label readable on its own fill.
+  it.each([
+    ['selected label: --foreground on --raised', '--foreground', '--raised'],
+    ['other labels: --muted-foreground on --muted', '--muted-foreground', '--muted'],
+    ['other labels hovered: --muted-foreground on --accent', '--muted-foreground', '--accent'],
+  ])(`%s passes ${TEXT}:1`, (_, fg, bg) => {
+    expect(contrast(rgb(hex(vars, fg)), rgb(hex(vars, bg)))).toBeGreaterThanOrEqual(TEXT);
   });
 
   const step = contrast(rgb(hex(vars, '--accent')), rgb(hex(vars, '--accent-pressed')));
