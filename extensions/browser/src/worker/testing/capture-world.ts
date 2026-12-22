@@ -5,7 +5,7 @@
  */
 import { createFakeAlarms, createFakeClock, createMemoryStorageAdapter, type FakeClock } from '@exo/testing';
 import { createApiClient } from '../../api/client';
-import type { Embedding } from '../../assist/related';
+import type { Embedding } from '../../assist/suggest';
 import type { ExtractKind, ExtractResult, SelectionPeek } from '../../content/protocol';
 import { createCaptureJobs, type CaptureJobs } from '../../jobs/registry';
 import { createCaptureStore, type CaptureStore, type Stance } from '../../models/captures';

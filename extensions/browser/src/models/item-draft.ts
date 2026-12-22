@@ -5,7 +5,7 @@
  * within them where it can (it cuts long text) so one long item never costs
  * the user the batch.
  */
-import type { Embedding } from '../assist/related';
+import type { Embedding } from '../assist/suggest';
 import type { Stance } from './captures';
 import { codePoints, utf8Bytes } from './selection-draft';
 

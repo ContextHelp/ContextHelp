@@ -354,18 +354,6 @@ export interface TagSummary {
   count?: number;
 }
 
-/** POST /api/v1/related: a draft's URL, mentions and, when allowed, title and content. */
-export interface RelatedDraftRequest {
-  url: string;
-  title?: string;
-  content?: string;
-  mentions?: string[];
-  profile?: string;
-  limit?: number;
-  /** The server runs no hosted embedder on this draft's text (similar leg skipped). */
-  no_hosted_embedding?: boolean;
-}
-
 /** Which backend a draft would reach: suggest `model`, or the related/seen-before `embedding`. */
 export type BackendKind = 'none' | 'local' | 'hosted';
 
@@ -378,22 +366,6 @@ export interface SuggestDraftRequest {
   limit?: number;
   /** The server sends this draft to no hosted model; a local one is unaffected. */
   no_hosted_model?: boolean;
-}
-
-export interface RelatedDraftRow {
-  object_id: string;
-  title: string;
-  type: string;
-  created_at: string;
-  reason: 'same_source' | 'shared_mention' | 'similar';
-  /** The owner's own stance, null when none; absent on a restricted caller's rows. */
-  stance?: Stance | null;
-}
-
-export interface RelatedDraftResponse {
-  data: RelatedDraftRow[];
-  seen_before: { object_id: string; captured_at: string; count: number } | null;
-  embedding: BackendKind;
 }
 
 /** One suggestion: a tag label as stored, or `@ns.name`. */

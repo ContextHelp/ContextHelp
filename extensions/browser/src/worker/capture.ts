@@ -39,7 +39,7 @@ import { LimitReached, PickerIdle, type CaptureMeta, type CaptureRequest, type C
 import { isValidMention } from '../hint';
 import { REPO_PIPELINE, routePipeline } from '../services/pipeline';
 import { fingerprint, isCapturable, sourceKey } from '../url/normalize';
-import type { Embedding } from '../assist/related';
+import type { Embedding } from '../assist/suggest';
 import type { ItemsDraft, StagedItems } from '../models/item-draft';
 import { checkConfirmed, checkItemsDraft, itemInputs } from './items';
 import { readRules, readServer, type ApiServiceDeps } from './api';

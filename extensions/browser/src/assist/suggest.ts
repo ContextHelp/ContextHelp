@@ -9,6 +9,9 @@ import type { BackendKind, SuggestionFeedback } from '../api/types';
 
 export type { BackendKind, SuggestionFeedback };
 
+/** The server's embedder kind for draft content (ADR-092 rule 18). */
+export type Embedding = BackendKind;
+
 /** Longest typed token (after the sigil) sent as `?q`; a longer one is not sent. */
 export const PREFIX_MAX_CHARS = 64;
 /** Rows asked per suggest request. */

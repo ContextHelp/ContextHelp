@@ -4,7 +4,7 @@
 import { createApiClient } from '../api/client';
 import type { OutboundRules } from '../models/outbound';
 import { SettingsUnavailable } from '../models/settings';
-import { EmbeddingKinds } from '../worker/related';
+import { EmbeddingKinds } from '../worker/embedding-kinds';
 import { SuggestWorker, type SuggestTab } from './suggest-worker';
 
 // The hosted decision, real unless a test flips it (a server opted in to hosted).

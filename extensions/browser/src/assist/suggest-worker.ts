@@ -8,7 +8,7 @@ import { redact, userRules } from '../redact/redact';
 import { presetRules, strongest } from '../redact/presets';
 import { hasCredentialQueryKey, normalizeUrl } from '../url/normalize';
 import { capturableUrl } from '../worker/capture';
-import type { EmbeddingKinds } from '../worker/related';
+import type { EmbeddingKinds } from '../worker/embedding-kinds';
 import {
   PREFIX_MAX_CHARS,
   SUGGEST_LIMIT,
@@ -39,7 +39,7 @@ export interface SuggestWorkerDeps {
   lookupsEnabled(): Promise<boolean>;
   /** The tab's URL, title and window kind, from the browser. Rejects for a closed tab. */
   tab(tabId: number): Promise<SuggestTab>;
-  /** The embedder kind per server, shared with the related worker: every answer sets it. */
+  /** The worker's embedder kind per server: every answer sets it. */
   embeddings: EmbeddingKinds;
   /**
    * The profile on `serverUrl` (empty: none): the session's pick made on
@@ -88,8 +88,8 @@ function mentionQuery(query: string): string {
  * `no_hosted_model` while the server is not opted in to hosted
  * (`refusesHosted`). The model each `GET` reports is kept per
  * server so a page can say why; the embedder each answer reports goes to
- * the EmbeddingKinds shared with the related worker, which decides from it
- * whether a draft's title and typed text are sent to related.
+ * the worker's EmbeddingKinds, which the question before more than 50
+ * items shows.
  */
 export class SuggestWorker implements SuggestService {
   private readonly models = new Map<string, Backends['model']>();

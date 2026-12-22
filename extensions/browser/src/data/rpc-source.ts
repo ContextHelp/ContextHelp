@@ -1,6 +1,5 @@
 import type { MessageBus } from '@exo/types';
 import type { Profile } from '../api/types';
-import { relatedService, type RelatedService } from '../assist/related';
 import type { Capture } from '../models/captures';
 import { apiService } from '../services/api';
 import { NotImplemented, captureService, type CaptureService } from '../services/contracts';
@@ -25,8 +24,6 @@ export interface RpcSourceDeps {
   api?: Pick<ApiService, 'isOwner'>;
   /** The worker's connection test (settings service). */
   testConnection?(): Promise<ConnectionState>;
-  /** The worker's related service proxy. */
-  related?: RelatedService;
   /** The worker's session service proxy: the active profile. */
   session?: SessionService;
   /** The worker's settings service proxy, for "make default". */
@@ -113,7 +110,6 @@ export function createRpcSource({
   profiles,
   api,
   testConnection,
-  related,
   session,
   settings,
   settingsChanged,
@@ -160,7 +156,6 @@ export function createRpcSource({
           uiLink: () => page.uiLink(),
         }
       : {}),
-    ...(related ? { related: { forDraft: (r) => related.forDraft(r) } } : {}),
     ...(testConnection ? { connection: { test: () => testConnection() } } : {}),
     ...(api ? { caller: { isOwner: () => api.isOwner() } } : {}),
     search: (q, params) => knowledge.search(q, params),
@@ -213,7 +208,6 @@ export function createWorkerSource(
     profiles: () => api.profiles(),
     api,
     testConnection: () => settings.testConnection(),
-    related: relatedService.get(),
     session: sessionService.get(),
     settings,
     ...(settingsChanged ? { settingsChanged } : {}),

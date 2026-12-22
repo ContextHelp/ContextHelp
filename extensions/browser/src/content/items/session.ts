@@ -14,7 +14,7 @@
  * sidebar's "all on this page", an extension page click) is the other way
  * in. Draws nothing itself: capture mode renders the outlines and the bar.
  */
-import type { Embedding } from '../../assist/related';
+import type { Embedding } from '../../assist/suggest';
 import { CONFIRM_ITEMS_ABOVE, ITEM_FIELDS, itemsOffText, type ItemField } from '../../models/item-draft';
 import type { PageCaptureService } from '../../services/page-capture';
 import type { Stance } from '../../ui/stance';

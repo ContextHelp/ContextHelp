@@ -23,7 +23,6 @@ import { captureService } from '../services/contracts';
 import { pendingService } from '../services/pending';
 import { pageCaptureService } from '../services/page-capture';
 import { sessionService } from '../services/session';
-import { relatedService } from '../assist/related';
 import { suggestService } from '../assist/suggest';
 import { EVENT_STREAM_PORT } from './ports';
 import {
@@ -339,68 +338,6 @@ describe('worker start: services', () => {
     const suggest = suggestService.get({ bus: busFrom(OPTIONS_PAGE, 'options'), timeoutMs: 500 });
     // Answered by the worker itself: an empty token is never sent.
     await expect(suggest.prefix({ tabId: 3, sigil: '#', query: '' })).resolves.toBeNull();
-  });
-});
-
-describe('worker start: one embedder kind for suggest and related (ADR-092 rule 18)', () => {
-  const page = () => ({
-    suggest: suggestService.get({ bus: busFrom(OPTIONS_PAGE, 'options'), timeoutMs: 2_000 }),
-    related: relatedService.get({ bus: busFrom(OPTIONS_PAGE, 'options'), timeoutMs: 2_000 }),
-  });
-  const DRAFT = { tabId: 3, content: 'my typed note' };
-  let kind = 'hosted';
-
-  beforeEach(async () => {
-    kind = 'hosted';
-    serverAnswer = (path) =>
-      path === '/api/v1/related'
-        ? { data: [], seen_before: null, embedding: kind }
-        : path.startsWith('/api/v1/suggest/')
-          ? { data: [], model: 'none', embedding: kind }
-          : {};
-    fake.chrome.tabs.get.mockResolvedValue({ id: 3, url: 'https://example.com/a', title: 'A post', incognito: false } as never);
-    await optionsPage().update({ serverUrl: 'http://127.0.0.1:8080', token: TOKEN, lookupsEnabled: true });
-  });
-
-  it('a suggest GET naming hosted: related sends no title and no typed text, and asks no kind probe', async () => {
-    const { suggest, related } = page();
-    await suggest.prefix({ tabId: 3, sigil: '#', query: 'go' });
-    sent.length = 0;
-    await expect(related.forDraft(DRAFT)).resolves.toMatchObject({ status: 'ok', draftSent: false, withheld: 'hosted' });
-    expect(sent).toEqual([
-      { method: 'POST', url: '/api/v1/related', body: { url: 'https://example.com/a', limit: 5, no_hosted_embedding: true } },
-    ]);
-  });
-
-  it('a suggest POST naming local: related sends the title and typed text; a later GET naming hosted stops them', async () => {
-    const { suggest, related } = page();
-    kind = 'local';
-    await suggest.draft({ tabId: 3 });
-    sent.length = 0;
-    await expect(related.forDraft(DRAFT)).resolves.toMatchObject({ status: 'ok', draftSent: true });
-    expect(sent).toEqual([
-      {
-        method: 'POST',
-        url: '/api/v1/related',
-        body: { url: 'https://example.com/a', title: 'A post', content: 'my typed note', limit: 5, no_hosted_embedding: true },
-      },
-    ]);
-    kind = 'hosted';
-    await suggest.prefix({ tabId: 3, sigil: '@', query: 'ada' });
-    sent.length = 0;
-    await expect(related.forDraft(DRAFT)).resolves.toMatchObject({ draftSent: false, withheld: 'hosted' });
-    expect(sent[0].body).toEqual({ url: 'https://example.com/a', limit: 5, no_hosted_embedding: true });
-  });
-
-  it('the kind related learned is the one the suggest answers show', async () => {
-    const { suggest, related } = page();
-    // The probe and the related answer say local; a suggest answer silent on the kind shows it.
-    kind = 'local';
-    await related.forDraft(DRAFT);
-    serverAnswer = () => ({ data: [], model: 'none' });
-    await expect(suggest.prefix({ tabId: 3, sigil: '#', query: 'go' })).resolves.toMatchObject({
-      backends: { model: 'none', embedding: 'local' },
-    });
   });
 });
 

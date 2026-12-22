@@ -1,6 +1,5 @@
 import type { EntitySummary, Job, KnowledgeObject, Profile } from '../../api/types';
 import type { PendingView } from '../../services/pending';
-import type { RelatedAnswer } from '../../assist/related';
 import type {
   CaptureSummary,
   ConnectionState,
@@ -25,8 +24,6 @@ export interface FakeSource extends KnowledgeSource {
   calls: string[];
   /** Simulate a change made elsewhere (another page, the worker). */
   emit(change: SourceChange): void;
-  /** What related answers from now on. */
-  setRelated(answer: RelatedAnswer): void;
 }
 
 export function object(id: string, extra: Partial<KnowledgeObject> = {}): KnowledgeObject {
@@ -83,8 +80,6 @@ export interface FakeData {
   owner?: boolean;
   /** The pending captures of every tab; null: none; absent: the source has no pending service. */
   pending?: PendingView | null;
-  /** What the related read answers; absent (and not failing): the source has no related read. */
-  related?: RelatedAnswer;
   /** Methods that throw NotSupported, by name (`search`, `entities.backlinks`, …). */
   unsupported?: string[];
   /** Methods that reject with the given error, by name (`captures.recent`, …). */
@@ -121,19 +116,6 @@ export function fakeSource(data: FakeData = {}): FakeSource {
   return {
     calls,
     emit: (c) => listeners.forEach((l) => l(c)),
-    setRelated: (a) => void (data.related = a),
-    ...(data.related || (data.failing && 'related' in data.failing)
-      ? {
-          related: {
-            forDraft: (r) =>
-              call(
-                'related',
-                `tab=${r.tabId} mentions=${(r.mentions ?? []).join(',')} content=${r.content ?? ''}`,
-                () => data.related!,
-              ),
-          },
-        }
-      : {}),
     search: (q, p: SearchParams) =>
       call('search', `${q} profile=${p.profile ?? ''} cursor=${p.cursor ?? ''}`, () => {
         const all = data.resultsByQuery?.[q] ?? data.results?.[p.profile ?? ''] ?? [];

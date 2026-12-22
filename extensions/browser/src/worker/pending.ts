@@ -4,7 +4,7 @@ import { originOf, type Capture, type CaptureStore } from '../models/captures';
 import type { Sitting, SittingStore } from '../models/sittings';
 import { LimitReached } from '../services/contracts';
 import type { CarryInput, Confirmed, PendingCapture, PendingScope, PendingService, PendingView } from '../services/pending';
-import type { Embedding } from '../assist/related';
+import type { Embedding } from '../assist/suggest';
 import type { UnstageItemsDraft } from '../models/item-draft';
 import { checkConfirmed, checkUnstageDraft } from './items';
 import type { PageSender } from './page-staging';

@@ -4,7 +4,7 @@
  * and sends or discards them; content scripts never reach this service.
  */
 import { defineService } from '@exo/messaging';
-import type { Embedding } from '../assist/related';
+import type { Embedding } from '../assist/suggest';
 import type { CaptureKind, Stance } from '../models/captures';
 
 /** A pending capture as the sidebar lists it. */
