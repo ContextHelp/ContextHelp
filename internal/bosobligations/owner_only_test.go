@@ -23,7 +23,7 @@ import (
 // refusal names nothing.
 func TestOwnerObligationRefusesOtherCallers(t *testing.T) {
 	drv := storageutil.NewTestDriver(t)
-	owner, _ := originReceivers(drv)
+	owner, _ := originReceivers(t, drv)
 	const subj = "https://example.com/owner-only"
 	seedSubject(t, drv, "oo-1", subj)
 	require.NoError(t, drv.PageNotes().Put(context.Background(), storage.PageNote{Key: subj, Note: "owner note", Version: 1, UpdatedAt: time.Now()}, ""))

@@ -37,7 +37,7 @@ func TestReleaseUnderSharedHoldIDFreesOnlyOwn(t *testing.T) {
 func RunReleaseUnderSharedHoldIDFreesOnlyOwn(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
 	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
 	drv := newDriver(t)
-	owner, authority := originReceivers(drv)
+	owner, authority := originReceivers(t, drv)
 	const both, mine = "https://example.com/shared-both", "https://example.com/shared-mine"
 	seedSubject(t, drv, "o-shared-both", both)
 	seedSubject(t, drv, "o-shared-mine", mine)

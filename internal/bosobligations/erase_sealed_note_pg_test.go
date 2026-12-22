@@ -96,6 +96,10 @@ func TestOwnerReleaseOfAuthorityHoldRefused_Postgres(t *testing.T) {
 	RunOwnerReleaseOfAuthorityHoldRefused(t, freshPostgres)
 }
 
+func TestOwnerReleasesAuthorityHoldWhenNoneBound_Postgres(t *testing.T) {
+	RunOwnerReleasesAuthorityHoldWhenNoneBound(t, freshPostgres)
+}
+
 func TestOwnerAndAuthorityObligationIDsApart_Postgres(t *testing.T) {
 	RunOwnerAndAuthorityObligationIDsApart(t, freshPostgres)
 }

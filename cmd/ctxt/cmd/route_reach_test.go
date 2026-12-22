@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
+	"github.com/ideacrafterslabs/ctxt/internal/bosaccess"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -46,24 +47,43 @@ func TestHoldCommands_AgainstInstance(t *testing.T) {
 	assert.Contains(t, out, "No active holds.")
 }
 
-// hold release names no source, so it acts as the operator: a hold the
-// access authority placed is refused and stays in force.
-func TestHoldRelease_AuthorityHoldStays(t *testing.T) {
-	db := setupTestDB(t)
-	seedObj(t, db, &storage.KnowledgeObject{ID: "obj_bos_held", Status: "active", RawContent: "kept for counsel", TextContent: "kept for counsel"})
-	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
-	_, err := db.Driver.Holds().Place(ctx, &storage.ObjectHold{
-		ObjectID: "obj_bos_held", HoldID: "lit-bos", Source: "bos", Reason: "litigation", PlacedBy: "bos", PlacedAt: time.Now().UTC(),
-	})
-	require.NoError(t, err)
+// hold release names no source, so it acts as the operator. With an
+// access authority bound, a hold under the authority's source is the
+// authority's: the release is refused (exit 5) and the hold stays in
+// force. With none bound, no obligation can release it, so the operator
+// does.
+func TestHoldRelease_AuthorityHold(t *testing.T) {
+	for name, bound := range map[string]bool{"authority bound": true, "no authority bound": false} {
+		t.Run(name, func(t *testing.T) {
+			var opts []dpkmstest.Option
+			if bound {
+				peer, err := bosaccess.Open(bosaccess.DeclaredProfile("test"), &bosaccess.MemStore{}, nil)
+				require.NoError(t, err)
+				opts = append(opts, dpkmstest.WithAuthority(peer), dpkmstest.WithAuthorityBinding("prn_authority",
+					"bos://core.business_scopes/business_scopes_00000000000000000000000001"))
+			}
+			db := setupTestDB(t, opts...)
+			seedObj(t, db, &storage.KnowledgeObject{ID: "obj_bos_held", Status: "active", RawContent: "kept for counsel", TextContent: "kept for counsel"})
+			ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+			_, err := db.Driver.Holds().Place(ctx, &storage.ObjectHold{
+				ObjectID: "obj_bos_held", HoldID: "lit-bos", Source: "bos", Reason: "litigation", PlacedBy: "bos", PlacedAt: time.Now().UTC(),
+			})
+			require.NoError(t, err)
 
-	out, err := db.exec("hold", "release", "--hold-id", "lit-bos", "--object", "obj_bos_held", "--reason", "matter closed")
-	require.Error(t, err, out)
-	assert.Equal(t, 5, ExitCodeFor(err), "a refused release exits 5: %v", err)
-
-	active, err := db.Driver.Holds().ListAllActive(ctx, storage.HoldFilter{HoldID: "lit-bos"})
-	require.NoError(t, err)
-	assert.Len(t, active, 1, "the authority's hold stays in force")
+			out, err := db.exec("hold", "release", "--hold-id", "lit-bos", "--object", "obj_bos_held", "--reason", "matter closed")
+			active, lerr := db.Driver.Holds().ListAllActive(ctx, storage.HoldFilter{HoldID: "lit-bos"})
+			require.NoError(t, lerr)
+			if !bound {
+				require.NoError(t, err, out)
+				assert.Contains(t, out, "Released 1 hold(s) for lit-bos")
+				assert.Empty(t, active, "the operator released it")
+				return
+			}
+			require.Error(t, err, out)
+			assert.Equal(t, 5, ExitCodeFor(err), "a refused release exits 5: %v", err)
+			assert.Len(t, active, 1, "the authority's hold stays in force")
+		})
+	}
 }
 
 // The CLI cannot store or change an object labelled as an access
