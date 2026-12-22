@@ -137,10 +137,11 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 		}
 	}
 	// Again once stored: a note a concurrent writer stored plain in
-	// between is sealed too.
-	if err := s.SealPageNotesFor(ctx, []storage.KnowledgeObject{*obj}); err != nil {
-		return nil, fmt.Errorf("capture to inbox: %w", err)
-	}
+	// between is sealed too. The object is stored, so the capture is
+	// answered stored and announced whatever this meets, as on the raw
+	// path. A note left plain is sealed by the owner's next read or set
+	// of it. The warning names no page and carries no error text.
+	s.lateSealPageNotes(ctx, "capture to inbox", obj)
 
 	_ = s.Bus.Publish(ctx, kitbus.NewEvent(events.TopicInboxCaptured, "service.inbox", obj))
 	return obj, nil
