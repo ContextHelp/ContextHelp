@@ -1207,11 +1207,18 @@ func (s *Service) DeleteObject(ctx context.Context, id string) error {
 }
 
 // DeleteObjectOrphans is DeleteObject returning the orphan blobs instead
-// of logging them. A hold on the object or on an entity page it fed
-// refuses the delete before anything is deleted. Once the object is gone,
+// of logging them. Deleting an authority record is a change: only a
+// context acting for the access authority deletes one, and any other
+// caller is refused (refuseAuthorityRecordByID) before its holds are
+// read, hold or no hold, with an authority bound or not. A hold on the
+// object or on an entity page it fed refuses the delete before anything
+// is deleted. Once the object is gone,
 // a page that cannot be rewritten is logged and the other pages are still
 // retracted: the delete itself has succeeded.
 func (s *Service) DeleteObjectOrphans(ctx context.Context, id string) ([]blob.Orphan, error) {
+	if err := s.refuseAuthorityRecordByID(ctx, id); err != nil {
+		return nil, err
+	}
 	pages, err := s.pagesFedBy(ctx, id)
 	if err != nil {
 		return nil, err

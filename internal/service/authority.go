@@ -88,6 +88,22 @@ func refuseAuthorityErasure(ctx context.Context, sourceKey string, roots []*stor
 	return nil
 }
 
+// refuseDerivedAuthorityRecords refuses (ErrNotAuthority) a caller that
+// is not the access authority erasing closure, the objects derived from
+// roots, when one of them is an authority record: deleting a record is a
+// change only the authority makes.
+func (s *Service) refuseDerivedAuthorityRecords(ctx context.Context, closure []string, roots map[string]bool) error {
+	for _, id := range closure {
+		if roots[id] {
+			continue
+		}
+		if err := s.refuseAuthorityRecordByID(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // refuseAuthorityRecordByID refuses (ErrNotAuthority) a caller that is
 // not the access authority changing object id when it is an authority
 // record. The object is looked up as the caller sees it; one it does

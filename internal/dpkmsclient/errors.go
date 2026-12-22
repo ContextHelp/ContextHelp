@@ -86,6 +86,18 @@ type RemoteError struct {
 	RetryAfter time.Duration
 }
 
+// CodeNotAuthority is the dpkms error code of the 403 a caller gets for
+// acting as the access authority without being it: under its source, or
+// on one of its records (internal/server/http mirrors it). It refuses
+// that one request; the caller's other requests are unaffected.
+const CodeNotAuthority = "NOT_AUTHORITY"
+
+// IsNotAuthority reports whether err is dpkms's NOT_AUTHORITY refusal.
+func IsNotAuthority(err error) bool {
+	var re *RemoteError
+	return errors.As(err, &re) && re.Code == CodeNotAuthority
+}
+
 // RetryAfterOf is the Retry-After of a 429 or 503 answer in err's
 // chain; false for any other error or when the server sent none.
 func RetryAfterOf(err error) (time.Duration, bool) {

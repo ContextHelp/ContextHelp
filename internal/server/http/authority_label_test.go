@@ -15,11 +15,11 @@ import (
 )
 
 // RunAuthorityLabelSuite pins over REST that only the access authority
-// stores or changes an object labelled as one of its records (source
-// "bos", a bos:// source key): an administrator key, and a peer that is
-// not the authority, are refused 403 NOT_AUTHORITY on every create and
-// change route and nothing is stored or changed; a plain source is
-// stored as before.
+// stores, changes or deletes an object labelled as one of its records
+// (source "bos", a bos:// source key): an administrator key, and a peer
+// that is not the authority, are refused 403 NOT_AUTHORITY on every
+// create, change and delete route, with or without a hold, and nothing
+// is stored, changed or deleted; a plain source is stored as before.
 func RunAuthorityLabelSuite(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
 	srv, driver, _ := holdAuthorityServer(t, newDriver)
 	admin := srv.Token(dpkmstest.RoleAdmin)
@@ -71,6 +71,7 @@ func RunAuthorityLabelSuite(t *testing.T, newDriver func(*testing.T) storage.Sto
 		refused(t, admin, http.MethodPut, obj+"/expiry", map[string]any{"ttl": "1h"})
 		refused(t, admin, http.MethodDelete, obj+"/expiry", nil)
 		refused(t, admin, http.MethodPost, obj+"/reprocess", map[string]any{"step": "entity_extractor"})
+		refused(t, admin, http.MethodDelete, obj, nil)
 		refused(t, admin, http.MethodDelete, "/api/v1/objects/by-source?source_key="+heldKey+"&tombstone=true", nil)
 		erased, err := driver.Tombstones().Exists(ownerCtx(), heldKey)
 		require.NoError(t, err)
@@ -78,6 +79,18 @@ func RunAuthorityLabelSuite(t *testing.T, newDriver func(*testing.T) storage.Sto
 		got, err := driver.Objects().Get(ownerCtx(), heldObject)
 		require.NoError(t, err)
 		assert.Equal(t, before.Version, got.Version, "the record is unchanged")
+	})
+
+	t.Run("deleting a record is refused with or without a hold", func(t *testing.T) {
+		obj := "/api/v1/objects/" + heldObject
+		refused(t, admin, http.MethodDelete, obj, nil)
+		code, out := sendAs(t, srv, admin, http.MethodPost, "/api/v1/holds", map[string]any{
+			"object_id": heldObject, "hold_id": "op-review", "reason": "review",
+		})
+		require.Equal(t, http.StatusCreated, code, string(out))
+		refused(t, admin, http.MethodDelete, obj, nil)
+		_, err := driver.Objects().Get(ownerCtx(), heldObject)
+		require.NoError(t, err, "the record is not deleted")
 	})
 
 	t.Run("a plain source is stored as before", func(t *testing.T) {

@@ -165,6 +165,72 @@ func RunAuthorityLabel(t *testing.T, newDriver func(*testing.T) storage.StorageD
 		assert.Nil(t, got.ExpiresAt)
 	})
 
+	t.Run("deleting an authority record is a change only the authority makes", func(t *testing.T) {
+		for name, newSvc := range map[string]func(*testing.T, storage.StorageDriver) *Service{
+			"bound":   newBoundService,
+			"unbound": func(_ *testing.T, drv storage.StorageDriver) *Service { return New(drv, nil, nil, nil, "", nil) },
+		} {
+			t.Run(name, func(t *testing.T) {
+				drv := newDriver(t)
+				svc := newSvc(t, drv)
+				seedAuthorityRecord(t, drv)
+				require.ErrorIs(t, svc.DeleteObject(ownerCtx(), labelRecordID), ErrNotAuthority, "no hold")
+				_, err := svc.DeleteObjectOrphans(ownerCtx(), labelRecordID)
+				require.ErrorIs(t, err, ErrNotAuthority, "no hold, orphans entry")
+
+				for _, src := range []string{"operator", AuthoritySource} {
+					_, err := drv.Holds().Place(ownerCtx(), &storage.ObjectHold{
+						ObjectID: labelRecordID, HoldID: "h-" + src, Source: src, Reason: "review",
+						PlacedBy: src, PlacedAt: time.Now().UTC(),
+					})
+					require.NoError(t, err)
+					err = svc.DeleteObject(ownerCtx(), labelRecordID)
+					require.ErrorIs(t, err, ErrNotAuthority, "held under "+src)
+					assert.NotErrorIs(t, err, storage.ErrObjectHeld, "answered as the authority's record, hold or no hold")
+				}
+				_, err = drv.Objects().Get(ownerCtx(), labelRecordID)
+				require.NoError(t, err, "the record is not deleted")
+
+				// Erasure by key agrees: refused, bound or not.
+				_, err = svc.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: labelRecordKey})
+				require.ErrorIs(t, err, ErrNotAuthority, "erase by key")
+				assert.Equal(t, []string{labelRecordID}, labelledObjects(t, drv))
+
+				require.NoError(t, svc.DeleteObject(ownerCtx(), labelParentID), "a plain object is deleted as before")
+			})
+		}
+	})
+
+	t.Run("the authority deletes its record", func(t *testing.T) {
+		svc, drv := fresh(t)
+		require.NoError(t, svc.DeleteObject(WithAuthority(ownerCtx()), labelRecordID))
+		_, err := drv.Objects().Get(ownerCtx(), labelRecordID)
+		require.ErrorIs(t, err, storage.ErrNotFound)
+	})
+
+	t.Run("an operator erasure whose derived objects hold an authority record erases nothing", func(t *testing.T) {
+		svc, drv := fresh(t)
+		const parentKey, keyedID = "https://example.com/keyed-post", "o-keyed-parent"
+		now := time.Now().UTC().Truncate(time.Second)
+		require.NoError(t, drv.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+			ID: keyedID, Type: "note", Status: storage.ObjectStatusActive, RawContent: "a keyed post",
+			TextContent: "a keyed post", Source: parentKey, SourceKey: parentKey, CreatedAt: now, UpdatedAt: now,
+		}))
+		require.NoError(t, drv.Edges().Create(ownerCtx(), &storage.Edge{
+			ID: "e-derived-record", FromType: "object", FromID: labelRecordID, ToType: "object", ToID: keyedID,
+			EdgeType: "derives_from", Weight: 1, CreatedAt: now,
+		}))
+		_, err := svc.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: parentKey, Tombstone: true})
+		require.ErrorIs(t, err, ErrNotAuthority)
+		for _, id := range []string{keyedID, labelRecordID} {
+			_, err := drv.Objects().Get(ownerCtx(), id)
+			require.NoError(t, err, id+" is kept")
+		}
+		erased, err := drv.Tombstones().Exists(ownerCtx(), parentKey)
+		require.NoError(t, err)
+		assert.False(t, erased, "no tombstone")
+	})
+
 	t.Run("a restricted caller whose view hides the source is refused as for any change it may not make", func(t *testing.T) {
 		svc, drv := fresh(t)
 		now := time.Now().UTC().Truncate(time.Second)
@@ -195,6 +261,7 @@ func RunAuthorityLabel(t *testing.T, newDriver func(*testing.T) storage.StorageD
 			"replace body": bodyErr,
 			"reminder":     svc.SetObjectReminder(ctx, "o-record-note", time.Now().Add(time.Hour)),
 			"expiry":       svc.SetObjectExpiry(ctx, "o-record-note", time.Now().Add(time.Hour), ""),
+			"delete":       svc.DeleteObject(ctx, "o-record-note"),
 		} {
 			require.ErrorIs(t, err, storage.ErrRestrictedViewer, name)
 			assert.NotErrorIs(t, err, ErrNotAuthority, name)
@@ -206,6 +273,12 @@ func RunAuthorityLabel(t *testing.T, newDriver func(*testing.T) storage.StorageD
 		require.NoError(t, err)
 		assert.Empty(t, got.Tags)
 		assert.Equal(t, "file note", got.RawContent)
+
+		// An authority record the caller does not see is answered as any
+		// object it does not see: not found, as before.
+		require.ErrorIs(t, svc.DeleteObject(ctx, labelRecordID), storage.ErrNotFound)
+		_, err = drv.Objects().Get(ownerCtx(), labelRecordID)
+		require.NoError(t, err)
 	})
 
 	t.Run("the authority passes", func(t *testing.T) {

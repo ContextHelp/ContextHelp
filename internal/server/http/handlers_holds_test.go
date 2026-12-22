@@ -283,6 +283,25 @@ func RunHoldAuthoritySuite(t *testing.T, newDriver func(*testing.T) storage.Stor
 		}
 	})
 
+	t.Run("the authority deletes its record by obligation", func(t *testing.T) {
+		srv, driver, peer := holdAuthorityServer(t, newDriver)
+		admin := srv.Token(dpkmstest.RoleAdmin)
+		code, body := sendAs(t, srv, admin, http.MethodDelete, "/api/v1/objects/"+heldObject, nil)
+		require.Equal(t, http.StatusForbidden, code, string(body))
+		require.Equal(t, codeNotAuth, errorCode(t, body))
+
+		code, body = sendAs(t, srv, peer, http.MethodPost, "/bos/v1/obligations", map[string]any{
+			"id": "ob-erase-record", "kind": "erase", "subjects": []string{heldKey}, "tombstone": true,
+			"effective_at": time.Now().UTC().Format(time.RFC3339),
+		})
+		require.Equal(t, http.StatusOK, code, string(body))
+		_, err := driver.Objects().Get(ownerCtx(), heldObject)
+		require.ErrorIs(t, err, storage.ErrNotFound, "the authority's erasure deletes its record")
+		erased, err := driver.Tombstones().Exists(ownerCtx(), heldKey)
+		require.NoError(t, err)
+		assert.True(t, erased, "under its tombstone, so its feed does not store it again")
+	})
+
 	t.Run("the authority releases by obligation", func(t *testing.T) {
 		srv, driver, peer := holdAuthorityServer(t, newDriver)
 		code, body := obligation(t, srv, peer, "ob-hold-2", "hold")
@@ -369,8 +388,8 @@ type authorityRequest struct {
 // apiV1AuthorityRequests lists, for the held authority record, every
 // /api/v1 request that would act as the authority: release, place and
 // erase under its source, erase of its record's address, and storing or
-// changing a record. The authority acts through /bos/v1 only, so each is
-// refused from every caller.
+// changing or deleting a record. The authority acts through /bos/v1
+// only, so each is refused from every caller.
 func apiV1AuthorityRequests() []authorityRequest {
 	obj := "/api/v1/objects/" + heldObject
 	return []authorityRequest{
@@ -383,6 +402,7 @@ func apiV1AuthorityRequests() []authorityRequest {
 		{http.MethodPost, "/api/v1/inbox", map[string]any{"content": "a record", "type": "text", "source": "bos"}, true},
 		{http.MethodPatch, obj, map[string]any{"title": "renamed"}, false},
 		{http.MethodPut, obj + "/expiry", map[string]any{"ttl": "1h"}, false},
+		{http.MethodDelete, obj, nil, false},
 	}
 }
 

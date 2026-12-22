@@ -445,6 +445,11 @@ func runPrune(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return fmt.Errorf("list objects: %w", err)
 	}
+	// Deleting an access authority record is a change only the authority
+	// makes (through its erase obligation): prune keeps them, in its
+	// preview as in a run.
+	objects, kept := withoutAuthorityRecords(objects)
+	total -= kept
 
 	// The preview answers before the empty-result shortcut below: a
 	// plan with no actions is still a plan, and a caller that asked
@@ -498,6 +503,7 @@ func runPrune(cmd *cobra.Command, args []string) error {
 
 	if total == 0 {
 		fmt.Printf("No objects found before %s.\n", before)
+		printKeptRecords(kept)
 		return nil
 	}
 
@@ -531,6 +537,7 @@ func runPrune(cmd *cobra.Command, args []string) error {
 		orphans = append(orphans, left...)
 	}
 	fmt.Printf("\nPruned %d objects\n", deleted)
+	printKeptRecords(kept)
 	if len(orphans) > 0 {
 		fmt.Printf("Left %d orphan blob(s): their objects are gone, deleting them failed:\n", len(orphans))
 		for _, o := range orphans {
@@ -538,6 +545,25 @@ func runPrune(cmd *cobra.Command, args []string) error {
 		}
 	}
 	return nil
+}
+
+// withoutAuthorityRecords returns objects less the access authority's
+// records, and how many it left out.
+func withoutAuthorityRecords(objects []*storage.KnowledgeObject) ([]*storage.KnowledgeObject, int) {
+	out := objects[:0]
+	for _, obj := range objects {
+		if !storage.IsAuthorityRecord(obj) {
+			out = append(out, obj)
+		}
+	}
+	return out, len(objects) - len(out)
+}
+
+// printKeptRecords says how many access authority records a prune kept.
+func printKeptRecords(kept int) {
+	if kept > 0 {
+		fmt.Printf("Kept %d record(s) of the access authority: only the authority deletes them\n", kept)
+	}
 }
 
 // housekeepingStats collects counters during a full maintenance run.

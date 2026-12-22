@@ -231,3 +231,36 @@ func TestHousekeepingRunSweepsOrphanBlobs(t *testing.T) {
 	require.True(t, f.blobExists(t, blobtest.KeyOf("keyyoung")), "run deleted an orphan blob inside the grace period")
 	require.True(t, f.blobExists(t, blobtest.KeyOf("keylive")), "run deleted a blob an object refers to")
 }
+
+// Prune is a caller's delete: it keeps the access authority's records,
+// which only the authority deletes, and says so. Its preview does not
+// list them either.
+func TestHousekeepingPruneKeepsAuthorityRecords(t *testing.T) {
+	f := setupPruneBlobDB(t)
+	ctx := context.Background()
+	old := time.Date(2023, 6, 1, 0, 0, 0, 0, time.UTC)
+	f.seed(t, "obj_old_plain", blobtest.KeyOf("keyplain"), old)
+	for _, o := range []*storage.KnowledgeObject{
+		{ID: "obj_old_record", Source: "bos", SourceKey: "bos://core.documents/doc_old"},
+		{ID: "obj_old_keyed", Source: "https://example.com", SourceKey: "BOS://core.documents/doc_keyed"},
+	} {
+		o.Type, o.RawContent, o.TextContent, o.CreatedAt, o.UpdatedAt = "document", "engagement letter", "engagement letter", old, old
+		require.NoError(t, f.Driver.Objects().Create(ctx, o))
+	}
+
+	out, err := f.run("--data-dir", f.dataDir, "housekeeping", "prune", "--before", "2024-01-01", "--dry-run")
+	require.NoError(t, err)
+	require.Contains(t, out, "delete object obj_old_plain")
+	require.NotContains(t, out, "obj_old_record", "the preview does not list a record")
+	require.NotContains(t, out, "obj_old_keyed")
+
+	out = f.prune(t)
+	require.Contains(t, out, "Pruned 1 objects")
+	require.Contains(t, out, "Kept 2 record(s) of the access authority")
+	_, err = f.Driver.Objects().Get(ctx, "obj_old_plain")
+	require.ErrorIs(t, err, storage.ErrNotFound)
+	for _, id := range []string{"obj_old_record", "obj_old_keyed"} {
+		_, err = f.Driver.Objects().Get(ctx, id)
+		require.NoError(t, err, id+" is kept")
+	}
+}

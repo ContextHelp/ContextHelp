@@ -70,13 +70,19 @@ func RefuseAuthorityLabel(ctx context.Context, fields ...LabelField) error {
 // source key carries the authority's label): only the authority changes
 // one.
 func RefuseAuthorityRecord(ctx context.Context, obj *KnowledgeObject) error {
-	if obj == nil || ActsForAuthority(ctx) {
+	if ActsForAuthority(ctx) {
 		return nil
 	}
-	if AuthorityLabel(obj.Source) || AuthorityLabel(obj.SourceKey) {
+	if IsAuthorityRecord(obj) {
 		return fmt.Errorf("%w: object %s is a record of the access authority", ErrNotAuthority, obj.ID)
 	}
 	return nil
+}
+
+// IsAuthorityRecord reports whether obj is an authority record: its
+// source or its source key carries the authority's label.
+func IsAuthorityRecord(obj *KnowledgeObject) bool {
+	return obj != nil && (AuthorityLabel(obj.Source) || AuthorityLabel(obj.SourceKey))
 }
 
 // LabelField is one caller-supplied value RefuseAuthorityLabel checks,

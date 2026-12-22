@@ -136,6 +136,64 @@ func TestAuthorityRecordErasure_RefusedFromTheCLI(t *testing.T) {
 	assert.False(t, erased, "no tombstone written")
 }
 
+// ctxt delete on an access authority record is a change only the
+// authority makes: --id exits 5 with a hold and without one, with an
+// authority bound and with none, and the record is kept. A filter delete
+// that matches a record deletes every other match, before and after it,
+// keeps the record and exits 5.
+func TestAuthorityRecordDelete_RefusedFromTheCLI(t *testing.T) {
+	for name, bound := range map[string]bool{"authority bound": true, "no authority bound": false} {
+		t.Run(name, func(t *testing.T) {
+			withTokenFlag(t)
+			var opts []dpkmstest.Option
+			if bound {
+				peer, err := bosaccess.Open(bosaccess.DeclaredProfile("test"), &bosaccess.MemStore{}, nil)
+				require.NoError(t, err)
+				opts = append(opts, dpkmstest.WithAuthority(peer), dpkmstest.WithAuthorityBinding("prn_authority",
+					"bos://core.business_scopes/business_scopes_00000000000000000000000001"))
+			}
+			db := setupTestDB(t, opts...)
+			ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+			// The record sits between two plain matches by id and by
+			// creation time, so whichever order the listing takes, a plain
+			// match follows the record's refusal.
+			seedObj(t, db, &storage.KnowledgeObject{ID: "obj_a_plain", Status: "active", RawContent: "a note",
+				TextContent: "a note", Tags: []storage.Tag{{Label: "tmp"}}, CreatedAt: cmdSeedTime, UpdatedAt: cmdSeedTime})
+			seedObj(t, db, &storage.KnowledgeObject{ID: "obj_bos_del", Status: "active", RawContent: "engagement letter",
+				TextContent: "engagement letter", Source: "bos", SourceKey: "bos://core.documents/doc_del", Tags: []storage.Tag{{Label: "tmp"}},
+				CreatedAt: cmdSeedTime.Add(time.Hour), UpdatedAt: cmdSeedTime.Add(time.Hour)})
+			seedObj(t, db, &storage.KnowledgeObject{ID: "obj_z_plain", Status: "active", RawContent: "another note",
+				TextContent: "another note", Tags: []storage.Tag{{Label: "tmp"}}, CreatedAt: cmdSeedTime.Add(2 * time.Hour), UpdatedAt: cmdSeedTime.Add(2 * time.Hour)})
+
+			out, err := db.exec("delete", "--confirm-token="+deleteToken(), "--id", "obj_bos_del")
+			require.Error(t, err, out)
+			assert.Equal(t, 5, ExitCodeFor(err), "a refused delete exits 5: %v", err)
+
+			_, err = db.Driver.Holds().Place(ctx, &storage.ObjectHold{
+				ObjectID: "obj_bos_del", HoldID: "review", Source: "operator", Reason: "review", PlacedBy: "operator", PlacedAt: time.Now().UTC(),
+			})
+			require.NoError(t, err)
+			out, err = db.exec("delete", "--confirm-token="+deleteToken(), "--id", "obj_bos_del")
+			require.Error(t, err, out)
+			assert.Equal(t, 5, ExitCodeFor(err), "refused as the authority's record, hold or no hold: %v", err)
+			released, err := db.Driver.Holds().Release(ctx, "obj_bos_del", "operator", "review", "operator", "done", time.Now().UTC())
+			require.NoError(t, err)
+			require.True(t, released)
+
+			out, err = db.exec("delete", "--confirm-token="+deleteToken(), "--tagged", "tmp")
+			require.Error(t, err, out)
+			assert.Equal(t, 5, ExitCodeFor(err), "a filter delete that met a record exits 5: %v", err)
+			assert.Contains(t, out, "2 objects deleted")
+			for _, id := range []string{"obj_a_plain", "obj_z_plain"} {
+				_, err = db.Driver.Objects().Get(ctx, id)
+				require.ErrorIs(t, err, storage.ErrNotFound, id+": every plain match is deleted")
+			}
+			_, err = db.Driver.Objects().Get(ctx, "obj_bos_del")
+			require.NoError(t, err, "the record is kept")
+		})
+	}
+}
+
 // expire set and clear over /objects/{id}/expiry.
 func TestExpireCommands_AgainstInstance(t *testing.T) {
 	db := setupTestDB(t)
