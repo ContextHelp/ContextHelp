@@ -267,18 +267,7 @@ func (r *Receiver) Apply(ctx context.Context, req Request) (Status, int, error) 
 		}
 	}
 
-	var (
-		st  Status
-		err error
-	)
-	switch req.Kind {
-	case KindHold:
-		st, err = r.applyHold(ownerCtx, drv, req)
-	case KindRelease:
-		st, err = r.applyRelease(ownerCtx, drv, req)
-	case KindErase:
-		st, err = r.applyErase(ownerCtx, drv, req)
-	}
+	st, err := r.applyKind(ownerCtx, drv, req)
 	if err != nil {
 		var oe *Error
 		if errors.As(err, &oe) {
@@ -487,6 +476,29 @@ func (r *Receiver) applyErase(ctx context.Context, drv storage.StorageDriver, re
 		}
 	}
 	return Status{ID: req.ID, State: StateApplied, Receipt: &rc}, nil
+}
+
+// applyKind runs req by its kind. A change only the access authority
+// makes (erasing one of its records) is refused to the owner's
+// receiver, not permitted: nothing is changed (the erase checks every
+// subject first) and sending it again changes nothing.
+func (r *Receiver) applyKind(ctx context.Context, drv storage.StorageDriver, req Request) (Status, error) {
+	var (
+		st  Status
+		err error
+	)
+	switch req.Kind {
+	case KindHold:
+		st, err = r.applyHold(ctx, drv, req)
+	case KindRelease:
+		st, err = r.applyRelease(ctx, drv, req)
+	case KindErase:
+		st, err = r.applyErase(ctx, drv, req)
+	}
+	if errors.Is(err, service.ErrNotAuthority) {
+		return st, &Error{HTTPStatus: http.StatusForbidden, Code: CodeNotPermitted, Message: err.Error()}
+	}
+	return st, err
 }
 
 // releaseOptions is the release of req's hold on subj, as the
