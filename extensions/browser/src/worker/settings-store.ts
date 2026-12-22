@@ -28,6 +28,12 @@ export interface GuardedStore<T> {
   set(value: T): Promise<void>;
 }
 
+/** A guarded store whose write can depend on what it holds. */
+export interface UpdatableStore<T> extends GuardedStore<T> {
+  /** Read, then write `next(read)`, as one step: no other read or write of the field runs between. */
+  update(next: (current: Read<T>) => T): Promise<void>;
+}
+
 export interface GuardedOptions {
   field: string;
   retryMs?: number;
@@ -51,7 +57,7 @@ export interface GuardedOptions {
  *
  * Swaps and writes run on one chain, so a swap never drops a queued write.
  */
-export function guarded<T>(open: (onEvent: (e: PersistedEvent) => void) => PersistedState<T>, opts: GuardedOptions): GuardedStore<T> {
+export function guarded<T>(open: (onEvent: (e: PersistedEvent) => void) => PersistedState<T>, opts: GuardedOptions): UpdatableStore<T> {
   const { field, retryMs = RETRY_MS, now = Date.now, log = (line: string) => console.warn(line), label = 'settings' } = opts;
   let initialHydration = false;
   let written = false;
@@ -110,6 +116,11 @@ export function guarded<T>(open: (onEvent: (e: PersistedEvent) => void) => Persi
     set: (value: T) =>
       serial(async () => {
         await c.set(value);
+        written = true;
+      }),
+    update: (next: (current: Read<T>) => T) =>
+      serial(async () => {
+        await c.set(next(await classify()));
         written = true;
       }),
   };
@@ -240,11 +251,9 @@ function reviewStore(o: SettingsStoreOptions): ReviewStore {
       const r = await inner.read();
       return r.ok ? { ok: true, value: r.value.on } : r;
     },
-    set: async (on: boolean) => {
-      if (on) return inner.set({ on: true });
-      const was = await inner.read();
-      await inner.set(was.ok && !was.value.on ? was.value : { on: false, offAt: now() });
-    },
+    // One step on the field's chain: a set issued meanwhile runs before or after it, never between.
+    set: (on: boolean) =>
+      on ? inner.set({ on: true }) : inner.update((was) => (was.ok && !was.value.on ? was.value : { on: false, offAt: now() })),
   };
 }
 

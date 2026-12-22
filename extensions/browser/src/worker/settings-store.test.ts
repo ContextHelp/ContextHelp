@@ -193,6 +193,41 @@ describe('createSettingsStores', () => {
   });
 });
 
+describe('review setting', () => {
+  async function review(now = () => 1_000) {
+    const set = createSettingsStores({ adapter: createMemoryStorageAdapter(), now });
+    await seedSettings(set, DEFAULTS);
+    return set.stores.reviewQueued;
+  }
+
+  it('off, then on issued before off is written: on; the on is never lost', async () => {
+    const r = await review();
+    await r.set(true);
+    const off = r.set(false);
+    const on = r.set(true);
+    await Promise.all([off, on]);
+    expect(await r.readRecord()).toEqual({ ok: true, value: { on: true } });
+  });
+
+  it('on, then off issued before on is written: off, at the time it was turned off', async () => {
+    const r = await review(() => 5_000);
+    await r.set(false);
+    const was = await r.readRecord();
+    await Promise.all([r.set(true), r.set(false)]);
+    expect(await r.readRecord()).toEqual({ ok: true, value: { on: false, offAt: 5_000 } });
+    expect(was).toEqual({ ok: true, value: { on: false, offAt: 5_000 } });
+  });
+
+  it('off while already off keeps the time it was first turned off', async () => {
+    let t = 1_000;
+    const r = await review(() => t);
+    await r.set(false);
+    t = 9_000;
+    await r.set(false);
+    expect(await r.readRecord()).toEqual({ ok: true, value: { on: false, offAt: 1_000 } });
+  });
+});
+
 describe('stance style', () => {
   it('starts as thumbs and faces on a new database and writes nothing until one is picked', async () => {
     const { adapter, ctl } = controllableAdapter();
