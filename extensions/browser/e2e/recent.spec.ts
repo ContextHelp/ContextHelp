@@ -148,7 +148,7 @@ test('rows: Sent with Open in ctxt, Queued and Failed with their actions, in Tod
   origin,
   page,
 }) => {
-  test.setTimeout(120_000);
+  test.setTimeout(180_000);
   await configure(extension, server);
   await seedJob(server, `${origin}/guide`, TITLES['/guide']);
   await page.goto(`${origin}/notes`);
@@ -210,9 +210,12 @@ test('rows: Sent with Open in ctxt, Queued and Failed with their actions, in Tod
   await failed.getByRole('button', { name: 'Discard' }).click();
   await expect(failed).toHaveCount(0);
 
-  // Retry sends the queued capture now, with the server reachable again.
+  // Retry of the queued capture, with the server reachable again: its next try waits at least the
+  // alarm floor after the last, so Retry says it was not sent yet (or, that try already due, sends
+  // it); never a request ahead of its turn. The waiting try then sends it on its own.
   await queued.getByRole('button', { name: 'Retry' }).click();
-  await expect(statusOf(queued)).toHaveText('Sent', { timeout: 30_000 });
+  await expect(panel.getByRole('alert').filter({ hasText: 'Not sent yet' }).or(statusOf(queued).filter({ hasText: 'Sent' }))).toBeVisible();
+  await expect(statusOf(queued)).toHaveText('Sent', { timeout: 75_000 });
 });
 
 test('empty, then a search with no results and Clear search', async ({ extension, server, origin, page }) => {

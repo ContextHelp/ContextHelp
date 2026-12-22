@@ -5,7 +5,7 @@
  * prototype) can still be told apart.
  */
 
-import { GRANT_DENIED, NEEDS_RECAPTURE } from '../models/captures';
+import { GRANT_DENIED, NEEDS_RECAPTURE, NOT_DUE, TRY_FAILED } from '../models/captures';
 import { CAPTURE_OFF, REFUSED_TEXT } from '../models/outbound';
 import { UNAVAILABLE_TEXT } from '../models/settings';
 
@@ -142,6 +142,9 @@ export function describeError(e: unknown): string {
       return 'A setting could not be read. Save it again in the extension options.';
     case 'resend-needs-recapture':
       return NEEDS_RECAPTURE;
+    case 'not-sent':
+      // A queued capture's Retry: by `tried`, never the message that crossed messaging.
+      return (e as { tried?: unknown }).tried === true ? TRY_FAILED : NOT_DUE;
     case 'server':
       return `The server failed (HTTP ${typeof status === 'number' ? status : '?'}). Try again shortly.`;
     default:

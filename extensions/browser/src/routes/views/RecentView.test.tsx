@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { GRANT_DENIED } from '../../models/captures';
+import { GRANT_DENIED, NOT_DUE } from '../../models/captures';
 import { DataProvider } from '../../data/provider';
 import type { CaptureSummary, ServerCapture } from '../../data/source';
 import { fakeSource, type FakeData } from '../../data/testing/fake-source';
@@ -276,6 +276,13 @@ describe('Recent view (#/recent)', () => {
     await waitFor(() => expect(source.calls).toContain('captures.retry q'));
     fireEvent.click(within(await row('Page q')).getByRole('button', { name: 'Discard' }));
     await waitFor(() => expect(source.calls).toContain('captures.discard q'));
+  });
+
+  it("a queued capture's Retry that sent nothing says so, under the list", async () => {
+    const refusal = Object.assign(new Error(NOT_DUE), { name: 'NotSent', kind: 'not-sent', tried: false });
+    mount({ captures: [local('q', 1, { state: 'queued', error: 'server unreachable' })], failing: { 'captures.retry': refusal } });
+    fireEvent.click(within(await row('Page q')).getByRole('button', { name: 'Retry' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(NOT_DUE);
   });
 
   it('a capture the server failed offers Retry and Discard', async () => {
