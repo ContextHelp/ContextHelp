@@ -305,6 +305,34 @@ test.describe('against the server', () => {
     await settingsPage(options, 'Defaults');
     await expect(pipeline).toHaveText('notes');
   });
+  test('a select low in a short window opens usable: the page scrolls so every choice shows under it', async ({ extension, server }) => {
+    for (const name of ['notes', 'papers', 'links', 'quotes']) {
+      await apiPost(server, '/api/v1/pipelines', { name, description: name, steps: JSON.stringify([{ name: 'textcleaner' }]) });
+    }
+    await configure(extension, server, { lookups: false });
+    const options = await optionsPage(extension);
+    await options.setViewportSize({ width: 380, height: 360 });
+    await settingsPage(options, 'Defaults');
+    const pipeline = options.getByRole('combobox', { name: 'Pipeline', exact: true });
+    await expect(pipeline).not.toHaveAttribute('aria-busy', 'true');
+    // The trigger's bottom at the window's bottom edge: no room under it for the list.
+    await pipeline.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+    const trigger = (await pipeline.elementHandle())!;
+    await pipeline.click();
+    const list = options.getByRole('listbox');
+    await expect(list.getByRole('option')).toHaveCount(5);
+    // Under the trigger, as drawn, and every choice whole inside the window.
+    await expect
+      .poll(async () => {
+        const t = (await trigger.boundingBox())!;
+        const l = (await list.boundingBox())!;
+        const items = await list.getByRole('option').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
+        return l.y >= t.y + t.height && t.y >= 0 && items.every((r) => r.top >= 0 && r.bottom <= 360 && r.height >= 36);
+      })
+      .toBe(true);
+    await list.getByRole('option', { name: 'quotes', exact: true }).click();
+    await expect(pipeline).toHaveText('quotes');
+  });
 });
 
 test.describe('redaction on the way out', () => {

@@ -1,5 +1,5 @@
 import { ChevronDown } from 'lucide-react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Select as SelectPrimitive } from 'radix-ui';
 import { usePortalContainer } from '../portal';
 import { cn } from '../lib/cn';
@@ -33,22 +33,34 @@ const fromRadix = (v: string) => (v === NONE ? '' : v);
  * chosen item filled and bold. The open list holds its place, as drawn:
  * an empty block as tall as the list follows the trigger (in the field's
  * gap), so what comes after moves down under the list, never covered by
- * it. Arrow keys, typeahead, Enter and Escape as a native select. Named
- * by a `<label htmlFor={id}>`.
+ * it. Low in a short window, the page scrolls (that block into view) so the
+ * whole list fits under the trigger; it never opens upward. Arrow keys,
+ * typeahead, Enter and Escape as a native select. Named by a
+ * `<label htmlFor={id}>`.
  */
 export function Select({ id, value, options, onValueChange, disabled, className, ...aria }: SelectProps) {
   const container = usePortalContainer();
   const [open, setOpen] = useState(false);
   const [listHeight, setListHeight] = useState(0);
-  // The list's height as laid out; it follows the list while it shows.
+  const place = useRef<HTMLDivElement>(null);
+  // The list's whole height, every item shown: its box held to the room
+  // under the trigger may be shorter (the items scroll inside it).
   const measure = useCallback((el: HTMLDivElement | null) => {
     if (!el) return;
-    setListHeight(el.offsetHeight);
+    const whole = () => {
+      const items = el.querySelector<HTMLElement>('[data-radix-select-viewport]');
+      return items ? el.offsetHeight - items.clientHeight + items.scrollHeight : el.offsetHeight;
+    };
+    setListHeight(whole());
     if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(() => setListHeight(el.offsetHeight));
+    const ro = new ResizeObserver(() => setListHeight(whole()));
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
+  // The held place in view: the page scrolls so the list has room under the trigger.
+  useEffect(() => {
+    if (open && listHeight > 0) place.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [open, listHeight]);
   return (
     <SelectPrimitive.Root
       value={toRadix(value)}
@@ -111,7 +123,7 @@ export function Select({ id, value, options, onValueChange, disabled, className,
           </SelectPrimitive.Viewport>
         </SelectPrimitive.Content>
       </SelectPrimitive.Portal>
-      {open && <div aria-hidden data-slot="select-place" style={{ height: listHeight }} />}
+      {open && <div ref={place} aria-hidden data-slot="select-place" style={{ height: listHeight }} />}
     </SelectPrimitive.Root>
   );
 }
