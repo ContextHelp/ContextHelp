@@ -8,7 +8,7 @@ import type { SelectionDefaults, SelectionDraft } from '../../services/page-capt
 import { MAX_ANCHOR_EXACT_BYTES, MAX_TITLE_CHARS } from '../../models/selection-draft';
 import { classesIn, installDomShims } from '../../ui/testing/dom';
 import type { Stance, StanceStyle } from '../../ui/stance';
-import { CARD_ARM_MS, lineBoxes, shownDate, startCard, type CardController } from './mount';
+import { CARD_ARM_MS, lineBoxes, selectionRects, shownDate, startCard, type CardController } from './mount';
 import { CARD_GAP, placeCard, type Box } from './place';
 import { stanceName } from '../../ui/testing/stance';
 
@@ -880,6 +880,37 @@ describe('preview', () => {
     select('after it');
     await release();
     expect(hidingSelection()).toHaveLength(1);
+  });
+});
+
+describe('selectionRects: each line takes the line height of the text on it', () => {
+  const real = Range.prototype.getClientRects;
+  afterEach(() => {
+    Range.prototype.getClientRects = real;
+    document.body.innerHTML = '';
+  });
+
+  it('a selection from a 20px-line paragraph into a 40px-line heading: each band as tall as its own line', () => {
+    document.body.innerHTML = '<p id="a" style="line-height:20px">first</p><h2 id="b" style="line-height:40px">second</h2>';
+    const a = document.getElementById('a')!.firstChild!;
+    const b = document.getElementById('b')!.firstChild!;
+    const glyphs = new Map<Node, DOMRect[]>([
+      [a, [new DOMRect(10, 100, 50, 16)]],
+      [b, [new DOMRect(10, 140, 80, 30)]],
+    ]);
+    // The browser's boxes, by what a range holds: one text node's, or every one's.
+    Range.prototype.getClientRects = function (this: Range) {
+      const rects = this.startContainer === this.endContainer ? (glyphs.get(this.startContainer) ?? []) : [...glyphs.values()].flat();
+      return Object.assign(rects, { item: (i: number) => rects[i] }) as unknown as DOMRectList;
+    };
+    Range.prototype.getBoundingClientRect = () => new DOMRect(10, 100, 80, 70);
+    const range = document.createRange();
+    range.setStart(a, 0);
+    range.setEnd(b, 6);
+    expect(selectionRects(range).rects).toEqual([
+      { top: 98, left: 10, width: 50, height: 20 },
+      { top: 135, left: 10, width: 80, height: 40 },
+    ]);
   });
 });
 
