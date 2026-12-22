@@ -126,6 +126,36 @@ func RunHoldAuthority(t *testing.T, newDriver func(*testing.T) storage.StorageDr
 		assert.False(t, erased, "no tombstone written")
 	})
 
+	t.Run("the operator releases a hold of any source but the authority's", func(t *testing.T) {
+		svc, drv := fresh(t)
+		// Stored before only the authority could name a source other than
+		// the operator's: a third source's hold beside the authority's, and
+		// one alone, under ids the operator holds nothing under.
+		for _, h := range []storage.ObjectHold{
+			{ObjectID: authHoldObject, HoldID: authHoldID, Source: "legal", Reason: "counsel", PlacedBy: "legal"},
+			{ObjectID: authHoldObject, HoldID: "legal-1", Source: "Legal", Reason: "counsel", PlacedBy: "legal"},
+		} {
+			h.PlacedAt = time.Now().UTC()
+			stored, err := drv.Holds().Place(ownerCtx(), &h)
+			require.NoError(t, err)
+			require.True(t, stored)
+		}
+
+		n, err := svc.ReleaseHold(ownerCtx(), ReleaseHoldOptions{HoldID: authHoldID, Reason: "settled"})
+		require.NoError(t, err)
+		assert.Equal(t, 1, n)
+		assertHoldSources(t, drv, authHoldID, AuthoritySource)
+
+		n, err = svc.ReleaseHold(ownerCtx(), ReleaseHoldOptions{HoldID: "legal-1", ObjectID: authHoldObject, Reason: "settled"})
+		require.NoError(t, err)
+		assert.Equal(t, 1, n)
+		assert.Empty(t, activeHolds(t, drv, "legal-1"))
+
+		n, err = svc.ReleaseHold(WithAuthority(ownerCtx()), ReleaseHoldOptions{HoldID: "legal-1", Source: AuthoritySource})
+		require.NoError(t, err)
+		assert.Zero(t, n, "the authority releases its own holds only")
+	})
+
 	t.Run("owner then authority under the same hold id: each keeps its own", func(t *testing.T) {
 		svc, drv := fresh(t)
 		_, err := svc.PlaceHold(ownerCtx(), PlaceHoldOptions{ObjectID: authHoldObject, HoldID: "case-42", Reason: "review"})
