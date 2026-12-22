@@ -50,6 +50,8 @@ interface WorldOptions {
   mode?: { active: boolean; start: jest.Mock; release: jest.Mock };
   /** The selection's bounds; `BOUNDS` by default. */
   bounds?: Box;
+  /** Whether the extension that started the card is still there; always by default. */
+  alive?: { now: boolean };
 }
 
 /** The fixed wall clock: 2026-12-18 noon UTC. */
@@ -57,7 +59,7 @@ const TODAY = Date.parse('2026-12-18T12:00:00Z');
 
 function world(
   initial: Stance | null = 'neutral',
-  { trust = 'test', owner = true, clock, today = TODAY, mode, bounds = BOUNDS }: WorldOptions = {},
+  { trust = 'test', owner = true, clock, today = TODAY, mode, bounds = BOUNDS, alive }: WorldOptions = {},
 ) {
   const staged: SelectionDraft[] = [];
   let stageOverride: ((d: SelectionDraft) => Promise<{ captureId: string }>) | undefined;
@@ -111,6 +113,7 @@ function world(
     rectsOf: () => ({ bounds, rects: LINES }),
     ...(trust === 'test' ? { isTrusted: () => true } : {}),
     ...(mode ? { mode } : {}),
+    ...(alive ? { alive: () => alive.now } : {}),
     today: () => today,
     now: clock ? () => clock.t : (() => {
       let t = 0;
@@ -840,6 +843,33 @@ describe('preview', () => {
     await enter(w.root());
     expect(w.staged).toHaveLength(1);
     expect(previews(w.root())).toEqual([]);
+    expect(hidingSelection()).toEqual([]);
+  });
+
+  it('the extension reloaded while a card is open: the next release takes the card and the stylesheet away, and opens none', async () => {
+    const alive = { now: true };
+    w = world('neutral', { alive });
+    select();
+    await release();
+    expect(hidingSelection()).toHaveLength(1);
+    alive.now = false;
+    select('after it');
+    await release();
+    expect(hidingSelection()).toEqual([]);
+    expect(w.host()?.isConnected ?? false).toBe(false);
+    expect(w.state.defaultsAsked).toBe(1);
+  });
+
+  it("a stylesheet a card of an earlier load left behind goes when the card starts again", async () => {
+    w = world('neutral');
+    select();
+    await release();
+    const left = hidingSelection()[0];
+    w.card.stop();
+    // As an earlier load leaves it: its script gone, its style element still in the page.
+    (document.head ?? document.documentElement).append(left);
+    w = world('neutral');
+    expect(left.isConnected).toBe(false);
     expect(hidingSelection()).toEqual([]);
   });
 
