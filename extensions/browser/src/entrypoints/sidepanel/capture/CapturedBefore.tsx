@@ -135,10 +135,10 @@ function Details({ id, object, keyed, mentions, now }: { id: string; object: Kno
               type="button"
               variant={null}
               size={null}
-              className="block min-w-0 shrink grow basis-0 justify-start truncate rounded-sm text-left font-serif text-small leading-4 font-medium text-foreground hover:underline focus-visible:focus-ring"
+              className="target-24 block min-w-0 shrink grow basis-0 justify-start rounded-sm text-left font-serif text-small leading-4 font-medium text-foreground hover:underline focus-visible:focus-ring"
               onClick={() => navigate({ kind: 'object', id: object.id })}
             >
-              {row.title}
+              <span className="block truncate">{row.title}</span>
             </Button>
             <span className={`shrink-0 text-label ${ON_PANEL}`}>{relativeTime(object.created_at, now)}</span>
           </div>
@@ -162,7 +162,7 @@ function Details({ id, object, keyed, mentions, now }: { id: string; object: Kno
                     type="button"
                     variant={null}
                     size={null}
-                    className="h-auto rounded-full bg-info-bg px-2 py-[3px] text-label/4 font-medium text-foreground hover:underline focus-visible:focus-ring"
+                    className="target-24 h-auto rounded-full bg-info-bg px-2 py-[3px] text-label/4 font-medium text-foreground hover:underline focus-visible:focus-ring"
                     onClick={() => navigate({ kind: 'entity', slug })}
                   >
                     {mentionLabel(slug)}
@@ -187,10 +187,12 @@ function Details({ id, object, keyed, mentions, now }: { id: string; object: Kno
                         type="button"
                         variant={null}
                         size={null}
-                        className="block max-w-full truncate rounded-sm text-left font-serif text-small leading-4 font-normal text-foreground hover:underline focus-visible:focus-ring"
+                        className="target-24 block max-w-full rounded-sm text-left font-serif text-small leading-4 font-normal text-foreground hover:underline focus-visible:focus-ring"
                         onClick={() => navigate({ kind: 'object', id: o.id })}
                       >
-                        {r.title} <span className={ON_PANEL}>· {relativeTime(o.created_at, now)}</span>
+                        <span className="block truncate">
+                          {r.title} <span className={ON_PANEL}>· {relativeTime(o.created_at, now)}</span>
+                        </span>
                       </Button>
                     </div>
                   );

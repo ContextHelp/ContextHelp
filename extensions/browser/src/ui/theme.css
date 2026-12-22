@@ -116,6 +116,22 @@
   outline-color: var(--ring);
 }
 
+/* A pointer target at least 24px each way, centred on a control drawn
+   smaller, drawn as nothing: the control keeps its drawn size. The control
+   must not clip its content (truncate an inner span instead). */
+@utility target-24 {
+  position: relative;
+  &::after {
+    content: '';
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: max(100%, 24px);
+    height: max(100%, 24px);
+    transform: translate(-50%, -50%);
+  }
+}
+
 /* A stance tile's tooltip on hover: the stance and the key that picks it,
    "Agree · key 1", in ink 8px above the tile. Drawn here: the rating
    control's own rule puts ::before inside :where(), which browsers drop.
