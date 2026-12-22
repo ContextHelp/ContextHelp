@@ -166,3 +166,29 @@ func TestObligationApply_HoldAndRefusals(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, output.ExitUsage, exitOf(err), "%v", err)
 }
+
+// ctxt obligation apply erasing an access authority record is refused,
+// not permitted (exit 5), not answered as a fault to retry, and nothing
+// is erased: the plain subject named beside the record included.
+func TestObligationApply_EraseOfAuthorityRecordRefused(t *testing.T) {
+	withObligationTokenFlag(t)
+	db := setupTestDB(t)
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	now := time.Now().UTC().Truncate(time.Second)
+	for id, o := range map[string]storage.KnowledgeObject{
+		"o-obl-plain":  {Type: "note", RawContent: "plain", SourceKey: "https://example.com/obl-plain"},
+		"o-obl-record": {Type: "note", RawContent: "record", Source: "bos", SourceKey: "https://example.com/obl-record"},
+	} {
+		o.ID, o.Status, o.CreatedAt, o.UpdatedAt = id, storage.ObjectStatusActive, now, now
+		require.NoError(t, db.Driver.Objects().Create(ctx, &o))
+	}
+	doc := `{"id":"ob-cli-record","kind":"erase","subjects":["https://example.com/obl-plain","https://example.com/obl-record"],"effective_at":"2026-12-18T09:00:00Z"}`
+	out, stderr, err := db.execIO(t, doc, "obligation", "apply", "-", "--confirm-token=x")
+	require.Error(t, err, out+stderr)
+	assert.Equal(t, output.ExitUnauthorized, exitOf(err), "%v", err)
+	assert.Contains(t, err.Error(), "not_permitted")
+	for _, id := range []string{"o-obl-plain", "o-obl-record"} {
+		_, gerr := db.Driver.Objects().Get(ctx, id)
+		require.NoError(t, gerr, "%s: nothing erased", id)
+	}
+}

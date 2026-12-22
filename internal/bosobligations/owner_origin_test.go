@@ -242,3 +242,52 @@ func RunOwnerAndAuthorityObligationIDsApart(t *testing.T, newDriver func(*testin
 		assert.Equal(t, want, holds[0].Source, subj)
 	}
 }
+
+// Erasing an access authority record is a change only the authority
+// makes: the owner's erase obligation naming one, by an authority
+// address or by a key a record is stored under, is refused, not
+// permitted, before any subject is erased, its other subjects
+// included. The authority's own erase obligation erases the record.
+func TestOwnerEraseOfAuthorityRecordRefused(t *testing.T) {
+	RunOwnerEraseOfAuthorityRecordRefused(t, storageutil.NewTestDriver)
+}
+
+func RunOwnerEraseOfAuthorityRecordRefused(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	drv := newDriver(t)
+	owner, authority := originReceivers(t, drv)
+	const plain, keyed = "https://example.com/erase-plain", "https://example.com/erase-keyed-record"
+	const address = "bos://core.documents/documents_00000000000000000000000007"
+	seedSubject(t, drv, "o-erase-plain", plain)
+	now := time.Now().UTC().Truncate(time.Second)
+	require.NoError(t, drv.Objects().Create(ctx, &storage.KnowledgeObject{
+		ID: "o-erase-record", Type: "note", RawContent: "authority record", Source: "bos", SourceKey: keyed,
+		Status: storage.ObjectStatusActive, CreatedAt: now, UpdatedAt: now,
+	}))
+
+	for name, subjects := range map[string][]string{
+		"key a record is stored under": {plain, keyed},
+		"authority address":            {plain, address},
+	} {
+		t.Run(name, func(t *testing.T) {
+			st, code, err := owner.Apply(ctx, obligation("ob-erase-"+name, bosobligations.KindErase, "", subjects...))
+			require.Error(t, err)
+			assert.Equal(t, http.StatusForbidden, code)
+			assert.Equal(t, bosobligations.CodeNotPermitted, st.Code)
+			assert.Equal(t, bosobligations.StateFailed, st.State)
+			for _, id := range []string{"o-erase-plain", "o-erase-record"} {
+				_, gerr := drv.Objects().Get(ctx, id)
+				require.NoError(t, gerr, "%s: nothing erased", id)
+			}
+			_, terr := drv.Tombstones().Get(ctx, plain)
+			assert.ErrorIs(t, terr, storage.ErrNotFound, "no tombstone")
+		})
+	}
+
+	st, code, err := authority.Apply(ctx, obligation("ob-erase-record", bosobligations.KindErase, "", keyed))
+	require.NoError(t, err)
+	require.Equal(t, http.StatusOK, code)
+	require.Equal(t, bosobligations.StateApplied, st.State)
+	_, err = drv.Objects().Get(ctx, "o-erase-record")
+	assert.ErrorIs(t, err, storage.ErrNotFound, "the authority erases its record")
+}
