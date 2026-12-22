@@ -49,7 +49,10 @@ type ReleaseHoldOptions struct {
 }
 
 // PlaceHold validates and places an active hold on an object (by ObjectID)
-// or all objects matching SourceKey. Returns the placed hold record(s).
+// or all objects matching SourceKey. Returns the hold record(s) in force:
+// an active hold is keyed by (object, source, hold id), so the operator and
+// the access authority may each hold an object under the same hold id, and
+// placing a hold its source already placed answers the stored hold.
 // Only a context acting for the access authority places a hold under the
 // authority's source; any other caller places operator holds.
 func (s *Service) PlaceHold(ctx context.Context, opts PlaceHoldOptions) ([]storage.ObjectHold, error) {
@@ -89,10 +92,16 @@ func (s *Service) PlaceHold(ctx context.Context, opts PlaceHoldOptions) ([]stora
 			PlacedBy:  placedBy,
 			PlacedAt:  now,
 		}
-		if err := drv.Holds().Place(ctx, h); err != nil {
+		stored, err := drv.Holds().Place(ctx, h)
+		if err != nil {
 			return nil, fmt.Errorf("place hold: %w", err)
 		}
+		// h is the hold in force under (object, source, hold id): the one
+		// just stored, or the one this source placed before.
 		placed = append(placed, *h)
+		if !stored {
+			continue
+		}
 		s.logHoldAudit(ctx, "hold.placed", h.ObjectID, placedBy, map[string]any{
 			"hold_id":    holdID,
 			"source":     src,
@@ -103,26 +112,71 @@ func (s *Service) PlaceHold(ctx context.Context, opts PlaceHoldOptions) ([]stora
 	return placed, nil
 }
 
-// ReleaseHold releases matching active hold(s) after verifying authority:
-// only the access authority releases a hold it placed. The authority's
-// source is honored only from a context acting for the authority
-// (WithAuthority); any other caller acts as the operator, and asking for
-// the authority's source is refused with ErrNotAuthority before any hold
-// is looked up.
+// ReleaseHold releases the matching active hold(s) of the caller's source
+// only: a hold another source placed under the same hold id stays in
+// force. The authority's source is honored only from a context acting for
+// the authority (WithAuthority); any other caller acts as the operator,
+// and asking for the authority's source is refused with ErrNotAuthority
+// before any hold is looked up. An operator release that matches only
+// another source's holds is refused with ErrHoldAuthority.
 func (s *Service) ReleaseHold(ctx context.Context, opts ReleaseHoldOptions) (int, error) {
+	plan, err := s.planRelease(ctx, opts)
+	if err != nil {
+		return 0, err
+	}
+	drv := s.Store(ctx)
+	now := time.Now().UTC()
+	released := 0
+	for _, h := range plan.holds {
+		ok, rerr := drv.Holds().Release(ctx, h.ObjectID, h.Source, h.HoldID, plan.releasedBy, plan.reason, now)
+		if rerr != nil {
+			return released, fmt.Errorf("release hold %s on %s: %w", h.HoldID, h.ObjectID, rerr)
+		}
+		if ok {
+			released++
+			s.logHoldAudit(ctx, "hold.released", h.ObjectID, plan.releasedBy, map[string]any{
+				"hold_id":        h.HoldID,
+				"source":         plan.src,
+				"source_key":     h.SourceKey,
+				"release_reason": plan.reason,
+			})
+		}
+	}
+	return released, nil
+}
+
+// CheckReleaseHold reports, releasing nothing, whether ReleaseHold(opts)
+// would be refused, with the same error. A caller releasing several
+// source keys as one checks every key first, so a refusal on a later key
+// leaves the holds on the earlier keys in force.
+func (s *Service) CheckReleaseHold(ctx context.Context, opts ReleaseHoldOptions) error {
+	_, err := s.planRelease(ctx, opts)
+	return err
+}
+
+// holdRelease is what a release frees: the caller's source and actor,
+// the release reason, and the active holds of that source it matches.
+type holdRelease struct {
+	src, releasedBy, reason string
+	holds                   []storage.ObjectHold
+}
+
+// planRelease validates opts, resolves the caller's source and reads the
+// holds a release would free, refusing as ReleaseHold does.
+func (s *Service) planRelease(ctx context.Context, opts ReleaseHoldOptions) (holdRelease, error) {
 	holdID := strings.TrimSpace(opts.HoldID)
 	if holdID == "" {
-		return 0, fmt.Errorf("%w: hold_id is required", ErrInvalidHold)
+		return holdRelease{}, fmt.Errorf("%w: hold_id is required", ErrInvalidHold)
 	}
 	objID := strings.TrimSpace(opts.ObjectID)
 	srcKey := strings.TrimSpace(opts.SourceKey)
 	src, releasedBy, err := actingAs(ctx, opts.Source, opts.ReleasedBy)
 	if err != nil {
-		return 0, err
+		return holdRelease{}, err
 	}
 	reason := strings.TrimSpace(opts.Reason)
 	if len(reason) > maxHoldReasonLen {
-		return 0, fmt.Errorf("%w: reason exceeds %d characters", ErrInvalidHold, maxHoldReasonLen)
+		return holdRelease{}, fmt.Errorf("%w: reason exceeds %d characters", ErrInvalidHold, maxHoldReasonLen)
 	}
 
 	drv := s.Store(ctx)
@@ -130,34 +184,34 @@ func (s *Service) ReleaseHold(ctx context.Context, opts ReleaseHoldOptions) (int
 		ObjectID:  objID,
 		SourceKey: srcKey,
 		HoldID:    holdID,
+		Source:    src,
 	})
 	if err != nil {
-		return 0, fmt.Errorf("release hold: list active: %w", err)
+		return holdRelease{}, fmt.Errorf("release hold: list active: %w", err)
 	}
-	for _, h := range active {
-		if h.Source != "" && h.Source != defaultOperatorSource && h.Source != src {
-			return 0, fmt.Errorf("%w: hold %s belongs to authority %q", ErrHoldAuthority, h.HoldID, h.Source)
+	if len(active) == 0 && src == defaultOperatorSource {
+		if err := refuseOthersHold(ctx, drv, storage.HoldFilter{ObjectID: objID, SourceKey: srcKey, HoldID: holdID}); err != nil {
+			return holdRelease{}, err
 		}
 	}
+	return holdRelease{src: src, releasedBy: releasedBy, reason: reason, holds: active}, nil
+}
 
-	now := time.Now().UTC()
-	released := 0
-	for _, h := range active {
-		ok, rerr := drv.Holds().Release(ctx, h.ObjectID, h.HoldID, releasedBy, reason, now)
-		if rerr != nil {
-			return released, fmt.Errorf("release hold %s on %s: %w", h.HoldID, h.ObjectID, rerr)
-		}
-		if ok {
-			released++
-			s.logHoldAudit(ctx, "hold.released", h.ObjectID, releasedBy, map[string]any{
-				"hold_id":        h.HoldID,
-				"source":         src,
-				"source_key":     h.SourceKey,
-				"release_reason": reason,
-			})
-		}
+// refuseOthersHold returns ErrHoldAuthority when filter matches an active
+// hold of a source other than the operator's, so an operator release that
+// finds none of its own says why rather than answering zero. (The
+// authority releasing a hold it no longer holds answers zero: obligations
+// are replayed and must not fail on an operator hold of the same id.)
+func refuseOthersHold(ctx context.Context, drv storage.StorageDriver, filter storage.HoldFilter) error {
+	filter.Limit = 1
+	others, err := drv.Holds().ListAllActive(ctx, filter)
+	if err != nil {
+		return fmt.Errorf("release hold: list active: %w", err)
 	}
-	return released, nil
+	if len(others) > 0 {
+		return fmt.Errorf("%w: hold %s belongs to authority %q", ErrHoldAuthority, others[0].HoldID, others[0].Source)
+	}
+	return nil
 }
 
 // ListHolds lists active holds matching filter.

@@ -169,9 +169,10 @@ func TestSourceKeyResubmitHeldObjectFailsJob(t *testing.T) {
 
 	j1 := ingestKeyed(t, ts, map[string]any{"content": bodyV1, "source_key": "doc:held", "source": "test"})
 	require.Equal(t, storage.JobCompleted, j1.Status, "job error: %s", j1.Error)
-	require.NoError(t, ts.svc.Store(ownerCtx()).Holds().Place(ownerCtx(), &storage.ObjectHold{
+	_, err := ts.svc.Store(ownerCtx()).Holds().Place(ownerCtx(), &storage.ObjectHold{
 		ObjectID: j1.ResultID, HoldID: "h-replace", Source: "bos", Reason: "litigation", PlacedBy: "bos", PlacedAt: time.Now(),
-	}))
+	})
+	require.NoError(t, err)
 
 	j2 := ingestKeyed(t, ts, map[string]any{"content": bodyV2, "source_key": "doc:held", "source": "test"})
 	require.Equal(t, storage.JobFailed, j2.Status)

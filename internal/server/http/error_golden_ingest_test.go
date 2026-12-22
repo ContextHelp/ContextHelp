@@ -80,7 +80,7 @@ func goldenIngestRows() []gRow {
 		}},
 		{"A7", 409, "OBJECT_HELD", func(t *testing.T, e *gEnv) *httptest.ResponseRecorder {
 			id := gRawObject(t, e, "k:held", "original body one")
-			if err := e.svc.Store(ownerCtx()).Holds().Place(ownerCtx(), &storage.ObjectHold{
+			if _, err := e.svc.Store(ownerCtx()).Holds().Place(ownerCtx(), &storage.ObjectHold{
 				ObjectID: id, HoldID: "h1", Source: "bos", Reason: "litigation", PlacedBy: "bos", PlacedAt: time.Now(),
 			}); err != nil {
 				t.Fatal(err)

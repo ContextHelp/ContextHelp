@@ -52,9 +52,10 @@ func TestAnalyzeRawReplaceRefusalsAre409(t *testing.T) {
 		ts := newTestServerBundle(t)
 		defer ts.Close()
 		id := postAnalyze(t, ts, map[string]any{"content": bodyV1, "raw": true, "source_key": "k:held", "source": "test"})
-		require.NoError(t, ts.svc.Store(ownerCtx()).Holds().Place(ownerCtx(), &storage.ObjectHold{
+		_, err := ts.svc.Store(ownerCtx()).Holds().Place(ownerCtx(), &storage.ObjectHold{
 			ObjectID: id, HoldID: "h1", Source: "bos", Reason: "litigation", PlacedBy: "bos", PlacedAt: time.Now(),
-		}))
+		})
+		require.NoError(t, err)
 		status, env := postAnalyzeBody(t, ts.URL, "/api/v1/analyze", map[string]any{"content": bodyV2, "raw": true, "source_key": "k:held", "source": "test"})
 		assert.Equal(t, http.StatusConflict, status)
 		assert.Equal(t, "OBJECT_HELD", env.Error.Code)

@@ -52,9 +52,10 @@ func TestHoldRelease_AuthorityHoldStays(t *testing.T) {
 	db := setupTestDB(t)
 	seedObj(t, db, &storage.KnowledgeObject{ID: "obj_bos_held", Status: "active", RawContent: "kept for counsel", TextContent: "kept for counsel"})
 	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
-	require.NoError(t, db.Driver.Holds().Place(ctx, &storage.ObjectHold{
+	_, err := db.Driver.Holds().Place(ctx, &storage.ObjectHold{
 		ObjectID: "obj_bos_held", HoldID: "lit-bos", Source: "bos", Reason: "litigation", PlacedBy: "bos", PlacedAt: time.Now().UTC(),
-	}))
+	})
+	require.NoError(t, err)
 
 	out, err := db.exec("hold", "release", "--hold-id", "lit-bos", "--object", "obj_bos_held", "--reason", "matter closed")
 	require.Error(t, err, out)

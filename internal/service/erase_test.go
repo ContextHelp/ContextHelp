@@ -175,10 +175,11 @@ func TestEraseBySourceKey_HoldRefusesAllOrNothing(t *testing.T) {
 		ID: "eh1", FromType: "object", FromID: "obj-h-derived", ToType: "object", ToID: "obj-h-root", EdgeType: "derives_from", CreatedAt: now,
 	}))
 
-	require.NoError(t, drv.Holds().Place(ctx, &storage.ObjectHold{
+	_, err := drv.Holds().Place(ctx, &storage.ObjectHold{
 		ObjectID: "obj-h-derived", HoldID: "hold-legal-1", Source: "bos", Reason: "litigation", PlacedBy: "bos", PlacedAt: now,
-	}))
-	_, err := svc.EraseBySourceKey(ctx, EraseBySourceOptions{SourceKey: srcKey, Tombstone: true})
+	})
+	require.NoError(t, err)
+	_, err = svc.EraseBySourceKey(ctx, EraseBySourceOptions{SourceKey: srcKey, Tombstone: true})
 	require.ErrorIs(t, err, storage.ErrObjectHeld)
 	_, err = drv.Objects().Get(ctx, "obj-h-root")
 	require.NoError(t, err)
@@ -187,7 +188,7 @@ func TestEraseBySourceKey_HoldRefusesAllOrNothing(t *testing.T) {
 	exists, _ := drv.Tombstones().Exists(ctx, srcKey)
 	require.False(t, exists)
 
-	_, err = drv.Holds().Release(ctx, "obj-h-derived", "hold-legal-1", "bos", "released", now)
+	_, err = drv.Holds().Release(ctx, "obj-h-derived", "bos", "hold-legal-1", "bos", "released", now)
 	require.NoError(t, err)
 	_, err = svc.EraseBySourceKey(ctx, EraseBySourceOptions{SourceKey: srcKey, Tombstone: true})
 	require.NoError(t, err)
@@ -200,9 +201,10 @@ func TestEraseBySourceKey_HoldRefusesAllOrNothing(t *testing.T) {
 	require.NoError(t, drv.Edges().Create(ctx, &storage.Edge{
 		ID: "eh2", FromType: "object", FromID: "obj-h-direct", ToType: "entity", ToID: "ent-1", EdgeType: "mentions", CreatedAt: now,
 	}))
-	require.NoError(t, drv.Holds().Place(ctx, &storage.ObjectHold{
+	_, err = drv.Holds().Place(ctx, &storage.ObjectHold{
 		ObjectID: "obj-h-direct", HoldID: "hold-direct", Source: "operator", Reason: "audit", PlacedBy: "op", PlacedAt: now,
-	}))
+	})
+	require.NoError(t, err)
 	_, err = blob.DeleteObject(ctx, drv, "obj-h-direct")
 	require.ErrorIs(t, err, storage.ErrObjectHeld)
 	edgesAfter, err := drv.Edges().ListFrom(ctx, "object", "obj-h-direct")

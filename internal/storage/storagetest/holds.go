@@ -15,6 +15,7 @@ import (
 func RunGovernanceConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Helper()
 	t.Run("holds", func(t *testing.T) { testHoldStore(t, drv) })
+	t.Run("holds keyed per source", func(t *testing.T) { testHoldsKeyedPerSource(t, drv) })
 	t.Run("tombstones", func(t *testing.T) { testTombstoneStore(t, drv) })
 	t.Run("obligations", func(t *testing.T) { testObligationStore(t, drv) })
 }
@@ -39,15 +40,22 @@ func seedStackedHolds(t *testing.T, holds storage.HoldStore, objID, srcKey strin
 	if held, err := holds.IsHeld(ctx, objID); err != nil || held {
 		t.Fatalf("fresh object IsHeld = (%v, %v), want (false, nil)", held, err)
 	}
-	for _, h := range []*storage.ObjectHold{
+	for i, h := range []*storage.ObjectHold{
 		{ObjectID: objID, SourceKey: srcKey, HoldID: "legal_holds_1", Source: "bos", Reason: "audit freeze", PlacedBy: "authority:bos", PlacedAt: t0},
-		// Idempotent duplicate on same (object_id, hold_id).
+		// Idempotent duplicate on same (object_id, source, hold_id).
 		{ObjectID: objID, SourceKey: srcKey, HoldID: "legal_holds_1", Source: "bos", PlacedBy: "authority:bos", PlacedAt: t0.Add(time.Minute)},
 		// Second concurrent hold stacks on same object.
 		{ObjectID: objID, SourceKey: srcKey, HoldID: "legal_holds_2", Source: "bos", Reason: "dispute", PlacedBy: "authority:bos", PlacedAt: t0.Add(2 * time.Minute)},
 	} {
-		if err := holds.Place(ctx, h); err != nil {
+		stored, err := holds.Place(ctx, h)
+		if err != nil {
 			t.Fatalf("Place %s: %v", h.HoldID, err)
+		}
+		if want := i != 1; stored != want {
+			t.Fatalf("Place #%d stored = %v, want %v", i, stored, want)
+		}
+		if i == 1 && (!h.PlacedAt.Equal(t0) || h.Reason != "audit freeze") {
+			t.Fatalf("duplicate Place answered %+v, want the hold in force (placed %v, reason %q)", h, t0, "audit freeze")
 		}
 	}
 
@@ -70,11 +78,11 @@ func verifyStackedHoldRelease(t *testing.T, holds storage.HoldStore, objID strin
 	ctx := context.Background()
 
 	// Release first hold: object MUST stay held by second hold.
-	ok, err := holds.Release(ctx, objID, "legal_holds_1", "authority:bos", "audit closed", t0.Add(3*time.Minute))
+	ok, err := holds.Release(ctx, objID, "bos", "legal_holds_1", "authority:bos", "audit closed", t0.Add(3*time.Minute))
 	if err != nil || !ok {
 		t.Fatalf("Release h1 = (%v, %v), want (true, nil)", ok, err)
 	}
-	if ok, err := holds.Release(ctx, objID, "legal_holds_1", "authority:bos", "repeat", t0.Add(4*time.Minute)); err != nil || ok {
+	if ok, err := holds.Release(ctx, objID, "bos", "legal_holds_1", "authority:bos", "repeat", t0.Add(4*time.Minute)); err != nil || ok {
 		t.Fatalf("repeat Release h1 = (%v, %v), want (false, nil)", ok, err)
 	}
 	if held, err := holds.IsHeld(ctx, objID); err != nil || !held {
@@ -87,12 +95,88 @@ func verifyStackedHoldRelease(t *testing.T, holds storage.HoldStore, objID strin
 	}
 
 	// Release second hold: object is now unheld.
-	if ok, err := holds.Release(ctx, objID, "legal_holds_2", "authority:bos", "dispute settled", t0.Add(5*time.Minute)); err != nil || !ok {
+	if ok, err := holds.Release(ctx, objID, "bos", "legal_holds_2", "authority:bos", "dispute settled", t0.Add(5*time.Minute)); err != nil || !ok {
 		t.Fatalf("Release h2 = (%v, %v), want (true, nil)", ok, err)
 	}
 	if held, err := holds.IsHeld(ctx, objID); err != nil || held {
 		t.Fatalf("after releasing all holds: IsHeld = (%v, %v), want (false, nil)", held, err)
 	}
+}
+
+// testHoldsKeyedPerSource pins that an active hold is keyed by object,
+// source and hold id: two sources may each hold an object under the same
+// hold id, each placement is stored and answered as stored, and a release
+// names its source and releases only that source's hold.
+func testHoldsKeyedPerSource(t *testing.T, drv storage.StorageDriver) {
+	for _, order := range [][2]string{{"operator", "bos"}, {"bos", "operator"}} {
+		t.Run(order[0]+" first", func(t *testing.T) { holdsKeyedPerSourceIn(t, drv.Holds(), order[0], order[1]) })
+	}
+}
+
+// holdsKeyedPerSourceIn has first then second hold one object under one
+// hold id, then releases first's hold, then second's.
+func holdsKeyedPerSourceIn(t *testing.T, holds storage.HoldStore, first, second string) {
+	ctx := context.Background()
+	t0 := time.Date(2026, 11, 24, 3, 0, 0, 0, time.UTC)
+	objID := "obj-keyed-" + first
+	a := placeKeyed(t, holds, objID, first, t0)
+	b := placeKeyed(t, holds, objID, second, t0.Add(time.Minute))
+	if a.ID == b.ID {
+		t.Fatalf("both placements answered hold %s", a.ID)
+	}
+	if got := activeSources(t, holds, objID); len(got) != 2 || got[0] != first || got[1] != second {
+		t.Fatalf("active sources = %v", got)
+	}
+
+	// The first source releases: the second's hold stays in force.
+	if ok, err := holds.Release(ctx, objID, first, "case-42", first, "done", t0.Add(2*time.Minute)); err != nil || !ok {
+		t.Fatalf("Release %s = (%v, %v), want (true, nil)", first, ok, err)
+	}
+	if got := activeSources(t, holds, objID); len(got) != 1 || got[0] != second {
+		t.Fatalf("after releasing %s, active sources = %v", first, got)
+	}
+	if ok, err := holds.Release(ctx, objID, first, "case-42", first, "again", t0.Add(3*time.Minute)); err != nil || ok {
+		t.Fatalf("repeat Release %s = (%v, %v), want (false, nil)", first, ok, err)
+	}
+	if held, err := holds.IsHeld(ctx, objID); err != nil || !held {
+		t.Fatalf("IsHeld = (%v, %v), want (true, nil)", held, err)
+	}
+	if ok, err := holds.Release(ctx, objID, second, "case-42", second, "done", t0.Add(4*time.Minute)); err != nil || !ok {
+		t.Fatalf("Release %s = (%v, %v), want (true, nil)", second, ok, err)
+	}
+	if held, err := holds.IsHeld(ctx, objID); err != nil || held {
+		t.Fatalf("after both releases IsHeld = (%v, %v), want (false, nil)", held, err)
+	}
+}
+
+// placeKeyed places hold case-42 on objID under source and checks it was
+// stored and answered under that source.
+func placeKeyed(t *testing.T, holds storage.HoldStore, objID, source string, at time.Time) storage.ObjectHold {
+	t.Helper()
+	h := &storage.ObjectHold{ObjectID: objID, HoldID: "case-42", Source: source, Reason: source + " reason", PlacedBy: source, PlacedAt: at}
+	stored, err := holds.Place(context.Background(), h)
+	if err != nil || !stored {
+		t.Fatalf("Place %s on %s = (%v, %v), want (true, nil)", source, objID, stored, err)
+	}
+	if h.Source != source {
+		t.Fatalf("Place %s answered source %q", source, h.Source)
+	}
+	return *h
+}
+
+// activeSources lists the sources of objID's active holds, in placement
+// order.
+func activeSources(t *testing.T, holds storage.HoldStore, objID string) []string {
+	t.Helper()
+	active, err := holds.ListActive(context.Background(), objID)
+	if err != nil {
+		t.Fatalf("ListActive: %v", err)
+	}
+	out := make([]string, 0, len(active))
+	for _, h := range active {
+		out = append(out, h.Source)
+	}
+	return out
 }
 
 func testTombstoneStore(t *testing.T, drv storage.StorageDriver) {

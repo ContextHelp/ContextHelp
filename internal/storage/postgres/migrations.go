@@ -892,6 +892,14 @@ var pgMigrations = []pgMigration{
 		`ALTER TABLE bos_obligations DROP CONSTRAINT IF EXISTS bos_obligations_pkey`,
 		`ALTER TABLE bos_obligations ADD PRIMARY KEY (origin, id)`,
 	}},
+	// Migration 74 (mirrors SQLite 093): active holds keyed by (object,
+	// source, hold id), so the operator and the access authority may each
+	// hold an object under the same hold id and each releases only its
+	// own. Index swap only; every stored hold keeps its source.
+	{Version: 74, Name: "holds keyed per source", Statements: []string{
+		`DROP INDEX IF EXISTS idx_object_holds_active_pair`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS idx_object_holds_active_key ON object_holds(object_id, source, hold_id) WHERE released_at IS NULL`,
+	}},
 }
 
 // dropMaskedPIIVectors deletes every vector of an object whose stored

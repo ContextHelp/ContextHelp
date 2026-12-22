@@ -40,7 +40,7 @@ func TestDeleteBySourceAndFilter(t *testing.T) {
 	require.Equal(t, http.StatusForbidden, resp.StatusCode, string(body))
 
 	// Active hold returns 409 hold_in_force.
-	err := driver.Holds().Place(ownerCtx(), &storage.ObjectHold{
+	_, err := driver.Holds().Place(ownerCtx(), &storage.ObjectHold{
 		ObjectID: "o-src-1", HoldID: "h-http-1", Source: "bos", Reason: "litigation", PlacedBy: "bos", PlacedAt: writeSeedTime,
 	})
 	require.NoError(t, err)
@@ -49,7 +49,7 @@ func TestDeleteBySourceAndFilter(t *testing.T) {
 	require.Contains(t, string(body), "hold_in_force")
 
 	// Release hold -> DELETE succeeds and writes tombstone.
-	_, err = driver.Holds().Release(ownerCtx(), "o-src-1", "h-http-1", "bos", "done", writeSeedTime)
+	_, err = driver.Holds().Release(ownerCtx(), "o-src-1", "bos", "h-http-1", "bos", "done", writeSeedTime)
 	require.NoError(t, err)
 	resp, body = sendJSON(t, srv, http.MethodDelete, "/api/v1/objects/by-source?source_key="+url.QueryEscape(srcKey)+"&tombstone=true", dpkmstest.RoleAdmin, nil)
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(body))

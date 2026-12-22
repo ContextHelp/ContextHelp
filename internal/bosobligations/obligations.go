@@ -377,17 +377,15 @@ func (r *Receiver) applyRelease(ctx context.Context, drv storage.StorageDriver, 
 		Digest:      SubjectDigest(req.Subjects),
 		Counts:      ReceiptCounts{Derived: map[string]int64{}},
 	}
-	// All-or-nothing authority check: a hold of another authority on
-	// any subject refuses the release before any hold is released.
+	// All-or-nothing authority check: a subject the release would be
+	// refused on (service.ReleaseHold's rule: only another source holds
+	// it under this hold id) refuses the release before any hold is
+	// released.
 	for _, subj := range req.Subjects {
-		active, err := drv.Holds().ListAllActive(ctx, storage.HoldFilter{SourceKey: subj, HoldID: req.Hold})
-		if err != nil {
+		if err := r.svc.CheckReleaseHold(ctx, r.releaseOptions(req, subj)); errors.Is(err, service.ErrHoldAuthority) {
+			return Status{}, &Error{HTTPStatus: http.StatusConflict, Code: CodeHoldInForce, Message: err.Error()}
+		} else if err != nil {
 			return Status{}, err
-		}
-		for _, h := range active {
-			if !r.mayRelease(h) {
-				return Status{}, holdOfAnotherAuthority(h)
-			}
 		}
 	}
 	for _, subj := range req.Subjects {
@@ -395,13 +393,7 @@ func (r *Receiver) applyRelease(ctx context.Context, drv storage.StorageDriver, 
 		if err != nil {
 			return Status{}, err
 		}
-		if _, err := r.svc.ReleaseHold(ctx, service.ReleaseHoldOptions{
-			SourceKey:  subj,
-			HoldID:     req.Hold,
-			Source:     r.origin,
-			ReleasedBy: r.origin,
-			Reason:     r.reason(req.ID),
-		}); errors.Is(err, service.ErrHoldAuthority) {
+		if _, err := r.svc.ReleaseHold(ctx, r.releaseOptions(req, subj)); errors.Is(err, service.ErrHoldAuthority) {
 			return Status{}, &Error{HTTPStatus: http.StatusConflict, Code: CodeHoldInForce, Message: err.Error()}
 		} else if err != nil {
 			return Status{}, err
@@ -497,18 +489,15 @@ func (r *Receiver) applyErase(ctx context.Context, drv storage.StorageDriver, re
 	return Status{ID: req.ID, State: StateApplied, Receipt: &rc}, nil
 }
 
-// mayRelease reports whether the receiver's origin may release h: a
-// hold it placed, or an operator's (service.ReleaseHold's rule).
-func (r *Receiver) mayRelease(h storage.ObjectHold) bool {
-	return h.Source == "" || h.Source == storage.ObligationOriginOwner || h.Source == r.origin
-}
-
-// holdOfAnotherAuthority refuses a release of h: it stays in force.
-func holdOfAnotherAuthority(h storage.ObjectHold) *Error {
-	return &Error{
-		HTTPStatus: http.StatusConflict,
-		Code:       CodeHoldInForce,
-		Message:    fmt.Sprintf("hold %s was placed by another authority (%s); only it can release it", h.HoldID, h.Source),
+// releaseOptions is the release of req's hold on subj, as the
+// receiver's origin.
+func (r *Receiver) releaseOptions(req Request, subj string) service.ReleaseHoldOptions {
+	return service.ReleaseHoldOptions{
+		SourceKey:  subj,
+		HoldID:     req.Hold,
+		Source:     r.origin,
+		ReleasedBy: r.origin,
+		Reason:     r.reason(req.ID),
 	}
 }
 

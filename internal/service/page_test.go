@@ -326,9 +326,10 @@ func TestDeleteObjectRefusedByPageHold(t *testing.T) {
 	seedFedPages(t, svc, slug)
 	page, err := svc.GetEntityPage(ctx, slug)
 	require.NoError(t, err)
-	require.NoError(t, svc.store.Holds().Place(ctx, &storage.ObjectHold{
+	_, err = svc.store.Holds().Place(ctx, &storage.ObjectHold{
 		ObjectID: page.ID, HoldID: "hold-1", Source: "bos", Reason: "audit", PlacedBy: "bos", PlacedAt: time.Now(),
-	}))
+	})
+	require.NoError(t, err)
 
 	err = svc.DeleteObject(ctx, "src-gone")
 	require.ErrorIs(t, err, storage.ErrObjectHeld)

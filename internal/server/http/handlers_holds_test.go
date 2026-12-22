@@ -222,10 +222,11 @@ func RunHoldAuthoritySuite(t *testing.T, newDriver func(*testing.T) storage.Stor
 					opts = append(opts, dpkmstest.WithAuthority(peer), dpkmstest.WithAuthorityBinding(holdPeer, holdScope))
 				}
 				srv := dpkmstest.Start(t, driver, opts...)
-				require.NoError(t, driver.Holds().Place(ownerCtx(), &storage.ObjectHold{
+				_, err := driver.Holds().Place(ownerCtx(), &storage.ObjectHold{
 					ObjectID: "source:" + heldKey, SourceKey: heldKey, HoldID: heldByPeer, Source: service.AuthoritySource,
 					Reason: "litigation", PlacedBy: service.AuthoritySource, PlacedAt: time.Now().UTC(),
-				}))
+				})
+				require.NoError(t, err)
 				code, body := sendAs(t, srv, "", http.MethodDelete, "/api/v1/holds/"+heldByPeer+"?source_key="+heldKey+"&source=bos&reason=closed", nil)
 				if bound {
 					require.Equal(t, http.StatusOK, code, string(body))
@@ -246,6 +247,58 @@ func RunHoldAuthoritySuite(t *testing.T, newDriver func(*testing.T) storage.Stor
 		code, body = obligation(t, srv, peer, "ob-release-2", "release")
 		require.Equal(t, http.StatusOK, code, string(body))
 		assert.Empty(t, heldBy(t, driver, heldByPeer))
+	})
+
+	t.Run("the owner and the authority each keep their own hold under one id", func(t *testing.T) {
+		sources := func(driver storage.StorageDriver) []string {
+			var out []string
+			for _, h := range heldBy(t, driver, heldByPeer) {
+				out = append(out, h.Source)
+			}
+			return out
+		}
+		place := func(srv *dpkmstest.Server, admin string) {
+			code, body := sendAs(t, srv, admin, http.MethodPost, "/api/v1/holds", map[string]any{
+				"object_id": heldObject, "hold_id": heldByPeer, "reason": "review",
+			})
+			require.Equal(t, http.StatusCreated, code, string(body))
+			assert.Contains(t, string(body), `"source":"operator"`)
+		}
+		release := func(srv *dpkmstest.Server, admin string) []byte {
+			code, body := sendAs(t, srv, admin, http.MethodDelete, "/api/v1/holds/"+heldByPeer+"?object_id="+heldObject+"&reason=done", nil)
+			require.Equal(t, http.StatusOK, code, string(body))
+			return body
+		}
+
+		t.Run("owner first", func(t *testing.T) {
+			srv, driver, peer := holdAuthorityServer(t, newDriver)
+			admin := srv.Token(dpkmstest.RoleAdmin)
+			place(srv, admin)
+			code, body := obligation(t, srv, peer, "ob-hold-owner-first", "hold")
+			require.Equal(t, http.StatusOK, code, string(body))
+			assert.ElementsMatch(t, []string{"operator", service.AuthoritySource}, sources(driver), "the obligation's hold is stored")
+
+			assert.JSONEq(t, `{"hold_id":"`+heldByPeer+`","released":1}`, string(release(srv, admin)))
+			assert.Equal(t, []string{service.AuthoritySource}, sources(driver), "the owner's release leaves the authority's hold")
+			code, body = sendAs(t, srv, admin, http.MethodDelete, "/api/v1/holds/"+heldByPeer+"?object_id="+heldObject+"&reason=again", nil)
+			assert.Equal(t, http.StatusForbidden, code, string(body))
+			assert.Equal(t, []string{service.AuthoritySource}, sources(driver))
+		})
+
+		t.Run("authority first", func(t *testing.T) {
+			srv, driver, peer := holdAuthorityServer(t, newDriver)
+			admin := srv.Token(dpkmstest.RoleAdmin)
+			code, body := obligation(t, srv, peer, "ob-hold-authority-first", "hold")
+			require.Equal(t, http.StatusOK, code, string(body))
+			place(srv, admin)
+			assert.ElementsMatch(t, []string{"operator", service.AuthoritySource}, sources(driver))
+
+			code, body = obligation(t, srv, peer, "ob-release-authority-first", "release")
+			require.Equal(t, http.StatusOK, code, string(body))
+			assert.Equal(t, []string{"operator"}, sources(driver), "the authority's release leaves the owner's hold")
+			release(srv, admin)
+			assert.Empty(t, sources(driver))
+		})
 	})
 
 	t.Run("operator holds are unchanged", func(t *testing.T) {

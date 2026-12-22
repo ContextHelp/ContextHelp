@@ -43,9 +43,10 @@ func TestHoldGuard_BlocksEveryMutationPathAndAllowsReads(t *testing.T) {
 	}))
 
 	// Place active hold.
-	require.NoError(t, drv.Holds().Place(ctx, &storage.ObjectHold{
+	_, err = drv.Holds().Place(ctx, &storage.ObjectHold{
 		ObjectID: obj.ID, HoldID: "hold-guard-1", Source: "bos", Reason: "litigation preservation", PlacedBy: "bos", PlacedAt: now,
-	}))
+	})
+	require.NoError(t, err)
 
 	// 1. ObjectStore.Update
 	mod := *obj
@@ -96,7 +97,7 @@ func TestHoldGuard_BlocksEveryMutationPathAndAllowsReads(t *testing.T) {
 	require.Len(t, hits, 1)
 
 	// Releasing hold restores mutability.
-	released, err := drv.Holds().Release(ctx, obj.ID, "hold-guard-1", "bos", "matter closed", now)
+	released, err := drv.Holds().Release(ctx, obj.ID, "bos", "hold-guard-1", "bos", "matter closed", now)
 	require.NoError(t, err)
 	require.True(t, released)
 	require.NoError(t, drv.Objects().Update(ctx, &mod))

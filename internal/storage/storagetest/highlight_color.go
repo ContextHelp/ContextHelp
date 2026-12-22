@@ -176,7 +176,7 @@ func hlColorMissing(t *testing.T, f *hlColorFixture) {
 
 func hlColorHeld(t *testing.T, f *hlColorFixture) {
 	f.create(t, "hl-held", nil)
-	if err := f.drv.Holds().Place(f.ctx, &storage.ObjectHold{ObjectID: "hl-held", HoldID: "hl-hold", Source: "test", PlacedBy: "prn_owner", PlacedAt: f.at}); err != nil {
+	if _, err := f.drv.Holds().Place(f.ctx, &storage.ObjectHold{ObjectID: "hl-held", HoldID: "hl-hold", Source: "test", PlacedBy: "prn_owner", PlacedAt: f.at}); err != nil {
 		t.Fatalf("Place hold: %v", err)
 	}
 	_, err := f.objs.SetHighlightColor(f.ctx, "hl-held", storage.HighlightColorUpdate{Next: hlColorPtr(storage.HighlightYellow), At: f.at})

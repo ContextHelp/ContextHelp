@@ -193,9 +193,10 @@ func TestKeyedJob_VisibleObjectNoteKeptOwners(t *testing.T) {
 // past a hold on an object it sees.
 func TestKeyedJob_RestrictedWriterHeldObjectRefused(t *testing.T) {
 	svc, driver := jpEnv(t)
-	require.NoError(t, driver.Holds().Place(ownerCtx(), &storage.ObjectHold{
+	_, err := driver.Holds().Place(ownerCtx(), &storage.ObjectHold{
 		ObjectID: "jp-vis", HoldID: "h-jp", Source: "bos", Reason: "litigation", PlacedBy: "bos", PlacedAt: time.Now(),
-	}))
+	})
+	require.NoError(t, err)
 	got := jpRun(t, svc, driver, &storage.Job{ID: "j-held", Payload: rbBodyV2, UserSourceKey: "doc:vis", UserPrincipal: jpWriter}, true)
 	require.Equal(t, storage.JobFailed, got.Status)
 	assert.Contains(t, got.Error, storage.ErrObjectHeld.Error())

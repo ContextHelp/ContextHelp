@@ -32,18 +32,18 @@ func scanHold(row interface{ Scan(...any) error }) (storage.ObjectHold, error) {
 	return h, nil
 }
 
-func (s *holdStore) Place(ctx context.Context, h *storage.ObjectHold) error {
+func (s *holdStore) Place(ctx context.Context, h *storage.ObjectHold) (bool, error) {
 	if h == nil {
-		return errors.New("place hold: nil hold")
+		return false, errors.New("place hold: nil hold")
 	}
 	if strings.TrimSpace(h.ObjectID) == "" && strings.TrimSpace(h.SourceKey) == "" {
-		return errors.New("place hold: object_id or source_key is required")
+		return false, errors.New("place hold: object_id or source_key is required")
 	}
 	if strings.TrimSpace(h.HoldID) == "" {
-		return errors.New("place hold: hold_id is required")
+		return false, errors.New("place hold: hold_id is required")
 	}
 	if strings.TrimSpace(h.Source) == "" {
-		return errors.New("place hold: source is required")
+		return false, errors.New("place hold: source is required")
 	}
 	if h.ID == "" {
 		h.ID = storage.NewULID()
@@ -51,27 +51,38 @@ func (s *holdStore) Place(ctx context.Context, h *storage.ObjectHold) error {
 	if h.PlacedAt.IsZero() {
 		h.PlacedAt = time.Now().UTC()
 	}
-	_, err := conn(ctx, s.db).ExecContext(ctx,
+	res, err := conn(ctx, s.db).ExecContext(ctx,
 		`INSERT INTO object_holds (`+holdColumns+`)
 		 VALUES (?, ?, ?, ?, ?, ?, ?, ?, '', NULL, '')
-		 ON CONFLICT (object_id, hold_id) WHERE released_at IS NULL DO NOTHING`,
+		 ON CONFLICT (object_id, source, hold_id) WHERE released_at IS NULL DO NOTHING`,
 		h.ID, h.ObjectID, h.SourceKey, h.HoldID, h.Source, h.Reason, h.PlacedBy, toMillis(h.PlacedAt),
 	)
 	if err != nil {
-		return fmt.Errorf("place hold: %w", err)
+		return false, fmt.Errorf("place hold: %w", err)
 	}
-	return nil
+	if n, _ := res.RowsAffected(); n > 0 {
+		return true, nil
+	}
+	inForce, err := scanHold(conn(ctx, s.db).QueryRowContext(ctx,
+		`SELECT `+holdColumns+` FROM object_holds WHERE object_id = ? AND source = ? AND hold_id = ? AND released_at IS NULL`,
+		h.ObjectID, h.Source, h.HoldID,
+	))
+	if err != nil {
+		return false, fmt.Errorf("place hold: read the hold in force: %w", err)
+	}
+	*h = inForce
+	return false, nil
 }
 
-func (s *holdStore) Release(ctx context.Context, objectID, holdID, releasedBy, reason string, at time.Time) (bool, error) {
+func (s *holdStore) Release(ctx context.Context, objectID, source, holdID, releasedBy, reason string, at time.Time) (bool, error) {
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
 	res, err := conn(ctx, s.db).ExecContext(ctx,
 		`UPDATE object_holds
 		 SET released_by = ?, released_at = ?, release_reason = ?
-		 WHERE object_id = ? AND hold_id = ? AND released_at IS NULL`,
-		releasedBy, toMillis(at), reason, objectID, holdID,
+		 WHERE object_id = ? AND source = ? AND hold_id = ? AND released_at IS NULL`,
+		releasedBy, toMillis(at), reason, objectID, source, holdID,
 	)
 	if err != nil {
 		return false, fmt.Errorf("release hold: %w", err)
