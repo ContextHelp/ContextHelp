@@ -11,6 +11,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliformat"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmsclient"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/tagfilter"
 	"github.com/spf13/cobra"
 	kitcli "hop.top/kit/go/console/cli"
@@ -33,7 +34,8 @@ An access authority record (source bos, or a bos:// source key) is
 deleted only by the authority, through its erase obligation: --id and
 --source-key on one exit 5 and delete nothing, with or without a hold.
 A filter delete deletes its other matches, keeps the records and
-exits 5.
+exits 5. A preview (--dry-run, --confirm=no) names what the run
+deletes: never a record.
 
 ` + cliconv.DestructiveTokenHelp + `
 
@@ -227,7 +229,7 @@ func previewDelete(cmd *cobra.Command, _ []string) error {
 	if err != nil {
 		return err
 	}
-	targets, total, describe, err := deleteTargets(cmd.Context(), client, sel)
+	targets, total, describe, err := previewDeleteTargets(cmd.Context(), client, sel)
 	if err != nil {
 		return err
 	}
@@ -329,15 +331,15 @@ func suspendGatesForAnsweredInspection(cmd *cobra.Command) func() {
 	}
 }
 
-// deleteTargets resolves the object IDs this invocation would delete,
-// the total the selector matched, and a one-line note naming what
-// selected them.
+// deleteTargets resolves the object IDs a committed delete acts on, the
+// total the selector matched, and a one-line note naming what selected
+// them.
 //
 // It reads through the same two API calls the real delete uses — GET
 // /objects/{id} for --id, GET /objects with the filter for everything
-// else — so the preview can never count a different set than the commit
-// would act on. A preview that disagrees with its own commit is worse
-// than no preview at all.
+// else — so the preview (previewDeleteTargets) can never count a
+// different set than the commit would act on. A preview that disagrees
+// with its own commit is worse than no preview at all.
 //
 // The listing asks for every match (limit 0), so len(targets) equals
 // the match count: nothing is capped out of the plan or the delete.
@@ -346,6 +348,53 @@ func suspendGatesForAnsweredInspection(cmd *cobra.Command) func() {
 // does not exist" is a legitimate preview answer, and the whole point
 // of asking is to find that out without a failure exit.
 func deleteTargets(ctx context.Context, client *dpkmsclient.Client, sel deleteSelector) (targets []string, matched int, describe string, err error) {
+	objects, matched, describe, err := deleteMatches(ctx, client, sel)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	return objectIDs(objects), matched, describe, nil
+}
+
+// previewDeleteTargets is deleteTargets as a preview names it: what the
+// committed run deletes, never an access authority record it refuses
+// (only the authority deletes one, through its erase obligation). A
+// filter's records are left out, as the run keeps them; an --id on a
+// record, or a --source-key that is an authority address or that a
+// record is stored under, names nothing, as the run deletes nothing.
+func previewDeleteTargets(ctx context.Context, client *dpkmsclient.Client, sel deleteSelector) (targets []string, matched int, describe string, err error) {
+	objects, matched, describe, err := deleteMatches(ctx, client, sel)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	kept := objects[:0]
+	refusedWhole := sel.sourceKey != "" && storage.AuthorityLabel(sel.sourceKey)
+	for _, obj := range objects {
+		if !storage.IsAuthorityRecord(obj) {
+			kept = append(kept, obj)
+			continue
+		}
+		matched--
+		if sel.id != "" || sel.sourceKey != "" {
+			refusedWhole = true
+		}
+	}
+	if refusedWhole {
+		return []string{}, 0, describe, nil
+	}
+	return objectIDs(kept), matched, describe, nil
+}
+
+func objectIDs(objects []*storage.KnowledgeObject) []string {
+	ids := make([]string, 0, len(objects))
+	for _, obj := range objects {
+		ids = append(ids, obj.ID)
+	}
+	return ids
+}
+
+// deleteMatches lists the objects sel matches, as the instance answers
+// them, with the total it reports.
+func deleteMatches(ctx context.Context, client *dpkmsclient.Client, sel deleteSelector) (objects []*storage.KnowledgeObject, matched int, describe string, err error) {
 	if sel.id != "" {
 		describe = "matched --id " + sel.id
 		obj, lookupErr := client.GetObject(ctx, sel.id)
@@ -353,7 +402,7 @@ func deleteTargets(ctx context.Context, client *dpkmsclient.Client, sel deleteSe
 		case isNotFound(lookupErr):
 			// Not found is a legitimate preview answer: the whole
 			// point of asking is to learn that without a failure exit.
-			return []string{}, 0, describe, nil
+			return nil, 0, describe, nil
 		case lookupErr != nil:
 			// Any other failure is a failure. Reporting it as an empty
 			// plan would tell the caller "this deletes nothing" when
@@ -361,7 +410,7 @@ func deleteTargets(ctx context.Context, client *dpkmsclient.Client, sel deleteSe
 			// one answer a reviewer must never receive by mistake.
 			return nil, 0, "", lookupErr
 		}
-		return []string{obj.ID}, 1, describe, nil
+		return []*storage.KnowledgeObject{obj}, 1, describe, nil
 	}
 
 	var filter dpkmsclient.ObjectFilter
@@ -382,11 +431,7 @@ func deleteTargets(ctx context.Context, client *dpkmsclient.Client, sel deleteSe
 	if err != nil {
 		return nil, 0, "", err
 	}
-	targets = make([]string, 0, len(objects))
-	for _, obj := range objects {
-		targets = append(targets, obj.ID)
-	}
-	return targets, total, describe, nil
+	return objects, total, describe, nil
 }
 
 // isNotFound reports a dpkms 404.

@@ -191,6 +191,47 @@ func TestDeletePreviewMatchesExecutedSet(t *testing.T) {
 	}
 }
 
+// TestDeletePreviewLeavesOutAuthorityRecords: deleting an access
+// authority record is a change only the authority makes, so a preview
+// names what the committed run deletes and never a record it refuses:
+// a filter's records left out, an --id on a record and a --source-key
+// a record is stored under naming nothing.
+func TestDeletePreviewLeavesOutAuthorityRecords(t *testing.T) {
+	const plainKey, recordKey = "https://example.com/plain-post", "https://example.com/record-post"
+	for _, args := range [][]string{
+		{"--tagged", "tmp"}, {"--all"}, {"--type", "note"}, {"--id", "o-rec"}, {"--id", "o-plain"},
+		{"--source-key", recordKey}, {"--source-key", plainKey},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			db := setupTestDB(t)
+			seedObj(t, db, &storage.KnowledgeObject{ID: "o-plain", Type: "note", Status: "active", SourceKey: plainKey, Tags: []storage.Tag{{Label: "tmp"}}})
+			seedObj(t, db, &storage.KnowledgeObject{ID: "o-rec", Type: "note", Status: "active", Source: "bos", SourceKey: recordKey, Tags: []storage.Tag{{Label: "tmp"}}})
+			seedObj(t, db, &storage.KnowledgeObject{ID: "o-rec-key", Type: "note", Status: "active", SourceKey: "bos://core.documents/doc_preview", Tags: []storage.Tag{{Label: "tmp"}}})
+			before := storedIDs(t, db)
+
+			planned := previewTargets(t, db, args...)
+			if _, err := db.exec(append([]string{"delete", "--confirm=yes"}, args...)...); err != nil && exitOf(err) != 5 {
+				t.Fatalf("delete %v: %v", args, err)
+			}
+			removed := []string{}
+			after := storedIDs(t, db)
+			for _, id := range before {
+				if !slices.Contains(after, id) {
+					removed = append(removed, id)
+				}
+			}
+			if !slices.Equal(planned, removed) {
+				t.Errorf("preview named %v; delete removed %v", planned, removed)
+			}
+			for _, id := range []string{"o-rec", "o-rec-key"} {
+				if !slices.Contains(after, id) {
+					t.Errorf("record %s deleted", id)
+				}
+			}
+		})
+	}
+}
+
 // TestDeleteRefusalNamesTargets: --confirm=no answers with the targets a
 // committed run would remove and deletes nothing.
 func TestDeleteRefusalNamesTargets(t *testing.T) {
