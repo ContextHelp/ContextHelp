@@ -139,9 +139,11 @@ func (b *blockingKeys) Wrap(ctx context.Context, id string, m, aad []byte) ([]by
 }
 
 // A slow key provider does not hold a page's lock: on SQLite that lock
-// is the database write lock, and an unrelated capture written while a
-// set note waits on the key provider is stored at once, never refused
-// with "database is locked".
+// is the database write lock. The set note is held inside the key
+// provider until released; an unrelated capture written meanwhile is
+// stored while the set note is still held there, never refused with
+// "database is locked" nor left waiting for the release. Only then is
+// the provider released and the set note completes.
 func TestSlowKeyProviderLeavesUnrelatedWrites(t *testing.T) {
 	drv := storageutil.NewTestDriver(t)
 	kp := memKeys(t)
@@ -151,22 +153,42 @@ func TestSlowKeyProviderLeavesUnrelatedWrites(t *testing.T) {
 	storeHighlight(t, drv, kp, page, "sk-enc")
 	_ = sealedKeyOf(t, svc, page) // the content hash key exists: only the seal waits
 	gate.armed.Store(true)
-	done := make(chan error, 1)
-	go func() { _, err := svc.SetPageNote(ownerCtx(), page, "sealed", 0); done <- err }()
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			close(gate.release)
+		}
+	}
+	t.Cleanup(release)
+	set := make(chan error, 1)
+	go func() { _, err := svc.SetPageNote(ownerCtx(), page, "sealed", 0); set <- err }()
 	select {
 	case <-gate.entered:
-	case <-time.After(10 * time.Second):
-		t.Fatal("the set note never reached the key provider")
+	case err := <-set:
+		t.Fatalf("the set note returned (%v) without calling its key provider", err)
 	}
-	start := time.Now()
-	at := start.UTC()
-	err := drv.Objects().Create(ownerCtx(), &storage.KnowledgeObject{ID: "sk-other", Type: "note", RawContent: "x", Source: "elsewhere",
-		ContentHash: "sha256:sk-other", Status: storage.ObjectStatusActive, CreatedAt: at, UpdatedAt: at})
-	elapsed := time.Since(start)
-	close(gate.release)
-	require.NoError(t, err, "an unrelated write while the key provider is slow")
-	assert.Less(t, elapsed, 2*time.Second)
-	require.NoError(t, <-done)
+
+	at := time.Now().UTC()
+	wrote := make(chan error, 1)
+	go func() {
+		wrote <- drv.Objects().Create(ownerCtx(), &storage.KnowledgeObject{ID: "sk-other", Type: "note", RawContent: "x", Source: "elsewhere",
+			ContentHash: "sha256:sk-other", Status: storage.ObjectStatusActive, CreatedAt: at, UpdatedAt: at})
+	}()
+	var err error
+	select {
+	case err = <-wrote:
+	case err = <-set:
+		t.Fatalf("the set note returned (%v) while its key provider call was held", err)
+	}
+	require.NoError(t, err, "an unrelated write while the key provider is held")
+	select {
+	case err = <-set:
+		t.Fatalf("the set note returned (%v) before its key provider call was released", err)
+	default:
+	}
+	release()
+	require.NoError(t, <-set)
 }
 
 // countingKeys counts every key provider call; once failWrap is set,
