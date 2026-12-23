@@ -91,10 +91,11 @@ func (s *Service) refuseAuthorityErasure(ctx context.Context, sourceKey string, 
 	return nil
 }
 
-// refuseDerivedAuthorityRecords refuses (ErrNotAuthority) a caller that
-// is not the access authority erasing closure, the objects derived from
-// roots, when one of them is an authority record: deleting a record is a
-// change only the authority makes. The roots themselves are checked by
+// refuseDerivedAuthorityRecords refuses a caller that is not the access
+// authority erasing closure, the objects derived from roots, when one of
+// them is an authority record (refuseAuthorityRow: ErrNotAuthority, or
+// storage.ErrRestrictedViewer): deleting a record is a change only the
+// authority makes. The roots themselves are checked by
 // refuseAuthorityErasure.
 func (s *Service) refuseDerivedAuthorityRecords(ctx context.Context, closure []string, roots map[string]bool) error {
 	for _, id := range closure {
@@ -102,6 +103,19 @@ func (s *Service) refuseDerivedAuthorityRecords(ctx context.Context, closure []s
 			continue
 		}
 		if err := s.refuseAuthorityRecordByID(ctx, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// refuseAuthorityPages refuses a caller that is not the access
+// authority erasing when one of pages, the entity pages the erasure
+// deletes or rewrites, is an authority record (refuseAuthorityRow):
+// deleting or rewriting a record is a change only the authority makes.
+func (s *Service) refuseAuthorityPages(ctx context.Context, pages []*storage.KnowledgeObject) error {
+	for _, p := range pages {
+		if err := s.refuseAuthorityRow(ctx, p); err != nil {
 			return err
 		}
 	}

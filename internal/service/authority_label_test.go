@@ -232,6 +232,49 @@ func RunAuthorityLabel(t *testing.T, newDriver func(*testing.T) storage.StorageD
 		assert.False(t, erased, "no tombstone")
 	})
 
+	t.Run("an operator erasure that would delete or rewrite an entity page labelled as an authority record erases nothing", func(t *testing.T) {
+		for name, otherSources := range map[string][]string{
+			"page left with no source is deleted": {},
+			"page keeping a source is rewritten":  {labelParentID},
+		} {
+			t.Run(name, func(t *testing.T) {
+				svc, drv := fresh(t)
+				const parentKey, keyedID, pageID = "https://example.com/paged-post", "o-paged-parent", "o-labelled-page"
+				now := time.Now().UTC().Truncate(time.Second)
+				require.NoError(t, drv.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+					ID: keyedID, Type: "note", Status: storage.ObjectStatusActive, RawContent: "a paged post",
+					TextContent: "a paged post", Source: parentKey, SourceKey: parentKey, CreatedAt: now, UpdatedAt: now,
+				}))
+				const slug = "ctxt://entity/person/labelled"
+				require.NoError(t, drv.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+					ID: pageID, Type: EntityPageType, Status: storage.ObjectStatusActive, RawContent: "page " + slug,
+					TextContent: "page " + slug, Source: AuthoritySource, SourceKey: "bos://core.pages/labelled",
+					Metadata: map[string]any{"entity_page": toMap(EntityPageMeta{
+						EntitySlug: slug, SourceIDs: append([]string{keyedID}, otherSources...), RevisionCount: 1,
+					})},
+					CreatedAt: now, UpdatedAt: now,
+				}))
+				require.ErrorIs(t, svc.CheckEraseBySourceKey(ownerCtx(), parentKey), ErrNotAuthority, "the check agrees with the run")
+				_, err := svc.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: parentKey, Tombstone: true})
+				require.ErrorIs(t, err, ErrNotAuthority)
+				_, err = drv.Objects().Get(ownerCtx(), keyedID)
+				require.NoError(t, err, "the plain object is kept")
+				page, err := drv.Objects().Get(ownerCtx(), pageID)
+				require.NoError(t, err, "the labelled page is kept")
+				meta, ok := ExtractPageMeta(page)
+				require.True(t, ok)
+				assert.Contains(t, meta.SourceIDs, keyedID, "the labelled page is not rewritten")
+				erased, err := drv.Tombstones().Exists(ownerCtx(), parentKey)
+				require.NoError(t, err)
+				assert.False(t, erased, "no tombstone")
+
+				// The authority's own erasure passes the rule.
+				_, err = svc.EraseBySourceKey(WithAuthority(ownerCtx()), EraseBySourceOptions{SourceKey: parentKey})
+				require.NoError(t, err)
+			})
+		}
+	})
+
 	t.Run("a restricted caller whose view hides the source is refused as for any change it may not make", func(t *testing.T) {
 		svc, drv := fresh(t)
 		now := time.Now().UTC().Truncate(time.Second)
