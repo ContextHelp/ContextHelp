@@ -198,6 +198,9 @@ test('rows: Sent with Open in ctxt, Queued and Failed with their actions, in Tod
   // The status slot is one width on every row.
   const widths = await panel.locator('[data-slot="badge"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().width));
   expect(new Set(widths).size).toBe(1);
+  // And 18px tall, as the design draws it: 2px above and below an 11/14 label, no border.
+  const heights = await panel.locator('[data-slot="badge"]').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().height));
+  expect(heights).toEqual(heights.map(() => 18));
 
   // Every action is a named button reachable by keyboard, with its tooltip on focus.
   await failed.getByRole('button', { name: 'Retry' }).focus();

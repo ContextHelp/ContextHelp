@@ -16,10 +16,11 @@ const badgeVariants = cva(
           'border-border text-foreground [a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
         ghost: '[a&]:hover:bg-accent [a&]:hover:text-accent-foreground',
         link: 'text-primary-strong underline-offset-4 [a&]:hover:underline',
-        // Statuses: the status colour on its own fill, never a solid colour.
-        ok: 'bg-success-bg text-success',
-        warn: 'bg-warning-bg text-warning',
-        err: 'bg-destructive-bg text-destructive',
+        // Statuses: the status colour on its own fill, never a solid colour, and no
+        // border, so a caption label stands 18px tall (2 + 14 + 2) as the design draws it.
+        ok: 'border-0 bg-success-bg text-success',
+        warn: 'border-0 bg-warning-bg text-warning',
+        err: 'border-0 bg-destructive-bg text-destructive',
       },
     },
     defaultVariants: {
