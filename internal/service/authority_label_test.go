@@ -220,6 +220,7 @@ func RunAuthorityLabel(t *testing.T, newDriver func(*testing.T) storage.StorageD
 			ID: "e-derived-record", FromType: "object", FromID: labelRecordID, ToType: "object", ToID: keyedID,
 			EdgeType: "derives_from", Weight: 1, CreatedAt: now,
 		}))
+		require.ErrorIs(t, svc.CheckEraseBySourceKey(ownerCtx(), parentKey), ErrNotAuthority, "the check agrees with the run")
 		_, err := svc.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: parentKey, Tombstone: true})
 		require.ErrorIs(t, err, ErrNotAuthority)
 		for _, id := range []string{keyedID, labelRecordID} {
@@ -279,6 +280,49 @@ func RunAuthorityLabel(t *testing.T, newDriver func(*testing.T) storage.StorageD
 		require.ErrorIs(t, svc.DeleteObject(ctx, labelRecordID), storage.ErrNotFound)
 		_, err = drv.Objects().Get(ownerCtx(), labelRecordID)
 		require.NoError(t, err)
+	})
+
+	t.Run("a restricted caller whose view hides the source does not erase a record by its plain key", func(t *testing.T) {
+		svc, drv := fresh(t)
+		const plainKey = "https://example.com/filed-note"
+		now := time.Now().UTC().Truncate(time.Second)
+		require.NoError(t, drv.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+			ID: "o-record-plain-key", Type: "note", Status: storage.ObjectStatusActive, RawContent: "file note",
+			TextContent: "file note", Source: AuthoritySource, SourceKey: plainKey, CreatedAt: now, UpdatedAt: now,
+		}))
+		const viewer = "prn_erase_viewer"
+		sharingtest.EnsurePrincipal(t, drv, viewer, storage.PrincipalKindPerson, authn.RoleWriter)
+		sharingtest.Grant(t, drv, sharing.Policy{
+			Name: "notes-no-source", Data: "type==note",
+			Fields: map[string][]string{"*": {sharing.FieldTags, sharing.FieldContent}},
+		}, viewer)
+		v, err := sharing.CompileFor(context.Background(), drv.Sharing(), viewer, "", time.Now())
+		require.NoError(t, err)
+		ctx := sharing.WithViewer(context.Background(), v)
+		seen, err := svc.Store(ctx).Objects().Get(ctx, "o-record-plain-key")
+		require.NoError(t, err, "the viewer sees the record")
+		require.Empty(t, seen.Source+seen.SourceKey, "its view leaves out the source fields")
+
+		// Refused by the record rule on the stored row, ahead of the hold
+		// check: the answer does not rest on holds being unreadable to
+		// the caller.
+		_, eraseErr := svc.EraseBySourceKey(ctx, EraseBySourceOptions{SourceKey: plainKey, Tombstone: true})
+		for name, err := range map[string]error{
+			"erase": eraseErr,
+			"check": svc.CheckEraseBySourceKey(ctx, plainKey),
+		} {
+			require.ErrorIs(t, err, storage.ErrRestrictedViewer, name)
+			assert.NotErrorIs(t, err, ErrNotAuthority, name)
+			assert.NotContains(t, strings.ToLower(err.Error()), "hold", name+": refused before the hold check")
+			for _, hidden := range []string{"authority", AuthoritySource, "bos://", plainKey} {
+				assert.NotContains(t, strings.ToLower(err.Error()), hidden, name)
+			}
+		}
+		_, err = drv.Objects().Get(ownerCtx(), "o-record-plain-key")
+		require.NoError(t, err, "the record is kept")
+		erased, err := drv.Tombstones().Exists(ownerCtx(), plainKey)
+		require.NoError(t, err)
+		assert.False(t, erased, "no tombstone")
 	})
 
 	t.Run("the authority passes", func(t *testing.T) {

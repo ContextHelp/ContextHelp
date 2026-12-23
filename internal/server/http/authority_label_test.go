@@ -2,6 +2,8 @@ package http_test
 
 import (
 	"net/http"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -10,6 +12,9 @@ import (
 
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	"github.com/ideacrafterslabs/ctxt/internal/dpkmstest"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing/sharingtest"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
@@ -91,6 +96,43 @@ func RunAuthorityLabelSuite(t *testing.T, newDriver func(*testing.T) storage.Sto
 		refused(t, admin, http.MethodDelete, obj, nil)
 		_, err := driver.Objects().Get(ownerCtx(), heldObject)
 		require.NoError(t, err, "the record is not deleted")
+	})
+
+	t.Run("a restricted caller whose view hides the source does not erase a record by its plain key", func(t *testing.T) {
+		const plainKey, recordID, viewer = "https://example.com/filed-note", "o-record-plain-key", "prn_erase_viewer"
+		now := time.Now().UTC().Truncate(time.Second)
+		require.NoError(t, driver.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+			ID: recordID, Type: "note", Status: storage.ObjectStatusActive, RawContent: "file note",
+			TextContent: "file note", Source: service.AuthoritySource, SourceKey: plainKey, CreatedAt: now, UpdatedAt: now,
+		}))
+		sharingtest.EnsurePrincipal(t, driver, viewer, storage.PrincipalKindPerson, authn.RoleAdmin)
+		sharingtest.Grant(t, driver, sharing.Policy{
+			Name: "notes-no-source", Data: "type==note",
+			Fields: map[string][]string{"*": {sharing.FieldTags, sharing.FieldContent}},
+		}, viewer)
+		key, _, err := authn.NewKeysOver(driver.Auth(), nil).Mint(ownerCtx(), authn.MintKey{
+			PrincipalID: viewer, Name: "viewer", Scopes: []authn.Scope{authn.ScopeReadObjects, authn.ScopeDeleteObjects},
+		})
+		require.NoError(t, err)
+		code, out := sendAs(t, srv, key, http.MethodGet, "/api/v1/objects/"+recordID, nil)
+		require.Equal(t, http.StatusOK, code, string(out))
+		require.NotContains(t, string(out), plainKey, "the viewer sees the record without its source fields")
+
+		for _, path := range []string{
+			"/api/v1/objects/by-source?source_key=" + url.QueryEscape(plainKey) + "&tombstone=true",
+		} {
+			code, out = sendAs(t, srv, key, http.MethodDelete, path, nil)
+			assert.Equal(t, http.StatusForbidden, code, "%s: %s", path, out)
+			assert.Equal(t, "NOT_SHARED", errorCode(t, out), path)
+			for _, hidden := range []string{"authority", "bos", plainKey, recordID, "hold"} {
+				assert.NotContains(t, strings.ToLower(string(out)), strings.ToLower(hidden), path)
+			}
+		}
+		_, err = driver.Objects().Get(ownerCtx(), recordID)
+		require.NoError(t, err, "the record is kept")
+		erased, err := driver.Tombstones().Exists(ownerCtx(), plainKey)
+		require.NoError(t, err)
+		assert.False(t, erased, "no tombstone")
 	})
 
 	t.Run("a plain source is stored as before", func(t *testing.T) {

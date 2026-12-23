@@ -185,7 +185,7 @@ func (s *Service) planEraseBySource(ctx context.Context, drv storage.StorageDriv
 	if err != nil {
 		return erasePlan{}, fmt.Errorf("erase by source %q: list matches: %w", sourceKey, err)
 	}
-	if err := refuseAuthorityErasure(ctx, sourceKey, roots); err != nil {
+	if err := s.refuseAuthorityErasure(ctx, sourceKey, roots); err != nil {
 		return erasePlan{}, err
 	}
 	p := erasePlan{roots: make([]string, 0, len(roots))}

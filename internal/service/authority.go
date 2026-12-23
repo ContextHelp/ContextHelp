@@ -72,16 +72,19 @@ func refuseSubmissionLabel(ctx context.Context, req AnalyzeRequest) error {
 	)
 }
 
-// refuseAuthorityErasure refuses (ErrNotAuthority) erasure by source key
-// from a caller that is not the access authority when the key is an
-// authority address or one of roots, the objects stored under it, is an
-// authority record: only the authority erases its records by key.
-func refuseAuthorityErasure(ctx context.Context, sourceKey string, roots []*storage.KnowledgeObject) error {
+// refuseAuthorityErasure refuses erasure by source key from a caller
+// that is not the access authority when the key is an authority address
+// (ErrNotAuthority) or one of roots, the objects stored under it as the
+// caller sees them, is an authority record: only the authority erases
+// its records by key. Each root is checked on its stored row too
+// (refuseAuthorityRow), so a restricted caller whose view leaves out the
+// source fields is refused as for any other change it may not make.
+func (s *Service) refuseAuthorityErasure(ctx context.Context, sourceKey string, roots []*storage.KnowledgeObject) error {
 	if err := storage.RefuseAuthorityLabel(ctx, storage.LabelField{Name: "source_key", Value: sourceKey}); err != nil {
 		return err
 	}
 	for _, r := range roots {
-		if err := storage.RefuseAuthorityRecord(ctx, r); err != nil {
+		if err := s.refuseAuthorityRow(ctx, r); err != nil {
 			return err
 		}
 	}
@@ -91,7 +94,8 @@ func refuseAuthorityErasure(ctx context.Context, sourceKey string, roots []*stor
 // refuseDerivedAuthorityRecords refuses (ErrNotAuthority) a caller that
 // is not the access authority erasing closure, the objects derived from
 // roots, when one of them is an authority record: deleting a record is a
-// change only the authority makes.
+// change only the authority makes. The roots themselves are checked by
+// refuseAuthorityErasure.
 func (s *Service) refuseDerivedAuthorityRecords(ctx context.Context, closure []string, roots map[string]bool) error {
 	for _, id := range closure {
 		if roots[id] {
