@@ -1710,11 +1710,19 @@ tombstone with source and `erased_by` `operator` and an audit entry with
 actor `operator`. Its ids are the owner's own: the authority's
 obligations (`/bos/v1/obligations`) are a separate id space, so an id
 one used is free for the other, never `409 id_reused` across the two,
-and neither reads the other's status. A release of a hold the authority
-placed (source `bos`) is refused with `409 hold_in_force`, checked for
-every subject before any hold is released. The rule is one-way: the
-holds the owner's obligations place are operator holds, and the access
-authority may release operator holds, so it can release them too.
+and neither reads the other's status. A release follows the hold routes'
+rule (see "Holds" below): it frees the operator's holds of that hold id
+and every other hold that is not the access authority's. While an
+authority is bound, a subject that only the authority holds under that
+id (source `bos`) refuses the release with `409 hold_in_force`, checked
+for every subject before any hold is released; an operator hold beside
+the authority's is released and the authority's stays in force. With
+none bound, the release frees the holds under `bos` too. The access
+authority's own release (`/bos/v1/obligations`) frees only its holds,
+never the operator's. An erase naming an authority record (an authority
+address, or a key a record is stored under or derived from) is refused
+with `403 not_permitted`, checked for every subject before any is
+erased: only the authority erases its records.
 
 ```json
 {"id": "ob-1", "kind": "erase", "subjects": ["https://example.com/post#sel:h1"], "effective_at": "2026-12-18T09:00:00Z", "tombstone": true}
@@ -1750,8 +1758,8 @@ Refusals answer the status document with `state: "failed"`, `code` and
 `message`: `400 obligation_invalid` or `kind_unsupported`, `409
 hold_in_force` (an active hold on a subject, on what erasing it would
 delete, or on the set note of a page it would erase that has one,
-checked for every subject before any is erased: nothing erased; or a release of another authority's hold, nothing
-released) or `id_reused`, `503 unavailable`. Contract: `contracts/obligation-apply.eva.yaml`.
+checked for every subject before any is erased: nothing erased; or a release of a hold only the authority holds, nothing
+released) or `id_reused`, `403 not_permitted` (an erase of an authority record, nothing erased), `503 unavailable`. Contract: `contracts/obligation-apply.eva.yaml`.
 
 ### Holds: `GET`, `POST /holds`, `DELETE /holds/{hold_id}`
 
