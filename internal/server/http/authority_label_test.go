@@ -77,6 +77,7 @@ func RunAuthorityLabelSuite(t *testing.T, newDriver func(*testing.T) storage.Sto
 		refused(t, admin, http.MethodDelete, obj+"/expiry", nil)
 		refused(t, admin, http.MethodPost, obj+"/reprocess", map[string]any{"step": "entity_extractor"})
 		refused(t, admin, http.MethodDelete, obj, nil)
+		refused(t, admin, http.MethodGet, "/api/v1/objects/by-source/check?source_key="+heldKey, nil)
 		refused(t, admin, http.MethodDelete, "/api/v1/objects/by-source?source_key="+heldKey+"&tombstone=true", nil)
 		erased, err := driver.Tombstones().Exists(ownerCtx(), heldKey)
 		require.NoError(t, err)
@@ -118,10 +119,11 @@ func RunAuthorityLabelSuite(t *testing.T, newDriver func(*testing.T) storage.Sto
 		require.Equal(t, http.StatusOK, code, string(out))
 		require.NotContains(t, string(out), plainKey, "the viewer sees the record without its source fields")
 
-		for _, path := range []string{
-			"/api/v1/objects/by-source?source_key=" + url.QueryEscape(plainKey) + "&tombstone=true",
+		for path, method := range map[string]string{
+			"/api/v1/objects/by-source/check?source_key=" + url.QueryEscape(plainKey):               http.MethodGet,
+			"/api/v1/objects/by-source?source_key=" + url.QueryEscape(plainKey) + "&tombstone=true": http.MethodDelete,
 		} {
-			code, out = sendAs(t, srv, key, http.MethodDelete, path, nil)
+			code, out = sendAs(t, srv, key, method, path, nil)
 			assert.Equal(t, http.StatusForbidden, code, "%s: %s", path, out)
 			assert.Equal(t, "NOT_SHARED", errorCode(t, out), path)
 			for _, hidden := range []string{"authority", "bos", plainKey, recordID, "hold"} {
@@ -133,6 +135,31 @@ func RunAuthorityLabelSuite(t *testing.T, newDriver func(*testing.T) storage.Sto
 		erased, err := driver.Tombstones().Exists(ownerCtx(), plainKey)
 		require.NoError(t, err)
 		assert.False(t, erased, "no tombstone")
+	})
+
+	t.Run("the erasure check erases nothing", func(t *testing.T) {
+		const plainKey = "https://example.com/checked-post"
+		now := time.Now().UTC().Truncate(time.Second)
+		require.NoError(t, driver.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+			ID: "o-checked", Type: "note", Status: storage.ObjectStatusActive, RawContent: "a post",
+			TextContent: "a post", Source: plainKey, SourceKey: plainKey, CreatedAt: now, UpdatedAt: now,
+		}))
+		check := "/api/v1/objects/by-source/check?source_key=" + url.QueryEscape(plainKey)
+		code, out := sendAs(t, srv, admin, http.MethodGet, check, nil)
+		require.Equal(t, http.StatusOK, code, string(out))
+		assert.JSONEq(t, `{"source_key":"`+plainKey+`","erasable":true}`, string(out))
+		code, out = sendAs(t, srv, admin, http.MethodGet, check+"&source=bos", nil)
+		assert.Equal(t, http.StatusBadRequest, code, string(out))
+		code, out = sendAs(t, srv, admin, http.MethodPost, check, nil)
+		assert.Equal(t, http.StatusMethodNotAllowed, code, "the check is a read only: %s", out)
+		// The erasure refuses a request that asks for a check, rather
+		// than erase.
+		for _, v := range []string{"true", "false", ""} {
+			code, out = sendAs(t, srv, admin, http.MethodDelete, "/api/v1/objects/by-source?check="+v+"&source_key="+url.QueryEscape(plainKey), nil)
+			assert.Equal(t, http.StatusBadRequest, code, "check=%q: %s", v, out)
+		}
+		_, err := driver.Objects().Get(ownerCtx(), "o-checked")
+		require.NoError(t, err, "the check erases nothing")
 	})
 
 	t.Run("a plain source is stored as before", func(t *testing.T) {

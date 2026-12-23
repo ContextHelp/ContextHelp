@@ -232,6 +232,91 @@ func TestDeletePreviewLeavesOutAuthorityRecords(t *testing.T) {
 	}
 }
 
+// TestDeletePreviewOfKeyWithDerivedRecord: a plain key whose derived
+// objects hold an authority record is refused whole by the run, so its
+// preview names nothing either.
+func TestDeletePreviewOfKeyWithDerivedRecord(t *testing.T) {
+	const plainKey = "https://example.com/parent-post"
+	db := setupTestDB(t)
+	seedObj(t, db, &storage.KnowledgeObject{ID: "o-parent", Type: "note", Status: "active", Source: plainKey, SourceKey: plainKey})
+	seedObj(t, db, &storage.KnowledgeObject{ID: "o-derived-rec", Type: "note", Status: "active", Source: "bos", SourceKey: "bos://core.documents/doc_derived"})
+	if err := db.Driver.Edges().Create(context.Background(), &storage.Edge{
+		ID: "e-derived-rec", FromType: "object", FromID: "o-derived-rec", ToType: "object", ToID: "o-parent",
+		EdgeType: "derives_from", Weight: 1, CreatedAt: cmdSeedTime,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	before := storedIDs(t, db)
+
+	if planned := previewTargets(t, db, "--source-key", plainKey); len(planned) != 0 {
+		t.Errorf("preview named %v; the run deletes nothing", planned)
+	}
+	_, err := db.exec("delete", "--confirm=yes", "--source-key", plainKey)
+	if exitOf(err) != 5 {
+		t.Fatalf("delete --source-key: exit %d (%v), want 5", exitOf(err), err)
+	}
+	if after := storedIDs(t, db); !slices.Equal(before, after) {
+		t.Errorf("run deleted %v -> %v; want nothing", before, after)
+	}
+}
+
+// TestDeletePreviewOfKeyNeverErasesOnAnOlderServer: a --source-key
+// preview against a server that has no erasure check (it answers the
+// check's route with 404, or with a body that is not the check's, and
+// erases on any DELETE /objects/by-source whatever its parameters) sends
+// no erasing request, deletes nothing and exits 70 (a prerequisite the
+// instance lacks).
+func TestDeletePreviewOfKeyNeverErasesOnAnOlderServer(t *testing.T) {
+	const plainKey = "https://example.com/older-server-post"
+	for name, answer := range map[string]func(http.ResponseWriter){
+		"no check route": func(w http.ResponseWriter) { http.NotFound(w, nil) },
+		"another body": func(w http.ResponseWriter) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"source_key":"` + plainKey + `"}`))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			db := setupTestDB(t)
+			seedObj(t, db, &storage.KnowledgeObject{ID: "o-older", Type: "note", Status: "active", Source: plainKey, SourceKey: plainKey})
+			before := storedIDs(t, db)
+
+			target, err := url.Parse(db.Server.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			proxy := httputil.NewSingleHostReverseProxy(target)
+			var erasing atomic.Int64
+			older := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch {
+				case r.Method == http.MethodDelete:
+					// An older server ignores parameters it does not
+					// know and erases.
+					erasing.Add(1)
+					q := r.URL.Query()
+					q.Del("check")
+					r.URL.RawQuery = q.Encode()
+				case strings.HasPrefix(r.URL.Path, "/api/v1/objects/by-source/"):
+					answer(w)
+					return
+				}
+				proxy.ServeHTTP(w, r)
+			}))
+			t.Cleanup(older.Close)
+
+			out, err := db.exec("delete", "--dry-run", "--source-key", plainKey, "--server", older.URL)
+			if exitOf(err) != output.ExitPrerequisite {
+				t.Errorf("preview against an older server: exit %d (%v), want %d\n%s", exitOf(err), err, output.ExitPrerequisite, out)
+			}
+			if n := erasing.Load(); n != 0 {
+				t.Errorf("preview sent %d DELETE requests; want none", n)
+			}
+			if after := storedIDs(t, db); !slices.Equal(before, after) {
+				t.Errorf("preview deleted %v -> %v", before, after)
+			}
+		})
+	}
+}
+
 // TestDeleteRefusalNamesTargets: --confirm=no answers with the targets a
 // committed run would remove and deletes nothing.
 func TestDeleteRefusalNamesTargets(t *testing.T) {
@@ -275,6 +360,11 @@ func TestDeleteIsAdminOnly(t *testing.T) {
 	// A writer may still preview: it only reads.
 	if got := previewTargets(t, db, "--tagged", "tmp"); len(got) != 2 {
 		t.Errorf("writer preview = %v", got)
+	}
+	// A --source-key preview asks the instance's erasure check, which
+	// needs delete:objects as the erasure does.
+	if _, err := db.exec("delete", "--dry-run", "--source-key", "https://example.com/any"); exitOf(err) != output.ExitUnauthorized {
+		t.Errorf("writer --source-key preview: exit %d (%v), want 5", exitOf(err), err)
 	}
 	// A refused delete ends the run: the writer's filter delete sends one
 	// DELETE, not one per match.

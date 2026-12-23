@@ -415,6 +415,7 @@ var uiSessionRouteSet = []string{
 	"GET /api/v1/objects/{id}/edges",
 	"DELETE /api/v1/objects/{id}",
 	"DELETE /api/v1/objects/by-source",
+	"GET /api/v1/objects/by-source/check",
 	"GET /api/v1/holds",
 	"POST /api/v1/holds",
 	"DELETE /api/v1/holds/{hold_id}",

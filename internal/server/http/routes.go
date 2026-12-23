@@ -92,6 +92,9 @@ func apiRoutes(svc *service.Service, rc RouterConfig) []apiRoute {
 		{Method: get, Pattern: "/objects", Scope: authn.ScopeReadObjects, CLI: "list", Handler: ListObjects(svc)},
 		{Method: get, Pattern: "/objects/facets", Scope: authn.ScopeReadObjects, CLI: "list", Handler: ObjectFacets(svc)},
 		{Method: del, Pattern: "/objects/by-source", Scope: authn.ScopeDeleteObjects, CLI: "delete", Handler: DeleteBySource(svc)},
+		// The erasure's check is a read on its own path, in the erasure's
+		// scope: a server without it never erases on it.
+		{Method: get, Pattern: "/objects/by-source/check", Scope: authn.ScopeDeleteObjects, CLI: "delete", Handler: CheckEraseBySource(svc)},
 		// Legal and administrative holds.
 		{Method: get, Pattern: "/holds", Scope: authn.ScopeDeleteObjects, CLI: "hold list", Handler: ListHolds(svc)},
 		{Method: post, Pattern: "/holds", Scope: authn.ScopeDeleteObjects, CLI: "hold place", Handler: PlaceHold(svc)},

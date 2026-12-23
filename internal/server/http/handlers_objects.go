@@ -163,12 +163,20 @@ func DeleteObject(svc *service.Service) http.HandlerFunc {
 }
 
 // DeleteBySource handles DELETE /api/v1/objects/by-source?source_key=...&tombstone=true|false.
+// It takes no check parameter: a request that asks for a check is
+// refused (400) and erases nothing. The check is its own read,
+// GET /objects/by-source/check (CheckEraseBySource).
 func DeleteBySource(svc *service.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 		sourceKey := q.Get("source_key")
 		if sourceKey == "" {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "source_key query parameter is required")
+			return
+		}
+		if q.Has("check") {
+			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST",
+				"the erasure takes no check parameter: ask GET /api/v1/objects/by-source/check")
 			return
 		}
 		tombstone := false
@@ -190,6 +198,39 @@ func DeleteBySource(svc *service.Service) http.HandlerFunc {
 			return
 		}
 		WriteJSON(w, http.StatusOK, res)
+	}
+}
+
+// eraseCheck is the answer of GET /objects/by-source/check: the erasure
+// of SourceKey would not be refused.
+type eraseCheck struct {
+	SourceKey string `json:"source_key"`
+	Erasable  bool   `json:"erasable"`
+}
+
+// CheckEraseBySource handles GET /api/v1/objects/by-source/check?source_key=...:
+// it erases nothing and answers whether DELETE /objects/by-source of the
+// key would be refused (service.CheckEraseBySourceKey), with the refusal
+// the erasure itself would answer. It is a read, so a server without it
+// answers 404 or 405 and never erases. A check acts as the operator
+// only: it takes no source.
+func CheckEraseBySource(svc *service.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		sourceKey := q.Get("source_key")
+		if sourceKey == "" {
+			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "source_key query parameter is required")
+			return
+		}
+		if q.Get("source") != "" {
+			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "check takes no source")
+			return
+		}
+		if err := svc.CheckEraseBySourceKey(r.Context(), sourceKey); err != nil {
+			eraseErrors.write(w, r, err)
+			return
+		}
+		WriteJSON(w, http.StatusOK, eraseCheck{SourceKey: sourceKey, Erasable: true})
 	}
 }
 

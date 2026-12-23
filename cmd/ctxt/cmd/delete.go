@@ -34,8 +34,18 @@ An access authority record (source bos, or a bos:// source key) is
 deleted only by the authority, through its erase obligation: --id and
 --source-key on one exit 5 and delete nothing, with or without a hold.
 A filter delete deletes its other matches, keeps the records and
-exits 5. A preview (--dry-run, --confirm=no) names what the run
-deletes: never a record.
+exits 5. A preview (--dry-run, --confirm=no) deletes nothing and never
+names a record. For --id and a filter it names what the run deletes.
+For --source-key it names the objects stored under the key, not the
+objects derived from them that the run deletes as well. It asks the
+instance's erasure check first (GET /api/v1/objects/by-source/check, a
+read that erases nothing on any dpkms version): a key the run refuses
+(an authority address, a record stored under the key or derived from
+what is, an entity page that is a record, a hold, a change the caller
+may not make) names nothing, and an instance without the check exits 70.
+A restricted caller whose view leaves out the source fields cannot
+tell a record from any other object: for --id and a filter its preview
+names a record that the run then refuses (403 NOT_SHARED, exit 5).
 
 ` + cliconv.DestructiveTokenHelp + `
 
@@ -355,31 +365,40 @@ func deleteTargets(ctx context.Context, client *dpkmsclient.Client, sel deleteSe
 	return objectIDs(objects), matched, describe, nil
 }
 
-// previewDeleteTargets is deleteTargets as a preview names it: what the
-// committed run deletes, never an access authority record it refuses
-// (only the authority deletes one, through its erase obligation). A
-// filter's records are left out, as the run keeps them; an --id on a
-// record, or a --source-key that is an authority address or that a
-// record is stored under, names nothing, as the run deletes nothing.
+// previewDeleteTargets is deleteTargets as a preview names it, never an
+// access authority record the run refuses (only the authority deletes
+// one, through its erase obligation). A filter's records are left out,
+// as the run keeps them; an --id on a record names nothing, as the run
+// deletes nothing. A --source-key names the objects stored under the
+// key, not their derived closure; one the instance's erasure check
+// refuses (an authority address, a record stored under the key, derived
+// from what is or among the entity pages it would change, a change the
+// caller may not make, a hold) names nothing: the run erases nothing.
+// Any other answer of the check, an instance without one included, is
+// an error: the preview never reads a missing check as a pass.
 func previewDeleteTargets(ctx context.Context, client *dpkmsclient.Client, sel deleteSelector) (targets []string, matched int, describe string, err error) {
 	objects, matched, describe, err := deleteMatches(ctx, client, sel)
 	if err != nil {
 		return nil, 0, "", err
 	}
+	if sel.sourceKey != "" {
+		switch cerr := client.CheckDeleteBySource(ctx, sel.sourceKey); {
+		case dpkmsclient.IsEraseRefusal(cerr):
+			return []string{}, 0, describe, nil
+		case cerr != nil:
+			return nil, 0, "", cerr
+		}
+	}
 	kept := objects[:0]
-	refusedWhole := sel.sourceKey != "" && storage.AuthorityLabel(sel.sourceKey)
 	for _, obj := range objects {
 		if !storage.IsAuthorityRecord(obj) {
 			kept = append(kept, obj)
 			continue
 		}
-		matched--
-		if sel.id != "" || sel.sourceKey != "" {
-			refusedWhole = true
+		if sel.id != "" {
+			return []string{}, 0, describe, nil
 		}
-	}
-	if refusedWhole {
-		return []string{}, 0, describe, nil
+		matched--
 	}
 	return objectIDs(kept), matched, describe, nil
 }
