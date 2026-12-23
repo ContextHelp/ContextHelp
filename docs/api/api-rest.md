@@ -1791,7 +1791,18 @@ Erasing the authority's records is the authority's alone, through an `erase` obl
 
 - `source` is anything other than `operator`;
 - the key is an authority address (`bos://…`, any case);
-- an object stored under the key, or derived from one, is an authority record.
+- an object stored under the key, or derived from one, is an authority record;
+- an entity page the erasure would delete or rewrite (one that cites an erased object) is an authority record.
+
+A restricted caller whose view leaves out the source fields is refused with 403 `NOT_SHARED` instead, and the answer names neither the source nor the key.
+
+The route takes no `check` parameter: a request carrying one is refused with 400 and erases nothing.
+
+#### The erasure's check: `GET /objects/by-source/check`
+
+`GET /objects/by-source/check?source_key=<key>` runs the erasure's plan and erases nothing: it is a read on its own path, so a dpkms without it answers 404 or 405 and never erases. It answers `200 {"source_key": "<key>", "erasable": true}` when `DELETE /objects/by-source` of the key would not be refused, and otherwise the refusal the erasure itself answers, checked in the erasure's order: 403 `NOT_AUTHORITY` or `NOT_SHARED`, 409 `hold_in_force`, or 503 `KEY_UNAVAILABLE` when what the key erases names a page and a sealed set note is stored while the key is unavailable (the erasure would erase nothing; the CLI exits 70). It takes no `source` (400). Scope: `delete:objects`, as the erasure. CLI: `ctxt delete --source-key <key> --dry-run`, which accepts only that `erasable` answer for its key: a 404 or 405, or any other body, exits 70 (`PREREQUISITE`) and names nothing.
+
+The check names no object. A restricted caller is refused as from the erasure: with 403 `NOT_AUTHORITY` for an authority address (`bos://…`), whatever its view holds, or for a record whose source fields it sees; otherwise with 403 `NOT_SHARED` when anything in its view sits under the key or derives from it. It gets 200 only when nothing in its view does and the key is no authority address. A restricted caller's erasure meets no set note, so it never gets the 503. So, like the erasure, the check tells a restricted caller whether objects it sees carry the key, and nothing beyond what the erasure itself answers.
 
 ### Authority records
 
