@@ -26,6 +26,9 @@ export interface SelectProps {
 const NONE = '\u0000none';
 const toRadix = (v: string) => (v === '' ? NONE : v);
 const fromRadix = (v: string) => (v === NONE ? '' : v);
+/** The list's gap under the trigger, and the room it keeps from the window's edge. */
+const SIDE_OFFSET = 6;
+const EDGE = 10;
 
 /**
  * A closed list of choices: the field-like trigger shows the chosen label
@@ -33,8 +36,10 @@ const fromRadix = (v: string) => (v === NONE ? '' : v);
  * chosen item filled and bold. The open list holds its place, as drawn:
  * an empty block as tall as the list follows the trigger (in the field's
  * gap), so what comes after moves down under the list, never covered by
- * it. Low in a short window, the page scrolls (that block into view) so the
- * whole list fits under the trigger; it never opens upward. Arrow keys,
+ * it. Low in a short window, the page scrolls so the trigger and the whole
+ * list under it show, every item whole; it never opens upward. A window too
+ * short for that even after the scroll puts the trigger at its top and the
+ * list takes the rest, its items scrolling inside. Arrow keys,
  * typeahead, Enter and Escape as a native select. Named by a
  * `<label htmlFor={id}>`.
  */
@@ -43,6 +48,7 @@ export function Select({ id, value, options, onValueChange, disabled, className,
   const [open, setOpen] = useState(false);
   const [listHeight, setListHeight] = useState(0);
   const place = useRef<HTMLDivElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
   // The list's whole height, every item shown: its box held to the room
   // under the trigger may be shorter (the items scroll inside it).
   const measure = useCallback((el: HTMLDivElement | null) => {
@@ -57,9 +63,19 @@ export function Select({ id, value, options, onValueChange, disabled, className,
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  // The held place in view: the page scrolls so the list has room under the trigger.
+  // The page scrolls so all from the trigger's top to the list's bottom and
+  // its edge room shows: the held place, its scroll margins reaching up to
+  // the trigger and down past the list's gap. Taller than the window, the
+  // nearest scroll puts that span's top (the trigger) at the window's top.
   useEffect(() => {
-    if (open && listHeight > 0) place.current?.scrollIntoView?.({ block: 'nearest' });
+    const el = place.current;
+    const t = trigger.current;
+    if (!open || listHeight <= 0 || !el || !t) return;
+    const p = el.getBoundingClientRect();
+    const r = t.getBoundingClientRect();
+    el.style.scrollMarginTop = `${Math.max(0, p.top - r.top)}px`;
+    el.style.scrollMarginBottom = `${Math.max(0, r.bottom + SIDE_OFFSET + listHeight + EDGE - p.bottom)}px`;
+    el.scrollIntoView?.({ block: 'nearest' });
   }, [open, listHeight]);
   return (
     <SelectPrimitive.Root
@@ -70,6 +86,7 @@ export function Select({ id, value, options, onValueChange, disabled, className,
       onOpenChange={setOpen}
     >
       <SelectPrimitive.Trigger
+        ref={trigger}
         id={id}
         aria-invalid={aria['aria-invalid'] || undefined}
         aria-describedby={aria['aria-describedby']}
@@ -101,7 +118,8 @@ export function Select({ id, value, options, onValueChange, disabled, className,
           position="popper"
           side="bottom"
           avoidCollisions={false}
-          sideOffset={6}
+          sideOffset={SIDE_OFFSET}
+          collisionPadding={EDGE}
           className="z-50 max-h-(--radix-select-content-available-height) w-(--radix-select-trigger-width) overflow-hidden rounded-lg border border-border bg-secondary text-popover-foreground shadow-elevation-pop"
         >
           <SelectPrimitive.Viewport>

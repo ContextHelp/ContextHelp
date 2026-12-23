@@ -1,4 +1,5 @@
 import type { Page } from '@playwright/test';
+import type { ExtensionFixture } from '@exo/e2e';
 import { GRANTED_TIMEOUT_MS, captureGrants, configure, expect, grants, openPanel, test } from './fixtures';
 import { apiPost } from './dpkms';
 import { saveStatus, savePage, settingsPage, settingsRoot } from './settings';
@@ -305,33 +306,80 @@ test.describe('against the server', () => {
     await settingsPage(options, 'Defaults');
     await expect(pipeline).toHaveText('notes');
   });
-  test('a select low in a short window opens usable: the page scrolls so every choice shows under it', async ({ extension, server }) => {
-    for (const name of ['notes', 'papers', 'links', 'quotes']) {
+  /**
+   * Opens the Pipeline select with `names` as its pipelines, the trigger at the bottom edge of a
+   * 380 x `height` window (no room under it for the list), and returns what the open list shows.
+   */
+  async function openLow(
+    extension: ExtensionFixture,
+    server: Parameters<typeof configure>[1],
+    names: readonly string[],
+    height: number,
+  ) {
+    for (const name of names) {
       await apiPost(server, '/api/v1/pipelines', { name, description: name, steps: JSON.stringify([{ name: 'textcleaner' }]) });
     }
     await configure(extension, server, { lookups: false });
     const options = await optionsPage(extension);
-    await options.setViewportSize({ width: 380, height: 360 });
+    await options.setViewportSize({ width: 380, height });
     await settingsPage(options, 'Defaults');
     const pipeline = options.getByRole('combobox', { name: 'Pipeline', exact: true });
     await expect(pipeline).not.toHaveAttribute('aria-busy', 'true');
-    // The trigger's bottom at the window's bottom edge: no room under it for the list.
     await pipeline.evaluate((el) => el.scrollIntoView({ block: 'end' }));
+    // Held as a handle: open, the list hides the rest of the page from role queries.
     const trigger = (await pipeline.elementHandle())!;
     await pipeline.click();
     const list = options.getByRole('listbox');
-    await expect(list.getByRole('option')).toHaveCount(5);
-    // Under the trigger, as drawn, and every choice whole inside the window.
-    await expect
-      .poll(async () => {
-        const t = (await trigger.boundingBox())!;
-        const l = (await list.boundingBox())!;
-        const items = await list.getByRole('option').evaluateAll((els) => els.map((e) => e.getBoundingClientRect().toJSON() as DOMRect));
-        return l.y >= t.y + t.height && t.y >= 0 && items.every((r) => r.top >= 0 && r.bottom <= 360 && r.height >= 36);
-      })
-      .toBe(true);
+    await expect(list.getByRole('option')).toHaveCount(names.length + 1);
+    const view = async () => {
+      const t = (await trigger.boundingBox())!;
+      return list.evaluate((box, t) => {
+        const b = box.getBoundingClientRect();
+        const items = box.querySelector<HTMLElement>('[data-radix-select-viewport]')!;
+        const opts = Array.from(box.querySelectorAll('[role="option"]'), (o) => o.getBoundingClientRect());
+        return {
+          // Under the trigger, the trigger and the list inside the window.
+          placed: b.top >= t.y + t.height && t.y >= 0 && b.bottom <= window.innerHeight,
+          // Every option whole inside the list's box, at its full height.
+          whole: opts.every((r) => r.top >= b.top && r.bottom <= b.bottom && r.height >= 36),
+          scrolls: items.scrollHeight > items.clientHeight,
+        };
+      }, t);
+    };
+    return { options, pipeline, list, view };
+  }
+
+  test('a select low in a short window opens usable: the page scrolls so every choice shows under it', async ({ extension, server }) => {
+    const { pipeline, list, view } = await openLow(extension, server, ['notes', 'papers', 'links', 'quotes'], 360);
+    // The window has room for the whole list once the page scrolls: nothing is cut, nothing scrolls inside.
+    await expect.poll(view).toEqual({ placed: true, whole: true, scrolls: false });
     await list.getByRole('option', { name: 'quotes', exact: true }).click();
     await expect(pipeline).toHaveText('quotes');
+  });
+
+  test('a select in a window too short for its whole list: the list scrolls inside, every choice reachable', async ({ extension, server }) => {
+    const names = ['notes', 'papers', 'links', 'quotes', 'clips', 'drafts', 'books', 'talks', 'films'];
+    const { options, pipeline, list, view } = await openLow(extension, server, names, 300);
+    // The page scrolls the trigger to the top; the list takes the rest of the window and scrolls inside.
+    await expect.poll(async () => {
+      const v = await view();
+      return v.placed && v.scrolls;
+    }).toBe(true);
+    // The last choice, by keyboard: scrolled into the list's box, whole.
+    await options.keyboard.press('End');
+    const last = list.getByRole('option', { name: 'films', exact: true });
+    await expect(last).toBeFocused();
+    await expect
+      .poll(() =>
+        list.evaluate((box) => {
+          const b = box.getBoundingClientRect();
+          const r = box.querySelector('[role="option"]:last-child')!.getBoundingClientRect();
+          return r.top >= b.top && r.bottom <= b.bottom;
+        }),
+      )
+      .toBe(true);
+    await options.keyboard.press('Enter');
+    await expect(pipeline).toHaveText('films');
   });
 });
 
