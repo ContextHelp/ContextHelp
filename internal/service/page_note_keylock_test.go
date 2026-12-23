@@ -168,3 +168,117 @@ func TestSlowKeyProviderLeavesUnrelatedWrites(t *testing.T) {
 	assert.Less(t, elapsed, 2*time.Second)
 	require.NoError(t, <-done)
 }
+
+// countingKeys counts every key provider call; once failWrap is set,
+// Wrap fails (keys.ErrUnavailable).
+type countingKeys struct {
+	keys.Provider
+	calls    atomic.Int32
+	failWrap atomic.Bool
+}
+
+func (c *countingKeys) Current(ctx context.Context) (string, error) {
+	c.calls.Add(1)
+	return c.Provider.Current(ctx)
+}
+
+func (c *countingKeys) Wrap(ctx context.Context, id string, m, aad []byte) ([]byte, string, error) {
+	c.calls.Add(1)
+	if c.failWrap.Load() {
+		return nil, "", keys.ErrUnavailable
+	}
+	return c.Provider.Wrap(ctx, id, m, aad)
+}
+
+func (c *countingKeys) Unwrap(ctx context.Context, id string, w, aad []byte) ([]byte, error) {
+	c.calls.Add(1)
+	return c.Provider.Unwrap(ctx, id, w, aad)
+}
+
+// A set note on a page that is not sealed prepares no envelope: once
+// the content hash key is known (it names the page's sealed row), the
+// key provider sees no call, a failing one included, and the note is
+// stored plain. A page with an encrypted capture still gets a sealed
+// note.
+func TestSetPageNote_PlainPageCallsNoKeyProvider(t *testing.T) {
+	RunSetPageNotePlainPageCallsNoKeyProvider(t, storageutil.NewTestDriver)
+}
+
+func RunSetPageNotePlainPageCallsNoKeyProvider(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	const plainPage = "https://example.com/plain-no-envelope"
+	const encPage = "https://example.com/enc-envelope"
+	for _, failing := range []bool{false, true} {
+		name := map[bool]string{false: "provider up", true: "wrap failing"}[failing]
+		t.Run(name, func(t *testing.T) {
+			drv := newDriver(t)
+			kp := memKeys(t)
+			ck := &countingKeys{Provider: kp}
+			svc := noteSvc(drv, ck)
+			storeHighlight(t, drv, nil, plainPage, "pe-plain")
+			_ = sealedKeyOf(t, svc, plainPage) // the content hash key is known
+			ck.calls.Store(0)
+			ck.failWrap.Store(failing)
+
+			n, err := svc.SetPageNote(ownerCtx(), plainPage, "plain text", 0)
+			require.NoError(t, err)
+			assert.Equal(t, PageNote{Source: plainPage, Note: "plain text", Version: 1}, n)
+			n, err = svc.SetPageNote(ownerCtx(), plainPage, "plain again", 1)
+			require.NoError(t, err)
+			assert.Equal(t, int64(2), n.Version)
+			assert.Zero(t, ck.calls.Load(), "key provider calls for a plain page's note")
+			row := noteRow(t, drv, plainPage)
+			require.NotNil(t, row)
+			assert.False(t, row.Sealed)
+			assert.Equal(t, "plain again", row.Note)
+			assert.Nil(t, noteRow(t, drv, sealedKeyOf(t, svc, plainPage)))
+
+			storeHighlight(t, drv, kp, encPage, "pe-enc")
+			_, err = svc.SetPageNote(ownerCtx(), encPage, "sealed text", 0)
+			if failing {
+				require.ErrorIs(t, err, keys.ErrUnavailable)
+				assert.Nil(t, noteRow(t, drv, encPage))
+				assert.Nil(t, noteRow(t, drv, sealedKeyOf(t, svc, encPage)))
+				return
+			}
+			require.NoError(t, err)
+			assert.Positive(t, ck.calls.Load(), "a sealed note is sealed under the key provider")
+			assert.Nil(t, noteRow(t, drv, encPage), "no row names the page")
+			sealed := noteRow(t, drv, sealedKeyOf(t, svc, encPage))
+			require.NotNil(t, sealed)
+			assert.True(t, sealed.Sealed)
+			assert.NotContains(t, sealed.Note, "sealed text")
+			assert.Equal(t, "sealed text", pageNoteOf(ownerCtx(), t, svc, encPage).SetNote)
+		})
+	}
+}
+
+// A caller that is not the owner gets the same answer on a plain page
+// and on an encrypted one, set or clear, and no key provider call: the
+// refusal comes before anything is read or prepared.
+func TestSetPageNote_NotOwnerSameOnPlainAndEncryptedPage(t *testing.T) {
+	const plainPage = "https://example.com/not-owner-plain"
+	const encPage = "https://example.com/not-owner-enc"
+	drv := storageutil.NewTestDriver(t)
+	kp := memKeys(t)
+	ck := &countingKeys{Provider: kp}
+	svc := noteSvc(drv, ck)
+	storeHighlight(t, drv, nil, plainPage, "no-plain")
+	storeHighlight(t, drv, kp, encPage, "no-enc")
+	_, err := svc.SetPageNote(ownerCtx(), plainPage, "the owner's plain note", 0)
+	require.NoError(t, err)
+	_, err = svc.SetPageNote(ownerCtx(), encPage, "the owner's sealed note", 0)
+	require.NoError(t, err)
+	ck.calls.Store(0)
+
+	for _, note := range []string{"not the owner's", ""} {
+		_, plainErr := svc.SetPageNote(context.Background(), plainPage, note, 0)
+		_, encErr := svc.SetPageNote(context.Background(), encPage, note, 0)
+		var fe *OwnerOnlyFieldError
+		require.ErrorAs(t, plainErr, &fe)
+		require.ErrorAs(t, encErr, &fe)
+		assert.Equal(t, plainErr.Error(), encErr.Error(), "note %q", note)
+	}
+	assert.Zero(t, ck.calls.Load(), "key provider calls for a caller that is not the owner")
+	assert.Equal(t, "the owner's plain note", pageNoteOf(ownerCtx(), t, svc, plainPage).SetNote)
+	assert.Equal(t, "the owner's sealed note", pageNoteOf(ownerCtx(), t, svc, encPage).SetNote)
+}

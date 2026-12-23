@@ -57,7 +57,10 @@ const sealedNoteUnavailable = "the sealed set note was not reached: the key is u
 // clearing there is no error.
 //
 // The check of the page's highlights and the write run under the
-// page's lock (PageNoteStore.Locked). A page with an encrypted
+// page's lock (PageNoteStore.Locked). The envelope a sealed note needs
+// is prepared only once that check finds the note sealed: outside the
+// lock, which is then taken again and the page read afresh; a plain
+// note calls no key provider for it. A page with an encrypted
 // capture, a highlight or not, or whose note is sealed already, gets a
 // sealed note, sealed under the key provider and keyed by a keyed hash
 // of source, never by the URL, and the page's plain note is dropped in
@@ -82,34 +85,45 @@ func (s *Service) SetPageNote(ctx context.Context, source, note string, ifVersio
 	}
 	drv := s.Store(ctx)
 	store := drv.PageNotes()
-	k := s.noteKeysFor(ctx, source, note != "")
-	defer k.close()
-	var out PageNote
-	err := store.Locked(ctx, source, func(ctx context.Context) error {
-		if err := s.checkPageNoteHolds(ctx, own, []string{source}); err != nil {
+	k := s.noteKeysFor(ctx, source, false)
+	defer func() { k.close() }()
+	for prepared := false; ; prepared = true {
+		var out PageNote
+		needSeal := false
+		err := store.Locked(ctx, source, func(ctx context.Context) error {
+			if err := s.checkPageNoteHolds(ctx, own, []string{source}); err != nil {
+				return err
+			}
+			st, err := s.loadPageNote(ctx, drv, source, k)
+			if err != nil {
+				return err
+			}
+			if cur := st.version(); ifVersion > 0 && cur != ifVersion {
+				return &PageNoteChangedError{Source: source, Want: ifVersion, Current: cur}
+			}
+			if note == "" {
+				out, err = s.clearPageNote(ctx, store, st)
+				return err
+			}
+			if !st.has {
+				return fmt.Errorf("no highlight on the page: %w", storage.ErrNotFound)
+			}
+			if st.sealedNote() && !st.noKey() && !prepared {
+				needSeal = true
+				return nil
+			}
+			out, err = s.writePageNote(ctx, store, st, note, k)
 			return err
-		}
-		st, err := s.loadPageNote(ctx, drv, source, k)
+		})
 		if err != nil {
-			return err
+			return PageNote{}, fmt.Errorf("set page note: %w", err)
 		}
-		if cur := st.version(); ifVersion > 0 && cur != ifVersion {
-			return &PageNoteChangedError{Source: source, Want: ifVersion, Current: cur}
+		if !needSeal {
+			return out, nil
 		}
-		if note == "" {
-			out, err = s.clearPageNote(ctx, store, st)
-			return err
-		}
-		if !st.has {
-			return fmt.Errorf("no highlight on the page: %w", storage.ErrNotFound)
-		}
-		out, err = s.writePageNote(ctx, store, st, note, k)
-		return err
-	})
-	if err != nil {
-		return PageNote{}, fmt.Errorf("set page note: %w", err)
+		k.close()
+		k = s.noteKeysFor(ctx, source, true)
 	}
-	return out, nil
 }
 
 func checkPageNoteParams(source, note string, ifVersion int64) error {
@@ -540,6 +554,9 @@ func (k noteKeys) seal(note string) (string, error) {
 		return "", k.keyErr
 	}
 	if k.env == nil {
+		if k.sealErr == nil {
+			return "", errors.New("seal page note: no envelope prepared")
+		}
 		return "", k.sealErr
 	}
 	env, err := k.env.Seal([]byte(note))

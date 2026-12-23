@@ -127,6 +127,10 @@ func TestPageNoteConcurrentWrites_Postgres(t *testing.T) {
 	RunPageNoteConcurrentWrites(t, freshPostgres)
 }
 
+func TestSetPageNotePlainPageCallsNoKeyProvider_Postgres(t *testing.T) {
+	RunSetPageNotePlainPageCallsNoKeyProvider(t, freshPostgres)
+}
+
 func TestEncryptedCaptureSealsPageNote_Postgres(t *testing.T) {
 	RunEncryptedCaptureSealsPageNote(t, freshPostgres)
 }
