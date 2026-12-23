@@ -137,6 +137,32 @@ func RunAuthorityLabelSuite(t *testing.T, newDriver func(*testing.T) storage.Sto
 		assert.False(t, erased, "no tombstone")
 	})
 
+	t.Run("an erasure that would delete an entity page labelled as an authority record erases nothing", func(t *testing.T) {
+		const plainKey, plainID, pageID = "https://example.com/paged-post", "o-paged", "o-labelled-page"
+		now := time.Now().UTC().Truncate(time.Second)
+		require.NoError(t, driver.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+			ID: plainID, Type: "note", Status: storage.ObjectStatusActive, RawContent: "a post",
+			TextContent: "a post", Source: plainKey, SourceKey: plainKey, CreatedAt: now, UpdatedAt: now,
+		}))
+		require.NoError(t, driver.Objects().Create(ownerCtx(), &storage.KnowledgeObject{
+			ID: pageID, Type: service.EntityPageType, Status: storage.ObjectStatusActive, RawContent: "page",
+			TextContent: "page", Source: service.AuthoritySource, SourceKey: "bos://core.pages/labelled",
+			Metadata: map[string]any{"entity_page": map[string]any{
+				"entity_slug": "ctxt://entity/person/labelled", "source_ids": []string{plainID}, "revision_count": 1,
+			}},
+			CreatedAt: now, UpdatedAt: now,
+		}))
+		refused(t, admin, http.MethodGet, "/api/v1/objects/by-source/check?source_key="+url.QueryEscape(plainKey), nil)
+		refused(t, admin, http.MethodDelete, "/api/v1/objects/by-source?source_key="+url.QueryEscape(plainKey)+"&tombstone=true", nil)
+		for _, id := range []string{plainID, pageID} {
+			_, err := driver.Objects().Get(ownerCtx(), id)
+			require.NoError(t, err, id+" is kept")
+		}
+		erased, err := driver.Tombstones().Exists(ownerCtx(), plainKey)
+		require.NoError(t, err)
+		assert.False(t, erased, "no tombstone")
+	})
+
 	t.Run("the erasure check erases nothing", func(t *testing.T) {
 		const plainKey = "https://example.com/checked-post"
 		now := time.Now().UTC().Truncate(time.Second)

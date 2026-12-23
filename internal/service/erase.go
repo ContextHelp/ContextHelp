@@ -173,10 +173,16 @@ type erasePlan struct {
 }
 
 // planEraseBySource reads what erasing sourceKey would delete and
-// refuses, nothing deleted, when the caller may not erase it
-// (refuseAuthorityErasure and refuseDerivedAuthorityRecords:
-// ErrNotAuthority) or while any of it is held
-// (checkClosureHolds: an error wrapping storage.ErrObjectHeld).
+// refuses, nothing deleted, when the caller may not erase it, or while
+// any of it is held. A caller that is not the access authority is
+// refused when the key is an authority address, or when a matched or
+// derived object, or an entity page the erasure deletes or rewrites, is
+// an authority record (refuseAuthorityErasure,
+// refuseDerivedAuthorityRecords, refuseAuthorityPages): ErrNotAuthority,
+// or storage.ErrRestrictedViewer for a restricted caller whose view
+// leaves out the source fields of a record only its stored row labels.
+// A hold refuses with an error wrapping storage.ErrObjectHeld
+// (checkClosureHolds).
 func (s *Service) planEraseBySource(ctx context.Context, drv storage.StorageDriver, sourceKey string) (erasePlan, error) {
 	roots, _, err := drv.Objects().List(ctx, storage.ObjectFilter{
 		SourceKey: sourceKey,
@@ -207,6 +213,9 @@ func (s *Service) planEraseBySource(ctx context.Context, drv storage.StorageDriv
 	if p.affectedPages, err = findAffectedEntityPages(ctx, drv.Objects(), p.closureSet); err != nil {
 		return erasePlan{}, fmt.Errorf("erase by source %q: find entity pages: %w", sourceKey, err)
 	}
+	if err := s.refuseAuthorityPages(ctx, p.affectedPages); err != nil {
+		return erasePlan{}, err
+	}
 	// All-or-nothing hold pre-check across roots, derived objects, and affected pages.
 	if err := checkClosureHolds(ctx, drv.Holds(), p.closureOrder, p.affectedPages); err != nil {
 		return erasePlan{}, err
@@ -234,9 +243,12 @@ func (s *Service) sourceNoteStep(ctx context.Context, drv storage.StorageDriver,
 // matched or derived object or an affected entity page
 // (checkClosureHolds), or, for the owner, on the set note of a page it
 // would erase (checkPageNoteHolds: the page key or any capture of the
-// page). The error wraps storage.ErrObjectHeld. It reports too, with
-// ErrNotAuthority, an erasure of an access authority record the caller
-// may not make, matched or derived. A caller erasing several source
+// page). The error wraps storage.ErrObjectHeld. It reports too an
+// erasure of an access authority record the caller may not make
+// (matched, derived, or an entity page the erasure deletes or
+// rewrites): ErrNotAuthority, or storage.ErrRestrictedViewer for a
+// restricted caller whose view leaves out the source fields of a record
+// only its stored row labels. A caller erasing several source
 // keys as one checks every key first, so a hold on a later key's page
 // leaves the earlier keys whole.
 func (s *Service) CheckEraseBySourceKey(ctx context.Context, sourceKey string) error {
