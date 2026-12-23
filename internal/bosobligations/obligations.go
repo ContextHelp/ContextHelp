@@ -495,6 +495,10 @@ func (r *Receiver) applyKind(ctx context.Context, drv storage.StorageDriver, req
 	case KindErase:
 		st, err = r.applyErase(ctx, drv, req)
 	}
+	// The message names the refused subject (an object id or key). Only
+	// the owner, who sees every object, sends the owner receiver's
+	// obligations (callerAllowed), and the authority's own never meet
+	// this refusal, so it tells the sender nothing it cannot read.
 	if errors.Is(err, service.ErrNotAuthority) {
 		return st, &Error{HTTPStatus: http.StatusForbidden, Code: CodeNotPermitted, Message: err.Error()}
 	}
