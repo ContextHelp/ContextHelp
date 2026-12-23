@@ -23,8 +23,10 @@
 #
 # Refusals (400 obligation_invalid or kind_unsupported, 409
 # hold_in_force (a subject or its page's set note held; a release of a
-# hold the access authority placed) or id_reused, 503 unavailable) answer a status document
-# with state "failed", code and message; not covered here.
+# hold only the access authority holds, while one is bound) or
+# id_reused, 403 not_permitted (an erase of an authority record), 503
+# unavailable) answer a status document with state "failed", code and
+# message; not covered here.
 #
 # Fixtures: obligation-apply.cli-{pending,applied}.json are recorded by
 # TestObligationApply_ErasePendingThenApplied (cmd/ctxt/cmd) from

@@ -429,7 +429,7 @@ ctxt delete <selector> --confirm-token=<sha>
 - **Admin only.** Deleting needs `delete:objects`, which only the `admin` role holds. A `writer` or `reader` token exits 5 and deletes nothing.
 - **How it runs.** A filter lists its matches with `GET /api/v1/objects`, then deletes each one with `DELETE /api/v1/objects/{id}`. A 401 or 403 stops at the first refused request, except a 403 `NOT_AUTHORITY`, which refuses only that one authority record; an object deleted by someone else in the meantime is noted and skipped. Any other failed delete makes the command exit non-zero after the rest have run.
 - **Confirmation.** kit's `--confirm` policy applies: the command refuses without `--confirm-token=<sha>` and prints the token to echo back.
-- **Preview.** `--dry-run` prints the plan: the objects a committed run deletes. `--confirm=no` prints the same targets as a refusal. Neither deletes anything, and both need only a read token.
+- **Preview.** `--dry-run` prints the plan: the objects a committed run deletes. `--confirm=no` prints the same targets as a refusal. Neither deletes anything, and both need only a read token. Neither names an authority record: a filter's records are left out, and `--id` on a record or `--source-key` on a key the run refuses names nothing.
 - **Exit codes.** Unreachable instance 70, 401/403 5, unknown `--id` 3, no selector 2.
 
 ---
@@ -446,7 +446,7 @@ The document is read from a file, or stdin for `-`: `{"id", "kind", "subjects", 
 
 - **Replays.** The same document sent again replays the stored status; the same id with another body exits 4.
 - **Pending erase.** An erase is all-or-nothing: while the instance's key is unavailable and a sealed page set note is stored it erases nothing, the obligation is accepted and pending with no receipt, and the command exits 70. Nothing retries it: run the same command with the same document once the key is back, and it runs again.
-- **Refusals.** An active hold on a subject, on what erasing it would delete, or on the set note of a page it would erase that has one (the page's URL or any capture of the page held), checked for every subject before any is erased, exits 4 and erases nothing; a release of a hold the access authority placed exits 4 and releases nothing (the other way round is allowed: the holds this command places are operator holds, which the access authority may release); an invalid document exits 2.
+- **Refusals.** An active hold on a subject, on what erasing it would delete, or on the set note of a page it would erase that has one (the page's URL or any capture of the page held), checked for every subject before any is erased, exits 4 and erases nothing. An erase naming an access authority record (an authority address, or a key a record is stored under or derived from) exits 5, `not_permitted`, and erases nothing: only the authority erases its records. A release follows `ctxt hold release`: it frees the operator's holds of that hold id and every other hold that is not the authority's; while an authority is bound, a subject the authority alone holds under that id refuses the release (exit 4, nothing released), and an operator hold beside the authority's is released while the authority's stays in force; with none bound it releases the holds under `bos` too. The access authority's own release frees only its holds, never the operator's. An invalid document exits 2.
 - **Confirmation.** kit's `--confirm` policy applies: the command refuses without `--confirm-token=<sha>` and prints the token to echo back.
 
 ---
