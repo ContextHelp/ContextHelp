@@ -415,11 +415,18 @@ func (r *Receiver) applyErase(ctx context.Context, drv storage.StorageDriver, re
 	// Then every hold an erase of a subject would meet, its derived
 	// objects and its pages' set notes included (a hold on any capture
 	// of a subject's page holds the page's note), for every subject
-	// before any is erased.
+	// before any is erased. A subject whose erase a sealed set note
+	// would stop is checked for holds first; the next subject is still
+	// checked, so a hold anywhere answers 409.
+	sealed := false
 	for _, subj := range req.Subjects {
-		if err := r.svc.CheckEraseBySourceKey(ctx, subj); errors.Is(err, storage.ErrObjectHeld) {
+		err := r.svc.CheckEraseBySourceKey(ctx, subj)
+		switch {
+		case errors.Is(err, storage.ErrObjectHeld):
 			return Status{}, &Error{HTTPStatus: http.StatusConflict, Code: CodeHoldInForce, Message: err.Error()}
-		} else if err != nil {
+		case errors.Is(err, service.ErrSealedPageNoteUnerasable):
+			sealed = true
+		case err != nil:
 			return Status{}, err
 		}
 	}
@@ -428,6 +435,9 @@ func (r *Receiver) applyErase(ctx context.Context, drv storage.StorageDriver, re
 	// the erase would meet cannot be named, nothing is erased and the
 	// obligation stays pending, its subjects whole so the retry finds
 	// their pages' notes.
+	if sealed {
+		return pendingErase(req), nil
+	}
 	if err := r.svc.SealedPageNotesErasable(ctx); errors.Is(err, service.ErrSealedPageNoteUnerasable) {
 		return pendingErase(req), nil
 	} else if err != nil {

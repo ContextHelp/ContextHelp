@@ -51,7 +51,8 @@ func (downKeys) Unwrap(context.Context, string, []byte, []byte) ([]byte, error) 
 }
 
 // An erase by source on an instance whose key is down while a sealed
-// page set note is stored erases nothing: the objects stay, the command
+// page set note is stored erases nothing, and its preview names nothing
+// (exit 70, as the run): the objects stay, the command
 // exits as a missing prerequisite and says to restore the key and run
 // it again. With the key back, the erase removes the objects and the
 // note.
@@ -78,7 +79,15 @@ func TestDeleteBySource_SealedPageNoteKeyDownErasesNothing(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, has, "fixture: the note is sealed")
 
-	out, err := db.exec("delete", "--confirm-token="+deleteToken(), "--source-key", page, "--tombstone")
+	// The preview asks the erasure check, which answers the erasure's
+	// refusal: it exits as a missing prerequisite and names nothing.
+	out, err := db.exec("delete", "--dry-run", "--source-key", page)
+	require.Error(t, err, out)
+	assert.Equal(t, output.ExitPrerequisite, exitOf(err), "%v", err)
+	assert.NotContains(t, out, o.ID)
+	assert.NotContains(t, err.Error(), o.ID)
+
+	out, err = db.exec("delete", "--confirm-token="+deleteToken(), "--source-key", page, "--tombstone")
 	require.Error(t, err)
 	assert.Equal(t, output.ExitPrerequisite, exitOf(err), "%v", err)
 	assert.NotContains(t, out, "Erased")

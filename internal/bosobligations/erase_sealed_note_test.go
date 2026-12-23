@@ -166,12 +166,17 @@ func TestEraseObligation_SealedNoteStoredAfterCheckStaysPending(t *testing.T) {
 }
 
 func RunSealedNoteStoredAfterCheckStaysPending(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	// The obligation's own reads come first: the subject's check (the
+	// two pages' notes, then the sealed note check) and the receiver's
+	// sealed note check, four answers; then the erase reads the two
+	// pages' notes, checks the sealed notes (the 7th answer) and
+	// deletes the notes (the 8th).
 	for _, tc := range []struct {
 		name     string
 		falseFor int
 	}{
-		{"caught by the erase's check", 1},
-		{"caught by the note deletion", 2},
+		{"caught by the erase's check", 6},
+		{"caught by the note deletion", 7},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
@@ -221,4 +226,53 @@ func RunSealedNoteStoredAfterCheckStaysPending(t *testing.T, newDriver func(*tes
 			assert.False(t, hasSealedNote(t, drv), "the sealed note is erased")
 		})
 	}
+}
+
+// With the key down and a sealed set note stored, an erase obligation
+// whose first subject the sealed note would stop and whose second is
+// held answers the hold (409), not pending: every subject is checked
+// for holds before the obligation is left pending. Nothing is erased.
+func TestEraseObligation_SealedNoteKeyDownHoldOnLaterSubjectIs409(t *testing.T) {
+	RunSealedNoteKeyDownHoldOnLaterSubjectIs409(t, storageutil.NewTestDriver)
+}
+
+func RunSealedNoteKeyDownHoldOnLaterSubjectIs409(t *testing.T, newDriver func(*testing.T) storage.StorageDriver) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	drv := newDriver(t)
+	kp, err := keys.NewMemory("k1")
+	require.NoError(t, err)
+	_, keyedSvc := keyedReceiver(drv, kp)
+	down, _ := keyedReceiver(drv, unreachableKeys{kp})
+
+	now := time.Now().UTC().Truncate(time.Second)
+	mk := func(id, page string) storage.KnowledgeObject {
+		o := storage.KnowledgeObject{
+			ID: id, Type: "note", RawContent: "quote " + id, Source: page, SourceKey: page + storage.SelectionKeyMark + id,
+			Status: storage.ObjectStatusActive, CreatedAt: now, UpdatedAt: now,
+		}
+		storage.QuoteAnchor{Exact: "quote " + id}.SetOn(&o.Metadata)
+		require.NoError(t, service.EncryptObject(ctx, kp, &o, "", nil))
+		require.NoError(t, drv.Objects().Create(ctx, &o))
+		return o
+	}
+	first := mk("o-sealed-first", "https://example.com/sealed-first")
+	held := mk("o-held-later", "https://example.com/held-later")
+	_, err = keyedSvc.SetPageNote(ctx, first.Source, "SEALED-CANARY", 0)
+	require.NoError(t, err)
+	_, err = keyedSvc.PlaceHold(ctx, service.PlaceHoldOptions{ObjectID: held.ID, HoldID: "lh-later", Reason: "litigation"})
+	require.NoError(t, err)
+
+	req := bosobligations.Request{ID: "ob-sealed-then-held", Kind: "erase", Subjects: []string{first.SourceKey, held.SourceKey},
+		EffectiveAt: now.Format(time.RFC3339)}
+	_, code, err := down.Apply(ctx, req)
+	require.Error(t, err)
+	assert.Equal(t, http.StatusConflict, code)
+	var oe *bosobligations.Error
+	require.True(t, errors.As(err, &oe), "an obligation error: %v", err)
+	assert.Equal(t, bosobligations.CodeHoldInForce, oe.Code)
+	for _, o := range []storage.KnowledgeObject{first, held} {
+		_, err = drv.Objects().Get(ctx, o.ID)
+		require.NoError(t, err, "%s not erased", o.ID)
+	}
+	assert.True(t, hasSealedNote(t, drv), "the sealed note is not touched")
 }

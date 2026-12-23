@@ -88,6 +88,10 @@ func TestEraseObligation_SealedNoteStoredAfterCheckStaysPending_Postgres(t *test
 	RunSealedNoteStoredAfterCheckStaysPending(t, freshPostgres)
 }
 
+func TestEraseObligation_SealedNoteKeyDownHoldOnLaterSubjectIs409_Postgres(t *testing.T) {
+	RunSealedNoteKeyDownHoldOnLaterSubjectIs409(t, freshPostgres)
+}
+
 func TestOwnerObligationIsTheOperators_Postgres(t *testing.T) {
 	RunOwnerObligationIsTheOperators(t, freshPostgres)
 }
