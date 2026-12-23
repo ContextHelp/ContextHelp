@@ -179,6 +179,7 @@ func httpCases() []Case {
 		get("/search-history"),
 		get("/audit-log"),
 		get("/holds"),
+		getAt("/objects/by-source/check", "/objects/by-source/check?source_key="+none),
 
 		mcp("/mcp/"),
 		mcp("/mcp"),

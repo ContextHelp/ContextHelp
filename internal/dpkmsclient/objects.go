@@ -3,9 +3,13 @@ package dpkmsclient
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"strconv"
+
+	"hop.top/kit/go/console/output"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/tagfilter"
@@ -254,6 +258,45 @@ func (c *Client) DeleteBySource(ctx context.Context, sourceKey string, tombstone
 		return nil, err
 	}
 	return &out, nil
+}
+
+// EraseCheck is the response of GET /api/v1/objects/by-source/check.
+type EraseCheck struct {
+	SourceKey string `json:"source_key"`
+	Erasable  bool   `json:"erasable"`
+}
+
+// CheckDeleteBySource reports, erasing nothing, whether DeleteBySource of
+// sourceKey would be refused: nil when it would not, else the refusal
+// the erasure itself answers (GET /api/v1/objects/by-source/check, scope
+// delete:objects). The check is a read on its own path, so no server
+// version erases on it. Only the check's own answer, erasable for
+// sourceKey, reports nil: a server without the check (404 or 405) or
+// any other 2xx body is a prerequisite error (exit 70), never a pass.
+func (c *Client) CheckDeleteBySource(ctx context.Context, sourceKey string) error {
+	const path = "/api/v1/objects/by-source/check"
+	q := url.Values{}
+	q.Set("source_key", sourceKey)
+	var out EraseCheck
+	err := c.Do(ctx, Request{Method: http.MethodGet, Path: path, Query: q}, &out)
+	var re *RemoteError
+	switch {
+	case errors.As(err, &re) && (re.StatusCode == http.StatusNotFound || re.StatusCode == http.StatusMethodNotAllowed):
+		return c.noEraseCheck(fmt.Errorf("dpkms at %s has no erasure check (%s answered %d)", c.shown, path, re.StatusCode))
+	case err != nil:
+		return err
+	case !out.Erasable || out.SourceKey != sourceKey:
+		return c.noEraseCheck(fmt.Errorf("dpkms at %s answered %s without the check's answer for %q", c.shown, path, sourceKey))
+	}
+	return nil
+}
+
+// noEraseCheck is the error of an instance that gave no erasure check
+// answer: the preview names nothing and nothing was erased.
+func (c *Client) noEraseCheck(err error) error {
+	e := output.WrapError(err, output.CodePrerequisite, output.ExitPrerequisite)
+	e.SuggestedFix = "upgrade the dpkms instance to a version with the erasure check; nothing was erased"
+	return e
 }
 
 // ReprocessObject enqueues a dpkms job that re-runs one enrichment step

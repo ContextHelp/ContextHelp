@@ -92,6 +92,26 @@ type RemoteError struct {
 // that one request; the caller's other requests are unaffected.
 const CodeNotAuthority = "NOT_AUTHORITY"
 
+// IsEraseRefusal reports whether err is a refusal of an erasure by
+// source key that erased nothing: NOT_AUTHORITY (an authority record),
+// NOT_SHARED (a change the caller may not make) or hold_in_force.
+func IsEraseRefusal(err error) bool {
+	var re *RemoteError
+	if !errors.As(err, &re) {
+		return false
+	}
+	switch re.Code {
+	case CodeNotAuthority, codeNotShared, codeHoldInForce:
+		return true
+	}
+	return false
+}
+
+// codeNotShared is the dpkms error code of a request refused because
+// what it names is not shared with the caller, or is a change it may
+// not make.
+const codeNotShared = "NOT_SHARED"
+
 // IsNotAuthority reports whether err is dpkms's NOT_AUTHORITY refusal.
 func IsNotAuthority(err error) bool {
 	var re *RemoteError
