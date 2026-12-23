@@ -85,6 +85,36 @@ func RunNoteHoldsOnlyWhereANoteIs(t *testing.T, newDriver func(*testing.T) stora
 		err = down.CheckEraseBySourceKey(ownerCtx(), page+storage.SelectionKeyMark+"kd-1")
 		require.ErrorIs(t, err, storage.ErrObjectHeld, "a sealed note nobody can name may be the page's")
 	})
+
+	t.Run("key down, no hold: the check refuses as the erasure does", func(t *testing.T) {
+		drv := newDriver(t)
+		kp := memKeys(t)
+		svc := noteSvc(drv, kp)
+		const other = "https://example.com/sealed-elsewhere-unheld"
+		storeHighlight(t, drv, kp, other, "ku-enc")
+		_, err := svc.SetPageNote(ownerCtx(), other, "sealed", 0)
+		require.NoError(t, err)
+		require.True(t, hasSealed(t, drv))
+		const page = "https://example.com/unheld-key-down"
+		storeHighlight(t, drv, nil, page, "ku-1")
+		storeCapture(t, drv, "ku-lb", "slack:general", "slack:general:ku")
+		down := noteSvc(drv, downKeys{kp})
+
+		key := page + storage.SelectionKeyMark + "ku-1"
+		require.ErrorIs(t, down.CheckEraseBySourceKey(ownerCtx(), key), ErrSealedPageNoteUnerasable,
+			"the check answers the refusal the erasure answers")
+		_, err = down.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: key})
+		require.ErrorIs(t, err, ErrSealedPageNoteUnerasable)
+		_, err = drv.Objects().Get(ownerCtx(), "ku-1")
+		require.NoError(t, err, "nothing is erased")
+
+		// A key that names no page meets no note: the check and the
+		// erasure both go ahead.
+		require.NoError(t, down.CheckEraseBySourceKey(ownerCtx(), "slack:general:ku"))
+		res, err := down.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: "slack:general:ku"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"ku-lb"}, res.DeletedIDs)
+	})
 }
 
 func TestNoteHoldsOnlyWhereANoteIs(t *testing.T) {

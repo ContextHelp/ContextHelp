@@ -42,7 +42,9 @@ instance's erasure check first (GET /api/v1/objects/by-source/check, a
 read that erases nothing on any dpkms version): a key the run refuses
 (an authority address, a record stored under the key or derived from
 what is, an entity page that is a record, a hold, a change the caller
-may not make) names nothing, and an instance without the check exits 70.
+may not make, a sealed set note the erasure would meet while the key
+is unavailable: exit 70, as the run) names nothing, and an instance
+without the check exits 70.
 A restricted caller whose view leaves out the source fields cannot
 tell a record from any other object: for --id and a filter its preview
 names a record that the run then refuses (403 NOT_SHARED, exit 5).

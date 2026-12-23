@@ -239,18 +239,21 @@ func (s *Service) sourceNoteStep(ctx context.Context, drv storage.StorageDriver,
 }
 
 // CheckEraseBySourceKey reports, deleting nothing, whether
-// EraseBySourceKey of sourceKey would be refused by a hold: on a
-// matched or derived object or an affected entity page
-// (checkClosureHolds), or, for the owner, on the set note of a page it
-// would erase (checkPageNoteHolds: the page key or any capture of the
-// page). The error wraps storage.ErrObjectHeld. It reports too an
-// erasure of an access authority record the caller may not make
-// (matched, derived, or an entity page the erasure deletes or
-// rewrites): ErrNotAuthority, or storage.ErrRestrictedViewer for a
-// restricted caller whose view leaves out the source fields of a record
-// only its stored row labels. A caller erasing several source
-// keys as one checks every key first, so a hold on a later key's page
-// leaves the earlier keys whole.
+// EraseBySourceKey of sourceKey would be refused, with the erasure's own
+// refusal, checked in the erasure's order. A hold: on a matched or
+// derived object or an affected entity page (checkClosureHolds), or,
+// for the owner, on the set note of a page it would erase
+// (checkPageNoteHolds: the page key or any capture of the page); the
+// error wraps storage.ErrObjectHeld. An erasure of an access authority
+// record the caller may not make (matched, derived, or an entity page
+// the erasure deletes or rewrites): ErrNotAuthority, or
+// storage.ErrRestrictedViewer for a restricted caller whose view leaves
+// out the source fields of a record only its stored row labels. For
+// the owner's erasure that names a page, a sealed set note stored while
+// the key cannot name it: ErrSealedPageNoteUnerasable, as
+// eraseNotesFirst refuses. A caller erasing several source keys as one
+// checks every key first, so a hold on a later key's page leaves the
+// earlier keys whole.
 func (s *Service) CheckEraseBySourceKey(ctx context.Context, sourceKey string) error {
 	sourceKey = strings.TrimSpace(sourceKey)
 	if sourceKey == "" {
@@ -265,10 +268,13 @@ func (s *Service) CheckEraseBySourceKey(ctx context.Context, sourceKey string) e
 	if err != nil {
 		return fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
-	if notes == nil {
+	if notes == nil || len(notes.pages) == 0 {
 		return nil
 	}
 	if err := s.checkNoteHoldsOfErased(ctx, notes); err != nil {
+		return fmt.Errorf("erase by source %q: %w", sourceKey, err)
+	}
+	if err := s.sealedNotesErasable(ctx, notes.own); err != nil {
 		return fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 	return nil
