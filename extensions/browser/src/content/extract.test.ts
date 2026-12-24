@@ -1,10 +1,10 @@
 import { createBus, createMemoryHub, createMemoryTransport } from '@exo/messaging';
-import { userClick } from '@ideacrafters/page-tools/testing';
+import { userClick } from '@exo/page-tools/testing';
 import { NoSelection } from './selection';
 import { readablePage } from '../models/readable-page';
 import { ElementNotFound, extract } from './extract';
 import { MAX_CAPTURE_ELEMENTS } from '../models/captures';
-import { PickerCancelled } from '@ideacrafters/page-tools';
+import { PickerCancelled } from '@exo/page-tools';
 import { CONTENT_EXTRACT, CONTENT_PICK_STOP, MAX_SELECTOR_BYTES, UntrustedSender, serveContent, servePickStop } from './protocol';
 import type { ContentProtocol } from './protocol';
 

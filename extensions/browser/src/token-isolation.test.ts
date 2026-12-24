@@ -40,7 +40,7 @@ function walk(dir: string): string[] {
   });
 }
 
-const shared = ['page-tools', 'redact'].map((name) => join(src, '..', '..', 'packages', name, 'src'));
+const shared = [join(src, '..', '..', 'packages', 'redact', 'src')];
 const appFiles = [src, ...shared].flatMap(walk)
   .map(rel)
   .filter((p) => /\.(ts|tsx)$/.test(p) && !/\.test\.tsx?$/.test(p) && !p.includes('/testing/'));

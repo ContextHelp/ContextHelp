@@ -5,7 +5,7 @@
  * server, so it holds no page values: standard tag names and positions
  * only (buildSelector's default).
  */
-import { buildSelector, pickElement } from '@ideacrafters/page-tools';
+import { buildSelector, pickElement } from '@exo/page-tools';
 import tokensCss from '../ui/tokens.css?inline';
 import { capMarkdown, htmlToMarkdown } from '../models/markdown';
 import { MAX_ELEMENT_LABEL } from '../models/selection-draft';

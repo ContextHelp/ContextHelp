@@ -11,7 +11,7 @@
  */
 import { createElement } from 'react';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
-import { PickerCancelled, TOP_Z, containEvents, findBySelector } from '@ideacrafters/page-tools';
+import { PickerCancelled, TOP_Z, containEvents, findBySelector } from '@exo/page-tools';
 import { elementLabel, startPicker, type PickResult } from '../picker';
 import { PickerLayer, type StagedOutline } from './PickerBar';
 

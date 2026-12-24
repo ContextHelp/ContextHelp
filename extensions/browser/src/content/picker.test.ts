@@ -1,5 +1,5 @@
-import { userClick, userDispatch, userKey } from '@ideacrafters/page-tools/testing';
-import { PickerCancelled, buildSelector } from '@ideacrafters/page-tools';
+import { userClick, userDispatch, userKey } from '@exo/page-tools/testing';
+import { PickerCancelled, buildSelector } from '@exo/page-tools';
 import { spans } from '@ideacrafters/redact';
 import { isPositionSelector } from '../models/selection-draft';
 import { startPicker } from './picker';

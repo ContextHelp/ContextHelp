@@ -1,7 +1,7 @@
 import { act, within } from '@testing-library/react';
 import { Popover, PopoverContent, PopoverTrigger } from './primitives/popover';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from './primitives/hover-card';
-import { shadowSafeCss } from '@ideacrafters/page-tools';
+import { shadowSafeCss } from '@exo/page-tools';
 import { mountInShadow } from './shadow';
 import { classesIn, installDomShims } from './testing/dom';
 import { buildCss, classSelector } from './testing/tailwind';
@@ -78,18 +78,6 @@ describe('mountInShadow', () => {
 });
 
 describe('shadowSafeCss', () => {
-  it('gives registered properties their initial value inside the root', () => {
-    const out = shadowSafeCss(
-      '@property --tw-shadow { syntax: "*"; inherits: false; initial-value: 0 0 #0000; }\n' +
-        '@property --tw-ring-inset { syntax: "*"; inherits: false; }',
-    );
-    expect(out).toContain(':host,*,::before,::after,::backdrop{--tw-shadow:0 0 #0000;--tw-ring-inset:initial}');
-  });
-
-  it('leaves a sheet without registrations alone', () => {
-    expect(shadowSafeCss('.a{color:red}')).toBe('.a{color:red}');
-  });
-
   it('covers what the Tailwind build registers', async () => {
     const built = await buildCss(['shadow-md']);
     expect(built).toContain('@property --tw-shadow');

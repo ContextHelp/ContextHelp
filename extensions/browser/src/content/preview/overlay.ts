@@ -13,7 +13,7 @@ import { createElement, type MouseEvent } from 'react';
 import { readableReport, type DroppedBlock } from '../../models/readable-page';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
 import type { Box } from '../card/place';
-import { TOP_Z, buildSelector, containEvents } from '@ideacrafters/page-tools';
+import { TOP_Z, buildSelector, containEvents } from '@exo/page-tools';
 import { refusalText } from '../refusal';
 import { ingestLabel } from './label-text';
 import { IngestPreview } from './Preview';
