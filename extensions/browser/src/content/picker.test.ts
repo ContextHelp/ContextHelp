@@ -1,7 +1,8 @@
-import { userClick, userDispatch, userKey } from '../../tests/user-event';
-import { spans } from '../redact/redact';
+import { userClick, userDispatch, userKey } from '@ideacrafters/page-tools/testing';
+import { PickerCancelled, buildSelector } from '@ideacrafters/page-tools';
+import { spans } from '@ideacrafters/redact';
 import { isPositionSelector } from '../models/selection-draft';
-import { PickerCancelled, buildSelector, startPicker } from './picker';
+import { startPicker } from './picker';
 
 declare const __dirname: string;
 declare const require: (id: string) => unknown;
@@ -72,7 +73,7 @@ describe('buildSelector', () => {
   });
 });
 
-const fixture = JSON.parse(readFileSync(join(__dirname, '..', 'redact', 'testdata', 'parity.json'), 'utf8')) as {
+const fixture = JSON.parse(readFileSync(join(__dirname, '..', '..', '..', 'packages', 'redact', 'src', 'testdata', 'parity.json'), 'utf8')) as {
   cases: { spans: { text: string }[] }[];
 };
 /** Every text the shared redaction fixture marks as a secret, once each. */
@@ -301,4 +302,3 @@ describe('startPicker', () => {
     await expect(second).resolves.toMatchObject({ selector: 'h1' });
   });
 });
-

@@ -11,7 +11,7 @@ import (
 // parityFixture is shared with the browser extension, whose TypeScript
 // port of defaultRules must produce the same spans and output. Path is
 // relative to the repo root; tests run from this package's directory.
-var parityFixture = filepath.Join("..", "..", "..", "extensions", "browser", "src", "redact", "testdata", "parity.json")
+var parityFixture = filepath.Join("..", "..", "..", "extensions", "packages", "redact", "src", "testdata", "parity.json")
 
 type paritySpan struct {
 	Rule string `json:"rule"`

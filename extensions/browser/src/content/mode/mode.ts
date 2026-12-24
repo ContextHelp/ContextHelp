@@ -5,11 +5,11 @@ import { StanceStyleProvider } from '../../ui/composites/StancePicker';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
 import { refusalText } from '../refusal';
 import { readSelection } from '../card/mount';
-import { CONTAINED, TOP_Z } from '../layer';
+import { PickerCancelled, TOP_Z, containEvents } from '@ideacrafters/page-tools';
 import { Bar } from '../items/Bar';
 import { Outlines } from '../items/Outlines';
 import { createItemPicker, type ItemPicker } from '../items/session';
-import { PickerCancelled, startPicker } from '../picker';
+import { startPicker } from '../picker';
 import type { ItemsTarget } from '../protocol';
 import { createMarks, type Marks } from './marks';
 import { Toolbar } from './Toolbar';
@@ -254,7 +254,7 @@ export function startCaptureMode({
     ]) {
       host.style.setProperty(k, v, 'important');
     }
-    for (const type of CONTAINED) host.addEventListener(type, (e) => e.stopPropagation());
+    containEvents(host);
     doc.documentElement.append(host);
     ui = { host, mount: mountInShadow(host, { css }) };
     render();

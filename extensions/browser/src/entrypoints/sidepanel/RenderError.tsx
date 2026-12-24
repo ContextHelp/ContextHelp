@@ -1,5 +1,5 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { redact } from '../../redact/redact';
+import { redact } from '@ideacrafters/redact';
 import { Alert, AlertDescription } from '../../ui/primitives/alert';
 import { Button } from '../../ui/primitives/button';
 

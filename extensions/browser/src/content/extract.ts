@@ -1,6 +1,7 @@
 /** extract(kind): the content script's answer for each capture kind. */
 import { normalizeUrl } from '../url/normalize';
 import { droppedBlockMarkdown, readablePage } from '../models/readable-page';
+import { findBySelector } from '@ideacrafters/page-tools';
 import { elementMarkdown, startPicker } from './picker';
 import { pickStaged } from './pick/session';
 import type { ExtractKind, ExtractResult } from './protocol';
@@ -20,14 +21,9 @@ export class ElementNotFound extends Error {
 
 /** The one element `selector` names, else `ElementNotFound`. */
 function elementBy(selector: string): Element {
-  let hits: NodeListOf<Element>;
-  try {
-    hits = document.querySelectorAll(selector);
-  } catch {
-    throw new ElementNotFound();
-  }
-  if (hits.length !== 1) throw new ElementNotFound();
-  return hits[0];
+  const el = findBySelector(selector);
+  if (!el) throw new ElementNotFound();
+  return el;
 }
 
 export interface ExtractOptions {

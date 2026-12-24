@@ -248,8 +248,13 @@ describe('content entrypoint', () => {
     // Value imports and re-exports; `import type` / `export type` never reach the bundle.
     const IMPORT = /^\s*(?:import|export)\s+(?!type\s)(?:[^'";]*?\sfrom\s+)?'([^']+)'/gm;
 
+    /** The packages shared with other extensions, in this repo: their sources are walked too. */
+    const SHARED = '@ideacrafters/';
+
     function resolve(from: string, spec: string): string | null {
-      const base = join(dirname(from), spec.replace(/\?.*$/, ''));
+      const base = spec.startsWith(SHARED)
+        ? join(SRC, '..', '..', 'packages', spec.slice(SHARED.length), 'src')
+        : join(dirname(from), spec.replace(/\?.*$/, ''));
       for (const c of [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts'), join(base, 'index.tsx')]) {
         if (/\.tsx?$/.test(c) && existsSync(c)) return c;
       }
@@ -266,7 +271,7 @@ describe('content entrypoint', () => {
         if (files.has(f)) continue;
         files.add(f);
         for (const [, spec] of readFileSync(f, 'utf8').matchAll(IMPORT)) {
-          if (!spec.startsWith('.')) {
+          if (!spec.startsWith('.') && !spec.startsWith(SHARED)) {
             packages.add(spec);
             continue;
           }
@@ -294,6 +299,8 @@ describe('content entrypoint', () => {
           'ui/composites/StancePicker.tsx',
           'ui/shadow.tsx',
           'ui/primitives/button.tsx',
+          '../../packages/page-tools/src/picker.ts',
+          '../../packages/page-tools/src/shadow.ts',
         ]),
       );
       expect(graph.files.length).toBeGreaterThan(15);

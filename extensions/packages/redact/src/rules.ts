@@ -6,20 +6,19 @@ export interface RedactRule {
   /** A regex, or a scanner for a shape no backtracking-safe regex can express. */
   pattern: RegExp | Scanner;
   replacement: string;
-  /** Drops a candidate that is not a real finding (kit's collect-step check). */
+  /** Drops a candidate that is not a real finding (the Go side's collect-step check). */
   plausible?: (text: string, start: number, end: number) => boolean;
 }
 
 /**
- * Port of the server's ambient default redaction rules
- * (internal/ambient/redact over kit core/redact). Ids, order and
- * replacements are verbatim; testdata/parity.json pins spans and output
- * on both sides. Rewrites for JavaScript's backtracking engine:
+ * Port of a Go rule set that runs on RE2. Ids, order and replacements are
+ * verbatim; testdata/parity.json pins spans and output on both sides.
+ * Rewrites for JavaScript's backtracking engine:
  *
  * - bearer-token: RE2's `\s` is ASCII `[\t\n\f\r ]`; JavaScript's also
  *   matches `\v` and Unicode spaces, so the class is spelled out.
  * - credit-card: Go's `\b(?:\d[ -]*?){13,16}\b` nests a quantifier, so it
- *   is a scanner with the same leftmost-first matches, plus kit's Luhn
+ *   is a scanner with the same leftmost-first matches, plus the Go side's Luhn
  *   and token-boundary checks.
  */
 export const DEFAULT_RULES: readonly RedactRule[] = [
@@ -80,7 +79,7 @@ function cardAt(s: string, p: number): number {
   }
 }
 
-/** kit's credit-card check: Luhn passes and the digits are not part of a larger token. */
+/** The Go side's credit-card check: Luhn passes and the digits are not part of a larger token. */
 export function plausibleCard(text: string, start: number, end: number): boolean {
   return luhnValid(text.slice(start, end)) && !insideToken(text, start, end);
 }

@@ -38,7 +38,8 @@ function walk(dir: string): string[] {
   });
 }
 
-const appFiles = walk(src)
+const shared = ['page-tools', 'redact'].map((name) => join(src, '..', '..', 'packages', name, 'src'));
+const appFiles = [src, ...shared].flatMap(walk)
   .map(rel)
   .filter((p) => /\.(ts|tsx)$/.test(p) && !/\.test\.tsx?$/.test(p) && !p.includes('/testing/'));
 
@@ -179,14 +180,16 @@ describe('no storage.local or storage.sync outside the listed call sites', () =>
 /** Value imports of relative modules; `import type` skipped. */
 function valueImports(code: string): string[] {
   const out: string[] = [];
-  const re = /^\s*(?:import|export)\s+(type\s+)?(?:[^'"`;]*?\sfrom\s+)?['"](\.{1,2}\/[^'"]+)['"]/gm;
+  const re = /^\s*(?:import|export)\s+(type\s+)?(?:[^'"`;]*?\sfrom\s+)?['"]((?:\.{1,2}|@ideacrafters)\/[^'"]+)['"]/gm;
   for (let m = re.exec(code); m; m = re.exec(code)) if (!m[1]) out.push(m[2]);
-  for (const m of code.matchAll(/\bimport\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*\)/g)) out.push(m[1]);
+  for (const m of code.matchAll(/\bimport\(\s*['"]((?:\.{1,2}|@ideacrafters)\/[^'"]+)['"]\s*\)/g)) out.push(m[1]);
   return out;
 }
 
 function resolveImport(from: string, spec: string): string | undefined {
-  const base = join(src, dirname(from), spec);
+  // The packages shared with other extensions are part of what a page loads.
+  const shared = /^@ideacrafters\/(.+)$/.exec(spec)?.[1];
+  const base = shared ? join(src, '..', '..', 'packages', shared, 'src') : join(src, dirname(from), spec);
   const tries = [base, `${base}.ts`, `${base}.tsx`, join(base, 'index.ts'), join(base, 'index.tsx')];
   const hit = tries.find((p) => /\.(ts|tsx)$/.test(p) && existsSync(p) && !statSync(p).isDirectory());
   return hit && rel(hit);

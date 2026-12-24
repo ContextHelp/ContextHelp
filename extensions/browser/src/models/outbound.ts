@@ -1,5 +1,5 @@
-import { redact, userRules } from '../redact/redact';
-import { PII_RULES, presetRules } from '../redact/presets';
+import { redact, userRules } from '@ideacrafters/redact';
+import { PII_RULES, presetRules } from '@ideacrafters/redact';
 import { mapIdentifiers } from './css';
 import { domainAllowed, type Settings } from './settings';
 

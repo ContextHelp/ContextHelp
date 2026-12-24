@@ -1,16 +1,16 @@
 import { DEFAULT_RULES, type RedactRule } from './rules';
 
 /**
- * How much the extension redacts before sending, from the most to none:
+ * How much is redacted before text leaves, from the most to none:
  *
  * - `strict`: `default` plus personal data (emails, phone numbers, IP
- *   addresses), with the server redaction library's own rules;
- * - `default`: every rule the server runs (keys, tokens, card numbers,
+ *   addresses), with the rules of the Go redaction library;
+ * - `default`: every rule of the Go rule set (keys, tokens, card numbers,
  *   US social security numbers) plus passwords;
  * - `minimal`: keys and tokens only;
  * - `off`: nothing.
  *
- * Listed in the order the options show them. Each step redacts at least
+ * Listed in the order to offer them. Each step redacts at least
  * every character the one below it does: a preset only adds rules, and
  * overlapping regions merge into their union.
  */
@@ -21,7 +21,7 @@ export function isRedactPreset(v: unknown): v is RedactPreset {
   return typeof v === 'string' && (REDACT_PRESETS as readonly string[]).includes(v);
 }
 
-/** The server rules that find keys and tokens: what `minimal` keeps. */
+/** The rules that find keys and tokens: what `minimal` keeps. */
 export const KEY_RULE_IDS: readonly string[] = ['aws-access-key', 'aws-secret-key', 'github-pat', 'openai-key', 'bearer-token'];
 
 const isWordish = (c: number) => (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
@@ -125,7 +125,7 @@ function ipv6Pattern(): RegExp {
 }
 
 /**
- * The personal-data rules `strict` adds: the server redaction library's
+ * The personal-data rules `strict` adds: the Go redaction library's
  * Presidio rules for emails, phone numbers and IP addresses, with its ids
  * and labels (testdata/pii.json pins them on both sides). The email
  * pattern is a scanner (see `emailCandidates`); IPv6 is matched whole
