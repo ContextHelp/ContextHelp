@@ -91,7 +91,9 @@ src/services/        service contracts pages call (contracts.ts: capture, lookup
                      navigate.ts; page.ts), pipeline routing by host
 src/badge/           toolbar badge: error, queued, page count, lookups-off dash
 src/permissions/     content script registration (runtime, granted origins)
-src/                 shared modules (api, env, hint, url, redact, settings, commands, menus, gestures)
+src/                 shared modules (api, env, hint, url, settings, commands, menus, gestures)
+../packages/         page-tools (picker, selectors, in-page layers) and redact: code other extensions
+                     share; their tests run with this extension's
 tests/fixtures/      HTML pages the extraction tests run on
 tests/               dashboard-ready.test.tsx: route components on hash history in a full-width page
 e2e/                 Playwright specs (exo test:e2e); screenshots.shots.ts, the README screenshots
@@ -510,7 +512,7 @@ background script also toggles the sidebar once.
   `X-Search-History: off` turns lookups off for that server). See Highlight
   repaint below.
 - Redaction is a preset, Default unless changed. It is best effort
-  (`src/redact/presets.ts`):
+  (`../packages/redact/src/presets.ts`):
 
   | Preset | Removes |
   | --- | --- |
@@ -522,9 +524,9 @@ background script also toggles the sidebar once.
   Each preset removes every character the one above it does: all rules
   match the original text and their spans are joined. The key, token, SSN
   and card rules are the server's (`internal/ambient/redact`, checked
-  against `src/redact/testdata/parity.json`); the Strict rules are the
+  against `../packages/redact/src/testdata/parity.json`); the Strict rules are the
   server redaction library's, labels verbatim and patterns too but one
-  (`src/redact/testdata/pii.json`, checked against the library by
+  (`../packages/redact/src/testdata/pii.json`, checked against the library by
   `internal/ambient/redact/pii_parity_test.go`). The exception is IPv6:
   both replace a compressed address whole (`2001:db8::8a2e:370:7334` is one
   `<IP>`) and leave a bare `::` alone, but the extension keeps its own
@@ -1254,7 +1256,10 @@ the project `LICENSE`, which exo archives whatever the notices
 setting; with `notices: false` it adds no notices file there
 (`notices.includeSources` is part of the same setting), and nothing else
 from `.exo/` (the `make` reports `zip.json` and `check.json` stay out). It
-is not published in v1.
+does not hold what is linked from outside this folder: the `@exo/*` packages
+and `../packages` (`@ideacrafters/*`). Before it is published for a reviewer
+to rebuild from, both have to be installable, from npm or inside the archive.
+It is not published in v1.
 
 `THIRD_PARTY_NOTICES.txt` is read from the declared tree, not measured from
 the bundle; exo's list is its measured floor. The substrate
@@ -1960,7 +1965,8 @@ Firefox lets content scripts read `storage.local` (ADR-092 rule 10), so
 pinned by a test that walks every module the content script entrypoint
 imports (`src/content/entrypoint.test.ts`): none uses `storage.local`,
 `storage.session`, `storage.sync` or an `@exo/storage` adapter. The walk
-covers this extension's sources; the packages they import (`@exo/messaging`,
+covers this extension's sources and the shared ones in `../packages`; the
+other packages they import (`@exo/messaging`,
 `@exo/splice`, React, Radix) are not walked. Firefox does not enforce it.
 
 What a page can still learn: it can watch for the card's host element
