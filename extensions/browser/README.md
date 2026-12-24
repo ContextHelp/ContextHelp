@@ -92,8 +92,7 @@ src/services/        service contracts pages call (contracts.ts: capture, lookup
 src/badge/           toolbar badge: error, queued, page count, lookups-off dash
 src/permissions/     content script registration (runtime, granted origins)
 src/                 shared modules (api, env, hint, url, settings, commands, menus, gestures)
-../packages/         page-tools (picker, selectors, in-page layers) and redact: code other extensions
-                     share; their tests run with this extension's
+../packages/         redact: code other extensions share; its tests run with this extension's
 tests/fixtures/      HTML pages the extraction tests run on
 tests/               dashboard-ready.test.tsx: route components on hash history in a full-width page
 e2e/                 Playwright specs (exo test:e2e); screenshots.shots.ts, the README screenshots
@@ -198,7 +197,7 @@ a local, built Exo checkout:
 
 ```sh
 # in the exo checkout: build the packages once
-pnpm install && pnpm --filter @exo/cli... build
+pnpm install && pnpm build
 
 # here
 EXO_LOCAL=/path/to/exo scripts/link-exo.sh
@@ -1966,7 +1965,7 @@ pinned by a test that walks every module the content script entrypoint
 imports (`src/content/entrypoint.test.ts`): none uses `storage.local`,
 `storage.session`, `storage.sync` or an `@exo/storage` adapter. The walk
 covers this extension's sources and the shared ones in `../packages`; the
-other packages they import (`@exo/messaging`,
+other packages they import (`@exo/messaging`, `@exo/page-tools`,
 `@exo/splice`, React, Radix) are not walked. Firefox does not enforce it.
 
 What a page can still learn: it can watch for the card's host element
