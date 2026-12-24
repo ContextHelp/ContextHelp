@@ -1,7 +1,7 @@
 /** extract(kind): the content script's answer for each capture kind. */
 import { normalizeUrl } from '../url/normalize';
 import { droppedBlockMarkdown, readablePage } from '../models/readable-page';
-import { findBySelector } from '@ideacrafters/page-tools';
+import { findBySelector } from '@exo/page-tools';
 import { elementMarkdown, startPicker } from './picker';
 import { pickStaged } from './pick/session';
 import type { ExtractKind, ExtractResult } from './protocol';

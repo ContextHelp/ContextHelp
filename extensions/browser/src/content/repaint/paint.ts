@@ -1,6 +1,6 @@
 import { createElement, Fragment } from 'react';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
-import { TOP_Z } from '@ideacrafters/page-tools';
+import { TOP_Z } from '@exo/page-tools';
 import type { Box } from '../card/place';
 import type { Painter } from './serve';
 import { indexText, resolveAnchor } from './anchor';

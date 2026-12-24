@@ -5,7 +5,7 @@ import { StanceStyleProvider } from '../../ui/composites/StancePicker';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
 import { refusalText } from '../refusal';
 import { readSelection } from '../card/mount';
-import { PickerCancelled, TOP_Z, containEvents } from '@ideacrafters/page-tools';
+import { PickerCancelled, TOP_Z, containEvents } from '@exo/page-tools';
 import { Bar } from '../items/Bar';
 import { Outlines } from '../items/Outlines';
 import { createItemPicker, type ItemPicker } from '../items/session';

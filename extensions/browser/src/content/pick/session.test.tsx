@@ -5,8 +5,8 @@
  * the panel's stop take it off.
  */
 import { act } from '@testing-library/react';
-import { userClick, userKey } from '@ideacrafters/page-tools/testing';
-import { PickerCancelled } from '@ideacrafters/page-tools';
+import { userClick, userKey } from '@exo/page-tools/testing';
+import { PickerCancelled } from '@exo/page-tools';
 import { LINGER_MS, PickerCleared, pickStaged, stopPicking } from './session';
 
 let shadows: ShadowRoot[] = [];

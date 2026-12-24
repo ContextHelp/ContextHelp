@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { attachStyledShadow } from '@ideacrafters/page-tools';
+import { attachStyledShadow } from '@exo/page-tools';
 import { PortalContainerProvider } from './portal';
 
 export interface ShadowMount {

@@ -299,8 +299,6 @@ describe('content entrypoint', () => {
           'ui/composites/StancePicker.tsx',
           'ui/shadow.tsx',
           'ui/primitives/button.tsx',
-          '../../packages/page-tools/src/picker.ts',
-          '../../packages/page-tools/src/shadow.ts',
         ]),
       );
       expect(graph.files.length).toBeGreaterThan(15);

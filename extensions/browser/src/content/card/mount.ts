@@ -4,7 +4,7 @@ import { MAX_ANCHOR_EXACT_BYTES, MAX_TITLE_CHARS, utf8Bytes } from '../../models
 import type { PageCaptureService, SelectionDefaults, SelectionDraft } from '../../services/page-capture';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
 import { StanceStyleProvider } from '../../ui/composites/StancePicker';
-import { TOP_Z, containEvents } from '@ideacrafters/page-tools';
+import { TOP_Z, containEvents } from '@exo/page-tools';
 import { quoteAnchor } from '../selection';
 import type { CaptureMode } from '../mode/mode';
 import { CaptureCard, type CardSubmit } from './Card';
