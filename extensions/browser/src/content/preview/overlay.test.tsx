@@ -10,11 +10,11 @@ import { countWords, readablePage } from '../../models/readable-page';
 import { installDomShims } from '../../ui/testing/dom';
 import type { Box } from '../card/place';
 import { extract } from '../extract';
-import { buildSelector, SelectorNotUnique } from '../picker';
+import { buildSelector, SelectorNotUnique } from '@ideacrafters/page-tools';
 import { hidePreview, showPreview, type IncludeAnyway, type PreviewController } from './overlay';
 
-jest.mock('../picker', () => {
-  const actual = jest.requireActual<typeof import('../picker')>('../picker');
+jest.mock('@ideacrafters/page-tools', () => {
+  const actual = jest.requireActual<typeof import('@ideacrafters/page-tools')>('@ideacrafters/page-tools');
   return { ...actual, buildSelector: jest.fn(actual.buildSelector) };
 });
 

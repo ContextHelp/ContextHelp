@@ -13,7 +13,7 @@ import (
 // The browser extension's Strict redaction preset adds personal-data rules
 // taken from the redaction library's Presidio pack. This fixture is shared:
 // the extension's tests run the same cases through its own port.
-var piiFixture = filepath.Join("..", "..", "..", "extensions", "browser", "src", "redact", "testdata", "pii.json")
+var piiFixture = filepath.Join("..", "..", "..", "extensions", "packages", "redact", "src", "testdata", "pii.json")
 
 type piiFile struct {
 	Rules []struct {

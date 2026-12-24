@@ -1,5 +1,5 @@
 {
-  "description": "Shared redaction cases for the default rules. Read by src/redact/parity.test.ts and by internal/ambient/redact (Go); both must produce these spans and this output.",
+  "description": "Shared redaction cases for the default rules. Read by parity.test.ts here and by internal/ambient/redact (Go); both must produce these spans and this output.",
   "rules": [
     {
       "id": "aws-access-key",

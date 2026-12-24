@@ -5,7 +5,7 @@
  * service (nothing else is called); leaving keeps every pending capture.
  */
 import { act, fireEvent, within } from '@testing-library/react';
-import { userClick, userKey } from '../../../tests/user-event';
+import { userClick, userKey } from '@ideacrafters/page-tools/testing';
 import type { ElementDraft, ItemsDraft, NoteDraft, PageDraft, SelectionDraft, UnstageItemsDraft } from '../../services/page-capture';
 import { SEARCH_LIST, longList } from '../../../tests/fixtures/item-lists';
 import { installDomShims } from '../../ui/testing/dom';

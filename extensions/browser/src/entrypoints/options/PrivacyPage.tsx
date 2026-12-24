@@ -3,7 +3,7 @@ import { RadioGroup as RadioGroupPrimitive } from 'radix-ui';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ensureTabsAccess, revokeTabsAccess } from '../../access';
 import { checkSettingsPatch, isLocalhost, parseList, type SettingsFieldsPatch } from '../../models/settings';
-import { REDACT_PRESETS, type RedactPreset } from '../../redact/presets';
+import { REDACT_PRESETS, type RedactPreset } from '@ideacrafters/redact';
 import { lookupService, type LookupStatus } from '../../services/contracts';
 import { settingsService } from '../../services/settings';
 import { ChipInput } from '../../ui/composites/ChipInput';

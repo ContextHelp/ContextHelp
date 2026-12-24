@@ -18,7 +18,7 @@ import type { ExtractResult } from '../content/protocol';
 import { createCaptureJobs } from '../jobs/registry';
 import { ElementNotSendable, SERVER_CHANGED, createCaptureStore } from '../models/captures';
 import { SETTINGS_DEFAULTS } from '../models/settings';
-import type { RedactPreset } from '../redact/presets';
+import type { RedactPreset } from '@ideacrafters/redact';
 import { NO_TOKEN, type BoundToken, type PickedProfile } from '../server-change';
 import type { CaptureMeta } from '../services/contracts';
 import { serverConnection, type ApiServiceDeps } from './api';

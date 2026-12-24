@@ -34,7 +34,13 @@ process.env.TZ = 'America/Los_Angeles';
 
 module.exports = {
   testEnvironment: 'jsdom',
-  testMatch: ['<rootDir>/{src,tests}/**/*.test.ts', '<rootDir>/{src,tests}/**/*.test.tsx'],
+  // The shared packages have no install of their own; their tests run here.
+  roots: ['<rootDir>', '<rootDir>/../packages'],
+  testMatch: [
+    '<rootDir>/{src,tests}/**/*.test.ts',
+    '<rootDir>/{src,tests}/**/*.test.tsx',
+    '**/extensions/packages/*/src/**/*.test.ts',
+  ],
   moduleFileExtensions: ['ts', 'tsx', 'js', 'mjs', 'json', 'node'],
   transform: {
     // Compile the project's own TypeScript together with any JavaScript

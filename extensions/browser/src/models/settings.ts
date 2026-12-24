@@ -3,7 +3,7 @@ import { utf8Bytes } from './selection-draft';
 import { isStanceValue, type Stance } from './captures';
 import { isOpenIn, type OpenIn } from '../open-in';
 import { isStanceStyle, type StanceStyle } from '../ui/stance';
-import { isRedactPreset, type RedactPreset } from '../redact/presets';
+import { isRedactPreset, type RedactPreset } from '@ideacrafters/redact';
 
 /**
  * The options-page settings besides the server and instance name. The worker keeps
@@ -21,9 +21,9 @@ export interface Settings {
   domainDeny: string[];
   /** Saved choice; in effect only for a local server (`lookupsAllowed`). */
   lookupsEnabled: boolean;
-  /** How much is redacted before sending (src/redact/presets.ts); `off` sends text as it is. */
+  /** How much is redacted before sending (presets.ts in @ideacrafters/redact); `off` sends text as it is. */
   redactPreset: RedactPreset;
-  /** Exact text to redact, matched literally (src/redact userRules); applied unless the preset is `off`. */
+  /** Exact text to redact, matched literally (userRules in @ideacrafters/redact); applied unless the preset is `off`. */
   redactCustom: string[];
   /** Stance a new highlight starts with; null = none. */
   defaultHighlightStance: Stance | null;

@@ -18,9 +18,8 @@ interface Case extends Result {
   extension?: Result;
 }
 const load = <T>(file: string) => JSON.parse(readFileSync(join(__dirname, 'testdata', file), 'utf8')) as T;
-// Shared with the server: parity.json pins the default rules, pii.json the
-// personal-data rules as the server's redaction library ships them
-// (internal/ambient/redact checks both on the Go side).
+// Shared with the Go side, whose tests check both files: parity.json pins the
+// default rules, pii.json the personal-data rules as the library ships them.
 const parity = load<{ cases: Case[] }>('parity.json');
 const pii = load<{ rules: { id: string; replacement: string }[]; cases: Case[] }>('pii.json');
 

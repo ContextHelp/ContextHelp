@@ -4,7 +4,7 @@ import { MAX_ANCHOR_EXACT_BYTES, MAX_TITLE_CHARS, utf8Bytes } from '../../models
 import type { PageCaptureService, SelectionDefaults, SelectionDraft } from '../../services/page-capture';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
 import { StanceStyleProvider } from '../../ui/composites/StancePicker';
-import { CONTAINED, TOP_Z } from '../layer';
+import { TOP_Z, containEvents } from '@ideacrafters/page-tools';
 import { quoteAnchor } from '../selection';
 import type { CaptureMode } from '../mode/mode';
 import { CaptureCard, type CardSubmit } from './Card';
@@ -178,7 +178,7 @@ export function readSelection(doc: Document): { range: Range; draft: Omit<Select
  * worker answers its defaults. It stages through `service` and sends
  * nothing. Page styles do not reach the card and the page cannot query its
  * DOM; page listeners in the capture phase still see its input events (see
- * `CONTAINED`). A page the worker refuses gets no card.
+ * `CONTAINED` in page-tools). A page the worker refuses gets no card.
  */
 export function startCard({
   service,
@@ -267,7 +267,7 @@ export function startCard({
     ]) {
       host.style.setProperty(k, v, 'important');
     }
-    for (const type of CONTAINED) host.addEventListener(type, (e) => e.stopPropagation());
+    containEvents(host);
     doc.documentElement.append(host);
     const mount = mountInShadow(host, { css });
     const card = { host, mount, back, added: false };

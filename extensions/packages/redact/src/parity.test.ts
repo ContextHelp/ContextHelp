@@ -6,8 +6,8 @@ declare const require: (id: string) => unknown;
 const { readFileSync } = require('node:fs') as { readFileSync(p: string, enc: 'utf8'): string };
 const { join } = require('node:path') as { join(...p: string[]): string };
 
-// Shared with the server: internal/ambient/redact reads the same file and
-// must produce the same spans and output from its default rules.
+// Shared with the Go rule set this one is a port of: its tests read the same
+// file and must produce the same spans and output.
 interface Fixture {
   rules: { id: string; replacement: string }[];
   cases: { name: string; input: string; output: string; spans: { rule: string; text: string }[] }[];

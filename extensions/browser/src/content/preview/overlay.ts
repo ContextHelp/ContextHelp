@@ -13,8 +13,7 @@ import { createElement, type MouseEvent } from 'react';
 import { readableReport, type DroppedBlock } from '../../models/readable-page';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
 import type { Box } from '../card/place';
-import { CONTAINED, TOP_Z } from '../layer';
-import { buildSelector } from '../picker';
+import { TOP_Z, buildSelector, containEvents } from '@ideacrafters/page-tools';
 import { refusalText } from '../refusal';
 import { ingestLabel } from './label-text';
 import { IngestPreview } from './Preview';
@@ -97,7 +96,7 @@ export function showPreview(
   ]) {
     host.style.setProperty(k, v, 'important');
   }
-  for (const type of CONTAINED) host.addEventListener(type, (e) => e.stopPropagation());
+  containEvents(host);
   doc.documentElement.append(host);
   const mount: ShadowMount = mountInShadow(host, { css });
 

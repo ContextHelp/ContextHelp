@@ -23,8 +23,8 @@ interface Hit {
 }
 
 /**
- * Regions redact() replaces, in order. Same steps as kit core/redact,
- * which the server runs: every rule matches the original text; each
+ * Regions redact() replaces, in order. Same steps as the Go side:
+ * every rule matches the original text; each
  * match is trimmed of leading and trailing newlines and dropped if empty
  * or implausible; overlapping or adjacent hits merge into one region,
  * which takes the rule of its earliest (then longest, then first-listed)
@@ -81,7 +81,7 @@ function* candidates(text: string, rule: RedactRule): Iterable<readonly [number,
 }
 
 /**
- * Turns user patterns from options into `custom-<position>` rules
+ * Turns a user's own patterns into `custom-<position>` rules
  * (1-based, so ids stay stable when an earlier entry is blank).
  * Patterns are literal text, matched case-sensitively as written: they
  * are escaped before use, so no saved pattern can backtrack.

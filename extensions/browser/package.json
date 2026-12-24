@@ -40,6 +40,8 @@
     "@exo/splice": "^0.1.0",
     "@exo/storage": "^0.1.0",
     "@exo/types": "^0.1.0",
+    "@ideacrafters/page-tools": "link:../packages/page-tools",
+    "@ideacrafters/redact": "link:../packages/redact",
     "@mozilla/readability": "0.6.0",
     "@tanstack/react-query": "5.101.3",
     "class-variance-authority": "0.7.1",

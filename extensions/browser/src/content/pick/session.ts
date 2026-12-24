@@ -11,8 +11,8 @@
  */
 import { createElement } from 'react';
 import { mountInShadow, type ShadowMount } from '../../ui/shadow';
-import { CONTAINED, TOP_Z } from '../layer';
-import { PickerCancelled, elementLabel, startPicker, type PickResult } from '../picker';
+import { PickerCancelled, TOP_Z, containEvents, findBySelector } from '@ideacrafters/page-tools';
+import { elementLabel, startPicker, type PickResult } from '../picker';
 import { PickerLayer, type StagedOutline } from './PickerBar';
 
 /** How long the layer waits for the next round after a pick or a Clear. */
@@ -95,7 +95,7 @@ function ensureLayer(doc: Document, css: string): Layer {
   ]) {
     host.style.setProperty(k, v, 'important');
   }
-  for (const type of CONTAINED) host.addEventListener(type, (e) => e.stopPropagation());
+  containEvents(host);
   doc.documentElement.append(host);
   const view = doc.defaultView;
   view?.addEventListener('scroll', onViewChange, { capture: true, passive: true });
@@ -104,21 +104,11 @@ function ensureLayer(doc: Document, css: string): Layer {
   return layer;
 }
 
-/** The one element `selector` names, or null (gone, or not a selector). */
-function only(doc: Document, selector: string): Element | null {
-  try {
-    const hits = doc.querySelectorAll(selector);
-    return hits.length === 1 ? hits[0] : null;
-  } catch {
-    return null;
-  }
-}
-
 /** Where the element `selector` names sits in `staged`: the staged selector naming the same element now; none when no one does. */
 function stagedPlace(doc: Document, staged: readonly string[], selector: string): number | undefined {
-  const el = only(doc, selector);
+  const el = findBySelector(selector, doc);
   if (!el) return undefined;
-  const at = staged.findIndex((s) => only(doc, s) === el);
+  const at = staged.findIndex((s) => findBySelector(s, doc) === el);
   return at >= 0 ? at : undefined;
 }
 
@@ -126,7 +116,7 @@ function stagedPlace(doc: Document, staged: readonly string[], selector: string)
 function outlines(doc: Document, staged: readonly string[]): StagedOutline[] {
   const out: StagedOutline[] = [];
   staged.forEach((selector, i) => {
-    const el = only(doc, selector);
+    const el = findBySelector(selector, doc);
     if (!el) return;
     const r = el.getBoundingClientRect();
     out.push({ box: { top: r.top, left: r.left, width: r.width, height: r.height }, label: `${i + 1} · ${elementLabel(el)}` });

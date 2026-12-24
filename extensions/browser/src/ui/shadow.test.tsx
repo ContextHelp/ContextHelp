@@ -1,7 +1,8 @@
 import { act, within } from '@testing-library/react';
 import { Popover, PopoverContent, PopoverTrigger } from './primitives/popover';
 import { HoverCard, HoverCardContent, HoverCardTrigger } from './primitives/hover-card';
-import { mountInShadow, shadowSafeCss } from './shadow';
+import { shadowSafeCss } from '@ideacrafters/page-tools';
+import { mountInShadow } from './shadow';
 import { classesIn, installDomShims } from './testing/dom';
 import { buildCss, classSelector } from './testing/tailwind';
 
