@@ -13,6 +13,10 @@ import (
 // catalogDirs are the contribution trees whose entries carry a catalog.json.
 var catalogDirs = []string{"extensions", "skills"}
 
+// sharedPackages holds code extensions share. It is no contribution itself, so
+// it has no catalog.json (docs/catalog-spec.md).
+var sharedPackages = filepath.Join("extensions", "packages")
+
 // contributionDirs returns every <tree>/<slug> directory under the repo root.
 func contributionDirs(t *testing.T) []string {
 	t.Helper()
@@ -23,7 +27,7 @@ func contributionDirs(t *testing.T) []string {
 			t.Fatal(err)
 		}
 		for _, e := range entries {
-			if e.IsDir() {
+			if e.IsDir() && filepath.Join(tree, e.Name()) != sharedPackages {
 				out = append(out, filepath.Join("..", tree, e.Name()))
 			}
 		}
