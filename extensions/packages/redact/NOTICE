@@ -1,9 +1,8 @@
 @ideacrafters/redact
 
-The personal-data patterns in src/presets.ts (emails, phone numbers and IP
-addresses) come from Microsoft Presidio
-(https://github.com/microsoft/presidio), release 2.2.366, rewritten for
-JavaScript. Presidio is licensed as follows.
+The IP address patterns in src/presets.ts and src/testdata/pii.json come from
+Microsoft Presidio (https://github.com/microsoft/presidio), release 2.2.366,
+rewritten for RE2 and JavaScript. Presidio is licensed as follows.
 
 The MIT License (MIT)
 
