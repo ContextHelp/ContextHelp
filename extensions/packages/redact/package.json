@@ -2,7 +2,7 @@
   "name": "@ideacrafters/redact",
   "version": "0.1.0",
   "description": "Takes keys, tokens, card numbers, passwords and personal data out of text.",
-  "license": "AGPL-3.0-only",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "sideEffects": false,
