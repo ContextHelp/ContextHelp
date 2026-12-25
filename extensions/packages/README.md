@@ -1,7 +1,9 @@
 # Shared extension packages
 
 Code browser extensions share. Each package holds no product's
-words, look or server contract; those stay in the extension.
+words, look or server contract; those stay in the extension. They are MIT, not
+AGPL like the rest of this repo, so any extension can use them; see each
+package's `LICENSE` and `NOTICE`.
 
 | Package | What it does |
 |---|---|
