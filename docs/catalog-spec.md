@@ -14,6 +14,9 @@ Every extension and skill MUST contain a `catalog.json` in its root directory:
 - `extensions/<slug>/catalog.json`
 - `skills/<slug>/catalog.json`
 
+`extensions/packages/` is the exception: it holds code extensions share, not an
+extension, and has no entry.
+
 The schema is [`.github/catalog.schema.json`](../.github/catalog.schema.json).
 `scripts/catalog_test.go` validates every `catalog.json` under `extensions/`
 and `skills/` against it, and fails if a contribution still carries a
