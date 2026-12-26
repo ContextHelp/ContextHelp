@@ -227,7 +227,7 @@ func searchFTSAnyWord(t *testing.T, drv storage.StorageDriver) {
 	for id, text := range map[string]string{
 		"ftsa-tower":  "the eiffel tower was finished in 1889",
 		"ftsa-museum": "the louvre keeps the mona lisa",
-		"ftsa-part":   "pallet wrap QX-7731-A",
+		"ftsa-part":   "pallet wrap NT-ERR-GAP",
 	} {
 		if err := drv.Objects().Create(ctx, searchFixtureObject(id, "note", text)); err != nil {
 			t.Fatalf("seed %s: %v", id, err)
@@ -241,8 +241,8 @@ func searchFTSAnyWord(t *testing.T, drv storage.StorageDriver) {
 		{"eiffel louvre", false, nil},
 		{"eiffel louvre", true, []string{"ftsa-museum", "ftsa-tower"}},
 		{"eiffel or louvre", false, nil},
-		{"QX-7731-C zqxjkv", true, nil},
-		{"QX-7731-A zqxjkv", true, []string{"ftsa-part"}},
+		{"NT-ERR-MAP zqxjkv", true, nil},
+		{"NT-ERR-GAP zqxjkv", true, []string{"ftsa-part"}},
 	} {
 		res, err := drv.Objects().FTSSearch(ctx, tc.query, storage.ObjectFilter{Limit: 10, FTSAny: tc.any})
 		if err != nil {
