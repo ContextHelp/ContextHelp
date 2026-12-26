@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/google/uuid"
+
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
 )
 
@@ -21,6 +23,10 @@ const OriginalBlobKeyMeta = "original_blob_key"
 // ExpiryRedactedAtMeta is the object metadata key an expiry redaction
 // stamps with its time.
 const ExpiryRedactedAtMeta = "expiry_redacted_at"
+
+// ExpiryRedactedScopeMeta is the object metadata key an expiry redaction
+// stamps with what it redacted.
+const ExpiryRedactedScopeMeta = "expiry_redacted_scope"
 
 // OwnsBlob reports whether the server stored the blob key for o.
 func (o *KnowledgeObject) OwnsBlob(key string) bool {
@@ -89,16 +95,22 @@ func ServerBlobKeys(o *KnowledgeObject, stored []string) []string {
 	return keys
 }
 
-// LegacyBlobKeys returns the keys of a row written before drivers
-// recorded them (the column is NULL). The server wrote a content ref
-// together with the same metadata.blob_key, and an original's key
-// together with the same key on an artifact node; a key named one way
-// only is a caller's text, with two exceptions the server itself wrote:
+// LegacyBlobKeys returns the keys of a row whose blob_keys column is
+// NULL: written before drivers recorded them, or since by a binary that
+// does not. The server wrote a content ref together with the same
+// metadata.blob_key, and an original's key together with the same key on
+// an artifact node; a key named one way only is a caller's text, with
+// the exceptions the server itself wrote:
 //
 //   - a sealed capture's ref is inside its sealed content, so
 //     metadata.blob_key stands alone;
+//   - an expiry redaction of the text kept metadata.blob_key, naming the
+//     content as it was, beside the redacted text;
 //   - an expiry redaction of the metadata dropped blob_key and kept the
-//     ref, stamping ExpiryRedactedAtMeta.
+//     ref.
+//
+// Nothing in such a row tells a pair a caller wrote from one the server
+// did. Drivers' reference counts follow the same rules in SQL.
 func LegacyBlobKeys(o *KnowledgeObject) []string {
 	var keys []string
 	add := func(key string) {
@@ -108,10 +120,11 @@ func LegacyBlobKeys(o *KnowledgeObject) []string {
 	}
 	key, _ := o.Metadata[ArtifactMetaBlobKey].(string)
 	ref := blobref.For(key)
-	if o.Encrypted || o.RawContent == ref || o.TextContent == ref {
+	redacted := expiryRedacted(o)
+	if o.Encrypted || redacted || o.RawContent == ref || o.TextContent == ref {
 		add(key)
 	}
-	if _, redacted := o.Metadata[ExpiryRedactedAtMeta]; redacted && key == "" {
+	if redacted && key == "" {
 		for _, content := range []string{o.RawContent, o.TextContent} {
 			k, _ := blobref.Key(content)
 			add(k)
@@ -119,6 +132,14 @@ func LegacyBlobKeys(o *KnowledgeObject) []string {
 	}
 	add(legacyOriginalKey(o))
 	return keys
+}
+
+// expiryRedacted reports whether an expiry redaction stamped o: its time
+// and its scope, which every redaction wrote together.
+func expiryRedacted(o *KnowledgeObject) bool {
+	at, _ := o.Metadata[ExpiryRedactedAtMeta].(string)
+	scope, _ := o.Metadata[ExpiryRedactedScopeMeta].(string)
+	return at != "" && scope != ""
 }
 
 // legacyOriginalKey is metadata.original_blob_key when an artifact node
@@ -136,14 +157,27 @@ func legacyOriginalKey(o *KnowledgeObject) string {
 	return ""
 }
 
+// blobKeysColumn is the blob_keys column of an object row. Write differs
+// on every write of the column: a write of content or metadata that
+// leaves the column as it was is one by a binary that does not know it,
+// and the drivers' triggers then set it NULL.
+type blobKeysColumn struct {
+	Keys  []string `json:"k"`
+	Write string   `json:"w"`
+}
+
+// BlobKeysWrite is a new value for the column's write mark, for the
+// statements that rewrite content or metadata without the keys.
+func BlobKeysWrite() string { return uuid.NewString() }
+
 // BlobKeysColumn is the value a driver stores in an object row's
-// blob_keys column: a JSON array, "[]" for none. NULL marks a row
-// written before the column.
+// blob_keys column. NULL marks a row whose keys are not recorded
+// (LegacyBlobKeys).
 func BlobKeysColumn(keys []string) string {
-	if len(keys) == 0 {
-		return "[]"
+	if keys == nil {
+		keys = []string{}
 	}
-	b, _ := json.Marshal(keys) // a string slice always encodes
+	b, _ := json.Marshal(blobKeysColumn{Keys: keys, Write: BlobKeysWrite()}) // strings always encode
 	return string(b)
 }
 
@@ -155,12 +189,12 @@ func LoadBlobKeys(o *KnowledgeObject, column []byte) error {
 		o.BlobKeys = LegacyBlobKeys(o)
 		return nil
 	}
-	var keys []string
-	if err := json.Unmarshal(column, &keys); err != nil {
+	var c blobKeysColumn
+	if err := json.Unmarshal(column, &c); err != nil {
 		return fmt.Errorf("unmarshal blob_keys: %w", err)
 	}
-	if len(keys) > 0 {
-		o.BlobKeys = keys
+	if len(c.Keys) > 0 {
+		o.BlobKeys = c.Keys
 	}
 	return nil
 }

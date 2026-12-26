@@ -906,6 +906,21 @@ var pgMigrations = []pgMigration{
 	// (storage.LegacyBlobKeys).
 	{Version: 75, Name: "object blob keys", Statements: []string{
 		`ALTER TABLE objects ADD COLUMN IF NOT EXISTS blob_keys JSONB`,
+		// A write of content or metadata that leaves blob_keys as it was
+		// is one by a binary that does not know the column: what the row
+		// recorded no longer describes it (see SQLite 094).
+		`CREATE OR REPLACE FUNCTION objects_blob_keys_stale() RETURNS trigger LANGUAGE plpgsql AS $$
+		BEGIN
+			IF NEW.blob_keys IS NOT DISTINCT FROM OLD.blob_keys AND (
+				NEW.raw_content IS DISTINCT FROM OLD.raw_content OR NEW.text_content IS DISTINCT FROM OLD.text_content
+				OR NEW.metadata IS DISTINCT FROM OLD.metadata OR NEW.graph_json IS DISTINCT FROM OLD.graph_json) THEN
+				NEW.blob_keys := NULL;
+			END IF;
+			RETURN NEW;
+		END $$`,
+		`DROP TRIGGER IF EXISTS objects_blob_keys_stale ON objects`,
+		`CREATE TRIGGER objects_blob_keys_stale BEFORE UPDATE OF raw_content, text_content, metadata, graph_json ON objects
+			FOR EACH ROW EXECUTE FUNCTION objects_blob_keys_stale()`,
 	}},
 }
 
