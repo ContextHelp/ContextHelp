@@ -127,7 +127,7 @@ func build(db *sql.DB, connStr string, blobs storage.BlobStore, readOnly bool, o
 		opt(d)
 	}
 	d.caps = &pgCaps{}
-	d.objects = &ObjectStore{db: db, caps: d.caps, enc: d.enc}
+	d.objects = &ObjectStore{db: db, caps: d.caps, enc: d.enc, sealed: &sealedRefs{}}
 	d.entities = &EntityStore{db: db}
 	d.edges = &EdgeStore{db: db}
 	d.jobs = &JobStore{db: db, enc: d.enc}
