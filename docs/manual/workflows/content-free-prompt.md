@@ -36,7 +36,7 @@ One scope model, the same in the CLI, the API body (`scope`) and the MCP tool. F
 | source | `--source` | a watched folder path prefix, an adapter name or a source-key prefix |
 | session | `--session` | one session |
 | ids | `--id` (repeatable) | exactly these objects |
-| query | `--query` | narrows the rest to full-text hits |
+| query | `--query` | narrows the rest to full-text hits holding every word |
 | collection | `--collection` | reserved; refused until collections ship |
 
 Objects are ranked (tags matched, then relevance to `--query`, then newest) and packed into the model's budget (`providers.content.context_chars`, 60000 by default). The note on stderr says how many were used and how many were left out. Objects this command saved are left out unless `--include-generated`, so output never feeds back as source by accident.

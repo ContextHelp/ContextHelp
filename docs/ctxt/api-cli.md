@@ -337,6 +337,8 @@ Search knowledge on the dpkms instance: full-text, vector or hybrid (the default
 
 **If no query is provided, `ctxt find` will check the system clipboard.**
 
+A query can be a question or keywords: see [How full text reads your query](../manual/workflows/search-retrieval.md#how-full-text-reads-your-query).
+
 ### Usage
 
 ```bash

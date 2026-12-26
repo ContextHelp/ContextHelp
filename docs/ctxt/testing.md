@@ -508,20 +508,23 @@ ADR-070 §6 (pipeline-version gate) and ADR-071 Phase 3 (embedding-migration gat
 | `test/integration/testdata/ben-fixtures/text-short-corpus.yaml` | 24 short-form objects covering bullet+hyphen edge cases |
 | `test/integration/testdata/ben-fixtures/text-short-queries.yaml` | 23 queries with explicit `expected_ids` mapping |
 | `test/integration/testdata/ben-fixtures/vector-corpus.yaml` | 20 paraphrase-friendly objects (semantic-leaning) |
-| `test/integration/testdata/ben-fixtures/vector-queries.yaml` | 10 paraphrase queries; lexical baseline scores ~0.75 today |
-| `cmd/ben-adapter-ctxt-recall/` | The hop.top/ben binary plugin that scores recall@k |
+| `test/integration/testdata/ben-fixtures/vector-queries.yaml` | 10 paraphrase queries |
+| `cmd/ben-adapter-ctxt-recall/` | The hop.top/ben binary plugin: ingests the corpus into a SQLite driver and scores recall@k of the product's own find |
+| `internal/eval/classes/` | Per-failure-class scorecard (`make eval-retrieval`), with a floor per class and leg |
 | `scripts/ben-floor.sh` | Reads `ben run --format json` output and enforces the recall floor |
 | `.github/workflows/ben.yml` | CI gate triggered by retrieval-substrate changes (currently disabled — see "Known limitations") |
 
 ### Running locally
 
 ```sh
-# Run both suites and enforce floors:
+# Run the hermetic suite (text-short) and enforce its floor:
 make ben
 
-# Run just one:
-make ben-text-short
-make ben-vector
+# The vector suite needs a running Ollama and is run by hand:
+CTXT_RECALL_EMBEDDING_ENDPOINT=http://<host>:11434 make ben-vector
+
+# Per-class scorecard: offline, no ben needed (EVAL_DETAIL=1 lists rankings):
+make eval-retrieval
 ```
 
 `hop.top/ben` is consumed via local-path replace — no published version
@@ -577,8 +580,7 @@ Keep both fixtures small. Targets:
 
 - `text-short-corpus.yaml`: < ~50 objects so the harness clears in under
   a second on a laptop.
-- `vector-corpus.yaml`: < ~30 objects until the real vector leg ships;
-  after that the cassette set is the binding constraint.
+- `vector-corpus.yaml`: < ~30 objects; each one is embedded on every run.
 
 Each query must have at least one `expected_id` present in the matching
 corpus file — the adapter validates this and exits 1 otherwise. Multiple
@@ -594,10 +596,10 @@ corpus file — the adapter validates this and exits 1 otherwise. Multiple
   reset to `0.1.0-alpha.0` for every kit-powered package).
   At that point the Makefile gains `go install hop.top/ben/cmd/ben@<tag>`
   as a third resolution tier and CI works without sibling checkout.
-- **Vector leg is a lexical baseline today.** Both candidates in
-  `recall-vector.ben.yaml` run the lexical baseline. A later change wires the
-  candidate-model leg through xrr cassettes; the suite shape is in
-  place so that PR is purely additive.
+- **The vector suite is not hermetic.** Each candidate in
+  `recall-vector.ben.yaml` is scored with its own `model` on a live Ollama.
+  Set the `candidate` model to the one a migration proposes; only the floor
+  is enforced, so compare the two `recall_at_k` values yourself.
 
 ---
 
