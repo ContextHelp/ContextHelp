@@ -103,7 +103,8 @@ type FindRequest struct {
 type FindFilter struct {
 	// Tagged selects by tag in the internal/tagfilter grammar: "a,b" any,
 	// "+a,+b" all, "+a,b" a required, b optional; results matching more of the listed
-	// tags rank first.
+	// tags rank first, within each full-text reading when full text answers
+	// alone.
 	Tagged string `json:"tagged,omitempty"`
 	// Since and Until bound created_at, half-open (since <= created <
 	// until): an RFC 3339 timestamp or a YYYY-MM-DD date, a UTC day; a date

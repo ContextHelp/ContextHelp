@@ -76,7 +76,8 @@ Examples:
 
   # Filter by tags: any of several, or a leading + to require a tag
   # (+a,+b all; +a,b,+c a and c required, b only ranks); results matching
-  # more of the listed tags rank first, then by relevance
+  # more of the listed tags rank first, then by relevance (results from full
+  # text alone: first by how fully they match the query)
   ctxt find "auth" --tagged ux,design --since 1w
   ctxt find "auth" --tagged +a,b,+c --since 30d
 

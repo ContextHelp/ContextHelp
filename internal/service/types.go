@@ -230,7 +230,8 @@ type ScoreBreakdown struct {
 	WordOverlap float64 `json:"word_overlap"`
 	// TagsMatched is how many of the tags of the request's tagged filter
 	// the result carries. Results order by it first (more first), then by
-	// Total; it is not part of Total.
+	// Total; it is not part of Total. With no vector leg the full-text
+	// reading that found a result orders before both.
 	TagsMatched int `json:"tags_matched,omitempty"`
 	// Total is the sum of all signal contributions.
 	Total float64 `json:"total"`
