@@ -672,8 +672,8 @@ func (s *Service) enqueueAnalyzeJob(ctx context.Context, t admitTicket, req Anal
 
 // prepareSubmission checks req before anything is looked up or stored:
 // limits and the LLM timeout (returned), content decoding, the stance a
-// restricted principal may not set. The idempotency key is scoped to the
-// submitting principal.
+// restricted principal may not set, a source erased for good. The
+// idempotency key is scoped to the submitting principal.
 func (s *Service) prepareSubmission(ctx context.Context, req AnalyzeRequest) (AnalyzeRequest, time.Duration, error) {
 	llmTimeout, err := s.validateSubmission(req)
 	if err != nil {
@@ -689,8 +689,29 @@ func (s *Service) prepareSubmission(ctx context.Context, req AnalyzeRequest) (An
 	if err := refuseRestrictedStance(ctx, req.Stance != ""); err != nil {
 		return req, 0, err
 	}
+	if err := s.refuseErasedSource(ctx, req.SourceKey); err != nil {
+		return req, 0, err
+	}
 	req.IdempotencyKey = idempotencyKeyOf(ctx, req.IdempotencyKey)
 	return req, llmTimeout, nil
+}
+
+// refuseErasedSource refuses a source key erased with a tombstone, before
+// the submission writes anything on its way to the job (an item's list).
+// The stores refuse it too: this is the early answer, not the guard.
+func (s *Service) refuseErasedSource(ctx context.Context, sourceKey string) error {
+	tombs := s.store.Tombstones()
+	if sourceKey == "" || tombs == nil {
+		return nil
+	}
+	erased, err := tombs.Exists(ctx, sourceKey)
+	if err != nil {
+		return fmt.Errorf("check erased source: %w", err)
+	}
+	if erased {
+		return storage.ErrSourceErased
+	}
+	return nil
 }
 
 // analyzeTarget is the content type and source req is ingested as. Text

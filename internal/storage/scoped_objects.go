@@ -253,10 +253,11 @@ func (v restrictedEntities) CreateWithIdentityKey(_ context.Context, _ *Entity, 
 	return restrictedWrite("Entities", "CreateWithIdentityKey")
 }
 
-// DeleteOrphanPlaceholder reaches the driver: it deletes only what nothing
-// refers to any more, and answers nothing about what is left.
-func (v restrictedEntities) DeleteOrphanPlaceholder(ctx context.Context, slug string) (bool, error) {
-	return v.inner.DeleteOrphanPlaceholder(ctx, slug)
+// SweepOrphanPlaceholders reaches the driver, but reports no count: how
+// many names nothing refers to is not the viewer's to know.
+func (v restrictedEntities) SweepOrphanPlaceholders(ctx context.Context) (int, error) {
+	_, err := v.inner.SweepOrphanPlaceholders(ctx)
+	return 0, err
 }
 
 func (v restrictedEntities) SetContentStatus(ctx context.Context, slug string, status ContentStatus) error {

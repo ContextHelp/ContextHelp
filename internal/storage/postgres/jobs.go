@@ -86,6 +86,20 @@ func (s *JobStore) Create(ctx context.Context, job *storage.Job) error {
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("create job: commit: %w", err)
 	}
+	if job.UserSourceKey == "" {
+		return nil
+	}
+	// A tombstone committed since the check above scrubbed the jobs it
+	// could see, which this one was not yet. Checked again now that the
+	// job is visible, one of the two always finds the other.
+	res, err := s.db.ExecContext(ctx, `DELETE FROM jobs WHERE id = $1
+		AND EXISTS (SELECT 1 FROM erasure_tombstones WHERE source_key = $2)`, job.ID, job.UserSourceKey)
+	if err != nil {
+		return fmt.Errorf("create job: check tombstone: %w", err)
+	}
+	if n, err := res.RowsAffected(); err == nil && n > 0 {
+		return fmt.Errorf("create job: %w", storage.ErrSourceErased)
+	}
 	return nil
 }
 

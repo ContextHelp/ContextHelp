@@ -39,9 +39,6 @@ func MentionSlug(u uri.URI) string {
 // looks an entity's edges up (EntityBacklinks) expects it.
 func MentionTarget(u uri.URI) string { return u.String() }
 
-// MentionNode is MentionTarget for an entity known by its slug.
-func MentionNode(slug string) string { return "ctxt://entity/" + slug }
-
 // MentionTargetSlug is the inverse of MentionTarget: the slug of the
 // entity a mention edge names by node ID (its mentions ToID or its
 // mentioned_in FromID), or "" when id is not a ctxt://entity/ URI

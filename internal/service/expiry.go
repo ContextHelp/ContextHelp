@@ -108,8 +108,7 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
 
-	mentioned, err := mentionedSlugs(ctx, drv.Edges(), closureOrder)
-	if err != nil {
+	if err := s.redactEvents(ctx, closureOrder); err != nil {
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
 	for i := len(closureOrder) - 1; i >= 0; i-- {
@@ -135,9 +134,6 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 	if err != nil {
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
-	if res.DeletedEntities, err = s.eraseTraces(ctx, drv, closureOrder, mentioned); err != nil {
-		return nil, fmt.Errorf("erase object %s: %w", id, err)
-	}
 
 	scrubbed, deletedPages, err := s.scrubEntityPagesForErasure(ctx, drv, affectedPages, closureSet)
 	if err != nil {
@@ -145,6 +141,9 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 	}
 	res.ScrubbedPages = scrubbed
 	res.DeletedPages = deletedPages
+	if res.DeletedEntities, err = sweepPlaceholders(ctx, drv); err != nil {
+		return nil, fmt.Errorf("erase object %s: %w", id, err)
+	}
 
 	if len(closureSet) > 0 {
 		scrubbedIdx, err := s.scrubTopicIndexForErasure(ctx, drv, closureSet)

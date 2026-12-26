@@ -43,15 +43,6 @@ func EnsureMentionEntity(ctx context.Context, entities EntityStore, u uri.URI, n
 	return entity, true, nil
 }
 
-// IsMentionPlaceholder reports whether e still is what EnsureMentionEntity
-// stores for a mention nothing else describes: no registry, person or
-// promotion added anything to it.
-func IsMentionPlaceholder(e *Entity) bool {
-	return e.ContentStatus == ContentStatusThin && e.Title == MentionTitle(e.Slug) &&
-		e.Description == "" && len(e.Aliases) == 0 && len(e.Metadata) == 0 &&
-		e.VersionHash == "" && e.RegistryURL == "" && e.IdentityKey == ""
-}
-
 // EnsureMentionEntities runs EnsureMentionEntity for each target, the
 // step every writer of mention edges takes before it writes them so no
 // edge names an entity without a row.
