@@ -15,7 +15,7 @@
 // leading "-" is reserved for exclusion and refused.
 //
 // Ranking counts every selected tag an object carries, required or plain
-// alike: results matching more of the listed tags rank first.
+// alike: results matching more of the listed tags rank higher.
 package tagfilter
 
 import (
