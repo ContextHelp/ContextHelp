@@ -101,26 +101,30 @@ Use structured filters to produce a bounded input set before running `ctxt compo
 
 ## How full text reads your query
 
-You can type a question or a few keywords. Full-text results come in this order:
+You can type a question or a few keywords. Question and grammar words ("what", "the", "de", "der") are set aside; the rest are content words. Full-text results come in this order:
 
 1. Objects holding every word of the query.
-2. Objects holding every content word: question and grammar words ("what", "the", "de", "le") are set aside.
+2. Objects holding every content word.
 3. Objects holding any content word.
-4. Objects holding any word you typed, including the ones set aside.
 
-Which words count as grammar:
+An object is never returned for sharing only grammar words with your query, and an object from a later step never goes above one from an earlier step. Tags selected with `--tagged` order results within a step. A query made only of grammar words ("what is it") needs all of them.
 
-- One language's words only: the one the query is clearly written in, English when unsure.
-- Words typed in capitals (`IT`, `MIT`, the `D` in `vitamin D`) and a letter in brackets (`(a)`) are content. `I` and `A` alone are not.
+Which words are set aside:
+
+- Common articles and prepositions of French, Spanish, German, Italian, Portuguese and Arabic (`de`, `du`, `la`, `les`, `der`, `el`, `il`, …), and an elided article (`l'`, `d'`, `qu'`).
+- The other grammar words of one language: the one the query is clearly written in, English when unsure. A short query may not be clear: "die Miete" keeps "die", while "die Kündigung" reads as German.
+- Words typed in capitals (`IT`, `MIT`, the `D` in `vitamin D`) and a letter in brackets (`(a)`) are always content. `I` and `A` alone are not.
+
+In lower case, a word that is also grammar is set aside (`it` in `it policy`): objects holding both words come first, then those holding `policy`.
 
 Two things stay exact:
 
-- A code or reference written without spaces (`QX-7731-A`, `4.2(b)`, `refresh-token`) needs all of its parts.
+- A code or reference written without spaces (`QX-7731-A`, `4.2(b)`, `refresh-token`) keeps its parts together in steps 2 and 3. In step 1, as typed, the parts may be anywhere in the object.
 - A query holding double quotes or `« »` needs every word. It is not a phrase search: the words may appear in any order.
 
-In the default hybrid mode, steps 3 and 4 apply only when the semantic half can't run. When it runs, two things follow:
+In the default hybrid mode, step 3 applies only when the semantic half can't run. When it runs, two things follow:
 
-- A question that full text alone would answer through a few shared words can be missed, if semantic search ranks it low.
+- A question that full text alone would answer through some of its words can be missed, if semantic search ranks it low.
 - Objects not embedded yet (during an embedding backfill, for example) are found by full text only when they hold every content word of the query.
 
 Words are not stemmed, so "settle" does not match "settled".
