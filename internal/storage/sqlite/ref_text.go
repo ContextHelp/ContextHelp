@@ -47,9 +47,10 @@ func (s *ObjectStore) ReplaceRefText(ctx context.Context, id, ref, text string, 
 		text_content = ?,
 		metadata = CASE WHEN ? THEN json_set(COALESCE(NULLIF(metadata, ''), '{}'), '$.' || ?, json('true'))
 		                ELSE metadata END,
-		projection_version = ''
+		projection_version = '',
+		blob_keys = json_set(blob_keys, '$.w', ?)
 	  WHERE id = ? AND text_content = ?`,
-		text, truncated, blobref.MetaTextTruncated, id, ref)
+		text, truncated, blobref.MetaTextTruncated, storage.BlobKeysWrite(), id, ref)
 	if err != nil {
 		return false, fmt.Errorf("replace ref text %s: %w", id, err)
 	}

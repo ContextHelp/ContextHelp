@@ -2,6 +2,8 @@ package storagetest
 
 import (
 	"context"
+	"maps"
+	"strconv"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -71,41 +73,159 @@ func BlobOwnershipConformance(t *testing.T, drv storage.StorageDriver, db Projec
 	assert.Empty(t, get(t, "legacy-text").BlobKeys, "a ref alone is a caller's text")
 	require.NoError(t, objs.Update(ctx, get(t, "legacy")))
 	assert.Equal(t, 1, count(t, key), "an update records the derived key")
-	t.Run("legacy rows the server left without the pair", func(t *testing.T) {
-		legacyWithoutPair(t, drv, db)
-	})
+	t.Run("legacy row shapes", func(t *testing.T) { legacyShapes(t, drv, db) })
+	t.Run("writes of an older binary", func(t *testing.T) { olderWriter(t, drv, db) })
+	t.Run("writes that record no keys", func(t *testing.T) { unrecordingWrites(t, drv) })
 }
 
-// legacyWithoutPair covers the rows written before the column in which
-// the server itself left no ref beside metadata.blob_key: a sealed
-// capture, whose ref is inside the sealed content, and an expiry
-// redaction of the metadata, which dropped the key and kept the ref.
-// Losing either key would delete a blob the row still stands on.
-func legacyWithoutPair(t *testing.T, drv storage.StorageDriver, db ProjectionDB) {
+// legacyShapes pins which keys a row written before the column holds,
+// for every shape the server left and the shapes it never did. The
+// object read (storage.LegacyBlobKeys) and the reference count (each
+// driver's SQL) must agree on every one.
+func legacyShapes(t *testing.T, drv storage.StorageDriver, db ProjectionDB) {
 	t.Helper()
 	ctx := context.Background()
 	objs := drv.Objects()
-	sealed, redacted := bk("ownershipsealed"), bk("ownershipredacted")
-	for _, o := range []*storage.KnowledgeObject{
-		{ID: "legacy-sealed", RawContent: "sealed content", Encrypted: true,
-			Metadata: map[string]any{storage.ArtifactMetaBlobKey: sealed}},
-		{ID: "legacy-redacted", RawContent: "blob://" + redacted,
-			Metadata: map[string]any{"expiry_redacted_at": "2026-01-02T03:04:05Z"}},
-	} {
-		o.Type, o.CreatedAt, o.UpdatedAt = restrictedVisibleType, fixtureTime(), fixtureTime()
-		require.NoError(t, objs.Create(ctx, o))
-		_, err := db.DB.ExecContext(ctx, `UPDATE objects SET blob_keys = NULL WHERE id LIKE 'legacy-%'`)
-		require.NoError(t, err)
-	}
-	for id, key := range map[string]string{"legacy-sealed": sealed, "legacy-redacted": redacted} {
-		for _, when := range []string{"as stored", "after an update"} {
-			n, err := objs.CountBlobRefs(ctx, key)
-			require.NoError(t, err)
-			assert.Equal(t, 1, n, "%s %s", id, when)
-			got, err := objs.Get(ctx, id)
-			require.NoError(t, err)
-			assert.True(t, got.OwnsBlob(key), "%s %s", id, when)
-			require.NoError(t, objs.Update(ctx, got))
+	redaction := map[string]any{"expiry_redacted_at": "2026-01-02T03:04:05Z", "expiry_redacted_scope": "metadata"}
+	with := func(base map[string]any, kv ...string) map[string]any {
+		m := maps.Clone(base)
+		if m == nil {
+			m = map[string]any{}
 		}
+		for i := 0; i < len(kv); i += 2 {
+			m[kv[i]] = kv[i+1]
+		}
+		return m
 	}
+	for i, c := range []struct {
+		name      string
+		owned     bool
+		raw       func(ref string) string
+		meta      func(key string) map[string]any
+		encrypted bool
+		node      bool
+	}{
+		{name: "ref and blob_key", owned: true, meta: func(k string) map[string]any { return with(nil, "blob_key", k) }},
+		{name: "ref alone", meta: func(string) map[string]any { return nil }},
+		{name: "blob_key alone", raw: inlineBody, meta: func(k string) map[string]any { return with(nil, "blob_key", k) }},
+		{name: "sealed capture", owned: true, raw: inlineBody, encrypted: true,
+			meta: func(k string) map[string]any { return with(nil, "blob_key", k) }},
+		{name: "text redacted by expiry", owned: true, raw: inlineBody,
+			meta: func(k string) map[string]any { return with(redaction, "blob_key", k) }},
+		{name: "metadata redacted by expiry", owned: true,
+			meta: func(string) map[string]any { return with(redaction) }},
+		{name: "redaction time without its scope",
+			meta: func(string) map[string]any { return with(nil, "expiry_redacted_at", "2026-01-02T03:04:05Z") }},
+		{name: "original and its node", owned: true, raw: inlineBody, node: true,
+			meta: func(k string) map[string]any { return with(nil, "original_blob_key", k) }},
+		{name: "original key without its node", raw: inlineBody,
+			meta: func(k string) map[string]any { return with(nil, "original_blob_key", k) }},
+	} {
+		id := "shape-" + strconv.Itoa(i)
+		key := bk("ownershipshape" + strconv.Itoa(i))
+		o := &storage.KnowledgeObject{ID: id, Type: restrictedVisibleType, RawContent: "blob://" + key,
+			Metadata: c.meta(key), Encrypted: c.encrypted, CreatedAt: fixtureTime(), UpdatedAt: fixtureTime()}
+		if c.raw != nil {
+			o.RawContent = c.raw("blob://" + key)
+		}
+		if c.node {
+			o.Graph = &storage.ObjectGraph{Nodes: []storage.GraphNode{{
+				ID: storage.NewNodeID(id, storage.NodeTypeArtifact, 0), NodeType: storage.NodeTypeArtifact,
+				Metadata: map[string]any{"blob_key": key},
+			}}}
+		}
+		require.NoError(t, objs.Create(ctx, o), c.name)
+		// #nosec G202 -- id is built from the loop index; the two drivers
+		// spell a bound parameter differently.
+		_, err := db.DB.ExecContext(ctx, `UPDATE objects SET blob_keys = NULL WHERE id = '`+id+`'`)
+		require.NoError(t, err, c.name)
+
+		got, err := objs.Get(ctx, id)
+		require.NoError(t, err, c.name)
+		assert.Equal(t, c.owned, got.OwnsBlob(key), "%s: read", c.name)
+		n, err := objs.CountBlobRefs(ctx, key)
+		require.NoError(t, err, c.name)
+		assert.Equal(t, c.owned, n == 1, "%s: count = %d", c.name, n)
+		require.NoError(t, objs.Update(ctx, got), c.name)
+		n, err = objs.CountBlobRefs(ctx, key)
+		require.NoError(t, err, c.name)
+		assert.Equal(t, c.owned, n == 1, "%s: count after an update = %d", c.name, n)
+	}
+}
+
+func inlineBody(string) string { return "inline body" }
+
+// olderWriter: a binary from before the column updates a row without
+// naming blob_keys, so what it records is stale. The row is then read as
+// one of its own, and keeps the content that binary stored.
+func olderWriter(t *testing.T, drv storage.StorageDriver, db ProjectionDB) {
+	t.Helper()
+	ctx := context.Background()
+	objs := drv.Objects()
+	key := bk("ownershipolder")
+	require.NoError(t, objs.Create(ctx, &storage.KnowledgeObject{ID: "older", Type: restrictedVisibleType,
+		RawContent: "small", CreatedAt: fixtureTime(), UpdatedAt: fixtureTime()}))
+	owns := func(want bool, when string) {
+		t.Helper()
+		got, err := objs.Get(ctx, "older")
+		require.NoError(t, err)
+		assert.Equal(t, want, got.OwnsBlob(key), when)
+		n, err := objs.CountBlobRefs(ctx, key)
+		require.NoError(t, err)
+		assert.Equal(t, want, n == 1, "%s: count = %d", when, n)
+	}
+	// #nosec G202 -- key is a fixture's hex digest.
+	_, err := db.DB.ExecContext(ctx, `UPDATE objects SET raw_content = 'blob://`+key+`', text_content = 'pre',
+		metadata = '{"blob_key":"`+key+`"}' WHERE id = 'older'`)
+	require.NoError(t, err)
+	owns(true, "content it externalized")
+
+	got, err := objs.Get(ctx, "older")
+	require.NoError(t, err)
+	require.NoError(t, objs.Update(ctx, got))
+	_, err = db.DB.ExecContext(ctx, `UPDATE objects SET status = 'archived' WHERE id = 'older'`)
+	require.NoError(t, err)
+	owns(true, "after writes that leave the content")
+
+	_, err = db.DB.ExecContext(ctx, `UPDATE objects SET raw_content = 'inline again', metadata = '{}' WHERE id = 'older'`)
+	require.NoError(t, err)
+	owns(false, "content it replaced")
+}
+
+// unrecordingWrites: this binary's own writes of content or metadata
+// never make a row read as one from before the column, which would
+// trust what a caller put there.
+func unrecordingWrites(t *testing.T, drv storage.StorageDriver) {
+	t.Helper()
+	ctx := context.Background()
+	objs := drv.Objects()
+	key := bk("ownershipclaim")
+	ref := "blob://" + key
+	o := &storage.KnowledgeObject{ID: "claim-writes", Type: restrictedVisibleType, RawContent: ref,
+		Metadata: map[string]any{"blob_key": key}, CreatedAt: fixtureTime(), UpdatedAt: fixtureTime()}
+	require.NoError(t, objs.Create(ctx, o))
+	zero := func(when string) {
+		t.Helper()
+		n, err := objs.CountBlobRefs(ctx, key)
+		require.NoError(t, err)
+		assert.Zero(t, n, when)
+		got, err := objs.Get(ctx, o.ID)
+		require.NoError(t, err)
+		assert.Empty(t, got.BlobKeys, when)
+	}
+	zero("created")
+	for i, text := range []string{"changed", ref, ref} {
+		got, err := objs.Get(ctx, o.ID)
+		require.NoError(t, err)
+		got.TextContent = text
+		got.Metadata["round"] = i
+		require.NoError(t, objs.Update(ctx, got))
+		zero("updated")
+	}
+	rts, ok := objs.(storage.RefTextStore)
+	require.True(t, ok)
+	wrote, err := rts.ReplaceRefText(ctx, o.ID, ref, "repaired", true)
+	require.NoError(t, err)
+	require.True(t, wrote)
+	zero("ref text replaced")
 }

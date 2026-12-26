@@ -414,8 +414,9 @@ func (d *Driver) RewrapEncryptedObjects(ctx context.Context, toKeyID string) (in
 			continue
 		}
 		if _, err := d.db.ExecContext(ctx,
-			`UPDATE objects SET raw_content=$1, text_content=$2, metadata=$3, summaries=$4, graph_json=$5 WHERE id=$6`,
-			it.raw, it.text, it.meta, it.summaries, it.graph, it.id,
+			`UPDATE objects SET raw_content=$1, text_content=$2, metadata=$3, summaries=$4, graph_json=$5,
+				blob_keys=jsonb_set(blob_keys, '{w}', to_jsonb($7::text)) WHERE id=$6`,
+			it.raw, it.text, it.meta, it.summaries, it.graph, it.id, storage.BlobKeysWrite(),
 		); err != nil {
 			return rewrapped, fmt.Errorf("rewrap postgres object %s: %w", it.id, err)
 		}
