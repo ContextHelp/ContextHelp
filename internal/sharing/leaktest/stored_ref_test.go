@@ -16,6 +16,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
 // Text a caller submits that looks like a blob ref is plain text: it is
@@ -66,8 +67,10 @@ func (f *storedFixture) pushed(t *testing.T, ref, key string) []string {
 	return []string{"pushed-ref", "pushed-meta", "pushed-preview", "pushed-artifact"}
 }
 
-func TestSubmittedRefIsPlainText(t *testing.T) {
-	f := seedStored(t)
+func TestSubmittedRefIsPlainText(t *testing.T) { submittedRefIsPlainText(t, storageutil.NewTestDriver) }
+
+func submittedRefIsPlainText(t *testing.T, open openStore) {
+	f := seedStored(t, open)
 	key := f.keys[1] // storedHead's
 	ref := blobref.For(key)
 	policy := maskPolicy("stored-forger", sharing.RedactCategory)
@@ -120,8 +123,10 @@ func TestSubmittedRefIsPlainText(t *testing.T) {
 }
 
 // A note that merely mentions blob:// links is a note.
-func TestNoteAboutRefsReads(t *testing.T) {
-	f := seedStored(t)
+func TestNoteAboutRefsReads(t *testing.T) { noteAboutRefsReads(t, storageutil.NewTestDriver) }
+
+func noteAboutRefsReads(t *testing.T, open openStore) {
+	f := seedStored(t, open)
 	note := "blob:// links are how large content is named"
 	id := f.capture(t, f.Owner(), "/analyze", map[string]any{"content": note, "raw": true, "type": "text", "source": "n"})
 	r := f.call(t, f.Owner(), http.MethodGet, "/objects/"+id, nil)
