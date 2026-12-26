@@ -16,7 +16,6 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/sharing/sharingtest"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
-	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
 // Content kept outside the row (a blob ref, with or without an inline
@@ -85,9 +84,12 @@ func storedObject(t *testing.T, f *Fixture, id, raw, text string) string {
 	return key
 }
 
-func seedStored(t *testing.T, opts ...Option) *storedFixture {
+// openStore opens the store a stored-content test runs over.
+type openStore func(t *testing.T) storage.StorageDriver
+
+func seedStored(t *testing.T, open openStore, opts ...Option) *storedFixture {
 	t.Helper()
-	f := &storedFixture{Fixture: Start(t, storageutil.NewTestDriver(t), opts...)}
+	f := &storedFixture{Fixture: Start(t, open(t), opts...)}
 	split := strings.Repeat("x ", (storedThreshold-20)/2) + " " + storedSplitMail + " trailing words"
 	for _, o := range []struct{ id, raw, text string }{
 		{storedTail, storedBody("nobody", storedTailMail), ""},

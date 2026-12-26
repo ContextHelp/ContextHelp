@@ -14,14 +14,17 @@ import (
 	authn "github.com/ideacrafterslabs/ctxt/internal/auth"
 	pb "github.com/ideacrafterslabs/ctxt/internal/server/grpc/pb"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
 var storedModes = map[string][]Option{"strict": nil, "loose": {WithLooseSharing()}}
 
-func TestStoredContentHTTP(t *testing.T) {
+func TestStoredContentHTTP(t *testing.T) { storedContentHTTP(t, storageutil.NewTestDriver) }
+
+func storedContentHTTP(t *testing.T, open openStore) {
 	for mode, opts := range storedModes {
 		t.Run(mode, func(t *testing.T) {
-			f := seedStored(t, opts...)
+			f := seedStored(t, open, opts...)
 			for _, id := range []string{storedTail, storedHead, storedSplit} {
 				t.Run("get "+id, func(t *testing.T) {
 					body := f.ok(t, f.call(t, f.reader, http.MethodGet, "/objects/"+id, nil), id)
@@ -61,10 +64,12 @@ func TestStoredContentHTTP(t *testing.T) {
 	}
 }
 
-func TestStoredContentGRPCAndEvents(t *testing.T) {
+func TestStoredContentGRPCAndEvents(t *testing.T) { storedContentRPC(t, storageutil.NewTestDriver) }
+
+func storedContentRPC(t *testing.T, open openStore) {
 	for mode, opts := range storedModes {
 		t.Run(mode, func(t *testing.T) {
-			f := seedStored(t, opts...)
+			f := seedStored(t, open, opts...)
 			q := pb.NewQueryServiceClient(f.Conn)
 			ctx, cancel := context.WithTimeout(context.Background(), CallTimeout)
 			defer cancel()
@@ -91,8 +96,10 @@ func TestStoredContentGRPCAndEvents(t *testing.T) {
 }
 
 // A blob that cannot be read yields no content for a restricted viewer.
-func TestStoredContentUnreadable(t *testing.T) {
-	f := seedStored(t)
+func TestStoredContentUnreadable(t *testing.T) { storedContentUnreadable(t, storageutil.NewTestDriver) }
+
+func storedContentUnreadable(t *testing.T, open openStore) {
+	f := seedStored(t, open)
 	require.NoError(t, f.Server.Driver.Blobs().Delete(context.Background(), f.keys[1]))
 	for _, path := range []string{"/objects/" + storedHead, "/objects?limit=100"} {
 		body := f.ok(t, f.call(t, f.reader, http.MethodGet, path, nil), storedHead)
@@ -101,11 +108,13 @@ func TestStoredContentUnreadable(t *testing.T) {
 }
 
 // The owner and an unmasked restricted viewer read the content as stored.
-func TestStoredContentUnmasked(t *testing.T) {
-	f := seedStored(t)
-	open := maskPolicy("stored-open", sharing.RedactCategory)
-	open.Redact = sharing.Redact{}
-	p := storedPrincipal(t, f.Fixture, "prn_leak_stored_open", authn.RoleReader, open)
+func TestStoredContentUnmasked(t *testing.T) { storedContentUnmasked(t, storageutil.NewTestDriver) }
+
+func storedContentUnmasked(t *testing.T, open openStore) {
+	f := seedStored(t, open)
+	unmasked := maskPolicy("stored-open", sharing.RedactCategory)
+	unmasked.Redact = sharing.Redact{}
+	p := storedPrincipal(t, f.Fixture, "prn_leak_stored_open", authn.RoleReader, unmasked)
 	for _, who := range []Principal{f.Owner(), p} {
 		r := f.call(t, who, http.MethodGet, "/objects/"+storedApart, nil)
 		var got struct {
