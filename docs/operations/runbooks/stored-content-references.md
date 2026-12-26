@@ -11,23 +11,35 @@ time does not grow with the store. SQLite takes its usual pre-migration
 snapshot first (`storage.migrate_snapshot`).
 
 Rows written before the column have it `NULL`: their blobs are worked out
-from the row (reference plus matching `metadata.blob_key`).
+from the row, in the shapes a server wrote: a reference with the matching
+`metadata.blob_key`, a captured original named by its artifact node, a
+sealed capture's `metadata.blob_key`, or what an expiry redaction left.
 
 ## Roll back
 
 The previous binary opens an upgraded store and works on it. It does not
 record keys. When it changes an object's content or metadata, the trigger
 clears what the row recorded, and after the next upgrade that row is read
-like one written before the column. Nothing is lost.
+like one written before the column.
 
-While it runs, it also behaves as it did before the upgrade.
+While it runs, it also behaves as it did before the upgrade:
+
+- texts above the threshold from one source that differ only in case or
+  whitespace share one blob, which holds the one stored last;
+- an expiry redaction keeps the blob of the content as it was;
+- with Postgres column encryption its sweep does not see what sealed rows
+  refer to, and deletes their content: do not run housekeeping with it on
+  such a store.
 
 ## Check older rows
 
 A row written before the column cannot show who wrote its metadata. This
 read-only query lists such rows that name a blob another row also names.
-Identical content shares one blob, so matches can be expected; look at
-pairs whose content has nothing in common, or whose owners differ.
+Matches can be expected: identical content shares one blob. Text stored by
+an earlier release also shares one when it differs only in case or
+whitespace and comes from the same source, and the blob then holds only the
+version stored last. Check each pair: the content each row reads, and who
+owns it.
 
 SQLite (`sqlite3 -readonly <database>`):
 
@@ -38,6 +50,9 @@ WITH named(id, older, key) AS (
   UNION SELECT id, blob_keys IS NULL, substr(raw_content, 8) FROM objects WHERE raw_content GLOB 'blob://*'
   UNION SELECT id, blob_keys IS NULL, substr(text_content, 8) FROM objects WHERE text_content GLOB 'blob://*'
   UNION SELECT o.id, 0, k.value FROM objects o, json_each(o.blob_keys, '$.k') k
+  UNION SELECT o.id, o.blob_keys IS NULL, json_extract(n.value, '$.metadata.blob_key')
+    FROM objects o, json_each(NULLIF(o.graph_json, ''), '$.nodes') n
+    WHERE json_extract(n.value, '$.node_type') = 'artifact'
 )
 SELECT DISTINCT a.key AS blob_key, a.id AS older_row, b.id AS other_row
 FROM named a JOIN named b ON a.key = b.key AND a.id <> b.id
@@ -54,6 +69,10 @@ WITH named(id, older, key) AS (
   UNION SELECT id, blob_keys IS NULL, substr(raw_content, 8) FROM objects WHERE raw_content LIKE 'blob://%'
   UNION SELECT id, blob_keys IS NULL, substr(text_content, 8) FROM objects WHERE text_content LIKE 'blob://%'
   UNION SELECT o.id, FALSE, k FROM objects o, jsonb_array_elements_text(o.blob_keys->'k') AS k
+  UNION SELECT o.id, o.blob_keys IS NULL, n->'metadata'->>'blob_key'
+    FROM objects o, jsonb_array_elements(CASE WHEN jsonb_typeof(o.graph_json->'nodes') = 'array'
+      THEN o.graph_json->'nodes' ELSE '[]'::jsonb END) AS n
+    WHERE n->>'node_type' = 'artifact'
 )
 SELECT DISTINCT a.key AS blob_key, a.id AS older_row, b.id AS other_row
 FROM named a JOIN named b ON a.key = b.key AND a.id <> b.id
@@ -62,4 +81,6 @@ ORDER BY 1, 2, 3;
 ```
 
 With Postgres column encryption the sealed columns cannot be queried, so
-the report misses those rows.
+the report misses those rows. The server opens them when it counts a
+blob's references; while one of them cannot be opened (key provider down or
+missing), no blob is deleted and `housekeeping` warns, naming the row.
