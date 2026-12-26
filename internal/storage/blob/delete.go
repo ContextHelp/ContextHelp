@@ -82,6 +82,12 @@ func DeleteObjectWithOptions(ctx context.Context, drv storage.StorageDriver, id 
 	return orphans, nil
 }
 
+// Release deletes blob key, which a row has stopped naming, unless an
+// object still refers to it. It does not wait for DefaultSweepGrace.
+func Release(ctx context.Context, drv storage.StorageDriver, key string) error {
+	return deleteUnreferenced(ctx, drv, key, true)
+}
+
 // deleteUnreferenced deletes blob key when no object refers to it and
 // (unless immediate is true) it was last written more than DefaultSweepGrace ago.
 //
