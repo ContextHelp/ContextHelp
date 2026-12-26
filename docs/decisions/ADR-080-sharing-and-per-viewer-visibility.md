@@ -412,13 +412,13 @@ render layer (§5) renders.
 - A rendered object carries no blob reference and no blob key.
 - A blob reference is honoured only when the server recorded the key for
   that object (`objects.blob_keys`, written by no client or peer). Any
-  other `blob://` text is content. Rows written before the column count
-  a reference only with the matching `metadata.blob_key`; a sealed
-  capture counts `metadata.blob_key` alone, and a row whose metadata an
-  expiry redacted counts its reference alone.
-- An older binary writes rows without recording keys. Stop every
-  instance on a store before upgrading it, and do not run an older one
-  against it afterwards.
+  other `blob://` text is content.
+- A row with no recorded keys (written before the column, or changed
+  since by an older binary) holds a key only in a shape the server wrote:
+  a reference with the matching `metadata.blob_key`, an original's key
+  with its artifact node, a sealed capture's `metadata.blob_key`, or what
+  an expiry redaction left. Such a row cannot show who wrote it; see the
+  [runbook](../operations/runbooks/stored-content-references.md).
 
 A full read of one very large object reads, masks and returns all of it,
 as the owner's read does.
