@@ -145,7 +145,7 @@ func (s *Service) eraseObject(ctx context.Context, id, reason string, sweep bool
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
 
-	if err := s.redactEvents(ctx, closureOrder); err != nil {
+	if err := s.scrubLate(ctx, drv, closureOrder, closureSet, res); err != nil {
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
 

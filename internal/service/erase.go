@@ -144,8 +144,7 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 
-	// Again: an update may have appended an event before the deletion.
-	if err := s.redactEvents(ctx, closureOrder); err != nil {
+	if err := s.scrubLate(ctx, drv, closureOrder, closureSet, res); err != nil {
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 	if res.DeletedEntities, err = sweepPlaceholders(ctx, drv); err != nil {
@@ -167,23 +166,50 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 // pages and the topic index, and counts it in res. Like redactEvents it
 // runs before the deletion: an erasure cut short and run again finds
 // what it left through the objects, which must then still be there.
+// scrubLate runs it again after the deletion.
 func (s *Service) scrubReferences(ctx context.Context, drv storage.StorageDriver, pages []*storage.KnowledgeObject, erased map[string]bool, res *EraseResult) error {
 	if len(erased) == 0 {
 		return nil
 	}
-	var err error
-	if res.ScrubbedPages, res.DeletedPages, err = s.scrubEntityPagesForErasure(ctx, drv, pages, erased); err != nil {
+	scrubbed, deleted, err := s.scrubEntityPagesForErasure(ctx, drv, pages, erased)
+	res.ScrubbedPages += scrubbed
+	res.DeletedPages += deleted
+	if err != nil {
 		return fmt.Errorf("scrub entity pages: %w", err)
 	}
-	if res.ScrubbedTopicIndex, err = s.scrubTopicIndexForErasure(ctx, drv, erased); err != nil {
+	indexed, err := s.scrubTopicIndexForErasure(ctx, drv, erased)
+	res.ScrubbedTopicIndex = res.ScrubbedTopicIndex || indexed
+	if err != nil {
 		return fmt.Errorf("scrub topic index: %w", err)
 	}
 	return nil
 }
 
+// scrubLate repeats redactEvents and scrubReferences once the objects
+// are gone, for what was written about them between the first pass and
+// the deletion: an event, a page or a topic index built from one. A page
+// found now meets the checks of the first pass, and one that is held or
+// the authority's fails the erasure rather than keep the text unreported.
+func (s *Service) scrubLate(ctx context.Context, drv storage.StorageDriver, order []string, erased map[string]bool, res *EraseResult) error {
+	if err := s.redactEvents(ctx, order); err != nil {
+		return err
+	}
+	pages, err := findAffectedEntityPages(ctx, drv.Objects(), erased)
+	if err != nil {
+		return fmt.Errorf("find entity pages: %w", err)
+	}
+	if err := s.refuseAuthorityPages(ctx, pages); err != nil {
+		return err
+	}
+	if err := checkClosureHolds(ctx, drv.Holds(), nil, pages); err != nil {
+		return err
+	}
+	return s.scrubReferences(ctx, drv, pages, erased, res)
+}
+
 // redactEvents reduces the outbox events of the erased objects to their
 // id: before the deletion, while an erasure cut short and run again can
-// still find the objects, and after it for events appended in between.
+// still find the objects, and again after it (scrubLate).
 func (s *Service) redactEvents(ctx context.Context, ids []string) error {
 	if outbox := s.Outbox(); outbox != nil {
 		return outbox.Redact(ctx, ids)
