@@ -50,8 +50,12 @@ func seedSubject(t *testing.T, drv storage.StorageDriver, id, subj string) {
 	}))
 }
 
+// effectiveAt is one time for the whole run: a request built twice must be
+// the same body, and a clock read per call differs across a second.
+var effectiveAt = time.Now().UTC().Format(time.RFC3339)
+
 func obligation(id, kind, hold string, subjects ...string) bosobligations.Request {
-	return bosobligations.Request{ID: id, Kind: kind, Hold: hold, Subjects: subjects, EffectiveAt: time.Now().UTC().Format(time.RFC3339), Tombstone: kind == bosobligations.KindErase}
+	return bosobligations.Request{ID: id, Kind: kind, Hold: hold, Subjects: subjects, EffectiveAt: effectiveAt, Tombstone: kind == bosobligations.KindErase}
 }
 
 // An obligation the owner applies is the operator's: its erasure's
