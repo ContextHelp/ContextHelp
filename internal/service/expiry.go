@@ -12,7 +12,10 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/expiry"
+	pipesteps "github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
+	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
 )
 
 const expiredRedactionPlaceholder = "[EXPIRED]"
@@ -277,15 +280,18 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 	plan := expiry.ClassifyScope(scope)
 
 	// Hydrate blob-backed RawContent before pattern redaction if needed.
-	oldBlobKey := ""
+	oldBlobKey, hydrated := "", false
 	if ref, ok := obj.ContentRef(obj.RawContent); ok {
 		oldBlobKey = ref
 		if !plan.RawContent && (len(plan.Patterns) > 0 || plan.NeedsLLM) {
-			if err := s.resolveContent(ctx, obj); err != nil {
+			if err := s.hydrateForExpiry(ctx, obj); err != nil {
 				return fmt.Errorf("hydrate content for selective expiry: %w", err)
 			}
+			hydrated = true
 		}
 	}
+	// Text that is the content stays it after redaction.
+	textIsContent := obj.TextContent == obj.RawContent
 
 	replacements, err := applyExpiryRedaction(ctx, obj, scope, plan, s.expiryLocator)
 	if err != nil {
@@ -301,20 +307,41 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 	obj.Metadata[storage.ExpiryRedactedAtMeta] = now.Format(time.RFC3339)
 	obj.Metadata[storage.ExpiryRedactedScopeMeta] = scope
 
+	// The row lets go of the blob of the content as it was: redacted
+	// content gets the key of its own bytes, and content the scope left
+	// as it was gets the same one back.
+	row := obj
+	if oldBlobKey != "" && (hydrated || plan.RawContent) {
+		for _, k := range []string{storage.ArtifactMetaBlobKey, "blob_original_size", "blob_content_type", pipesteps.MetaTextTruncated} {
+			delete(obj.Metadata, k)
+		}
+		if hydrated {
+			if textIsContent {
+				obj.TextContent = obj.RawContent
+			}
+			if row, err = s.storable(ctx, obj); err != nil {
+				return err
+			}
+		}
+	}
+
 	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.expiry", obj.ID, events.ObjectUpdatedPayload{
 		ObjectID: obj.ID,
 		Type:     obj.Type,
 		Fields:   []string{"expiry_redacted"},
 	})
-	if err := drv.Objects().Update(uctx, obj); err != nil {
+	if err := drv.Objects().Update(uctx, row); err != nil {
 		return err
 	}
 	s.publish(ctx, ev)
+	if err := blob.Ensure(ctx, drv.Blobs(), row); err != nil {
+		return err
+	}
 
 	// Immediately remove replaced raw blob if no longer referenced.
 	if oldBlobKey != "" && drv.Blobs() != nil {
-		if refs, err := drv.Objects().CountBlobRefs(ctx, oldBlobKey); err == nil && refs == 0 {
-			_ = drv.Blobs().Delete(ctx, oldBlobKey)
+		if err := blob.Release(ctx, drv, oldBlobKey); err != nil {
+			slog.Warn("expiry: replaced blob left for the sweep", "object_id", obj.ID, "error", err)
 		}
 	}
 
@@ -330,6 +357,19 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 			},
 			CreatedAt: now,
 		})
+	}
+	return nil
+}
+
+// hydrateForExpiry is resolveContent for a redaction that writes the row
+// back: binary content has no text, and none is made of its bytes.
+func (s *Service) hydrateForExpiry(ctx context.Context, obj *storage.KnowledgeObject) error {
+	noText := obj.TextContent == ""
+	if err := s.resolveContent(ctx, obj); err != nil {
+		return err
+	}
+	if noText && blobref.NeedsBlob(obj.RawContent) {
+		obj.TextContent = ""
 	}
 	return nil
 }
