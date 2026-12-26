@@ -473,7 +473,7 @@ func (r *Receiver) applyErase(ctx context.Context, drv storage.StorageDriver, re
 		if err != nil {
 			return Status{}, err
 		}
-		if len(res.MatchedIDs) == 0 {
+		if len(res.MatchedIDs) == 0 && !res.Resumed {
 			rc.Absent = append(rc.Absent, subj)
 		} else {
 			rc.Counts.Objects += int64(len(res.MatchedIDs))

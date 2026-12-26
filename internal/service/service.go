@@ -18,6 +18,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	kitbus "hop.top/kit/go/runtime/bus"
@@ -97,6 +98,10 @@ type Service struct {
 	// store's sharing registry (ADR-080 §4); the transports call it
 	// after authentication. nil without a store.
 	viewers *sharing.Resolver
+
+	// sweepOwed: the last expiry run's placeholder sweep failed; the next
+	// run sweeps even with nothing expired.
+	sweepOwed atomic.Bool
 
 	// expiryLocator optionally resolves free-form natural-language
 	// expiry_scope instructions when deterministic rules do not match.

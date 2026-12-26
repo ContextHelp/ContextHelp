@@ -524,7 +524,7 @@ func OrphanPlaceholderConformance(t *testing.T, drv storage.StorageDriver) {
 	titled.Title = "Someone Else"
 	for _, e := range []*storage.Entity{
 		placeholder("person/orphan-name"), placeholder("person/orphan_two"),
-		placeholder("person/mentioned"), placeholder("person/mentioning"), placeholder("person/with-query"), placeholder("person/with-fragment"),
+		placeholder("person/mentioned"), placeholder("person/mentioning"), placeholder("person/with-query"), placeholder("person/with-fragment"), placeholder("concept/c#"),
 		aliased, registered, titled,
 	} {
 		if err := entities.UpsertThin(ctx, e); err != nil {
@@ -543,7 +543,7 @@ func OrphanPlaceholderConformance(t *testing.T, drv storage.StorageDriver) {
 	}
 	const node = "ctxt://entity/"
 	for id, to := range map[string]string{
-		"orphan-e1": "person/mentioned", "orphan-e2": "person/with-query?v=1", "orphan-e3": "person/with-fragment#bio",
+		"orphan-e1": "person/mentioned", "orphan-e2": "person/with-query?v=1", "orphan-e3": "person/with-fragment#bio", "orphan-e5": "concept/c#",
 	} {
 		if err := drv.Edges().Create(ctx, &storage.Edge{ID: id, FromType: "object", FromID: "obj-x",
 			ToType: "entity", ToID: node + to, EdgeType: storage.EdgeTypeMentions, CreatedAt: now}); err != nil {
@@ -564,7 +564,7 @@ func OrphanPlaceholderConformance(t *testing.T, drv storage.StorageDriver) {
 		}
 	}
 	for _, slug := range []string{
-		"person/mentioned", "person/mentioning", "person/with-query", "person/with-fragment",
+		"person/mentioned", "person/mentioning", "person/with-query", "person/with-fragment", "concept/c#",
 		"person/aliased", "person/registered", "person/titled", "person/described", "person/full", "person/noted",
 	} {
 		if _, err := entities.Get(ctx, slug); err != nil {

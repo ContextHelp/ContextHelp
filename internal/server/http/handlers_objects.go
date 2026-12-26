@@ -83,19 +83,21 @@ var eraseErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
 
 // writeErasureIncomplete answers an erasure that deleted the objects and
 // could not scrub something written about them meanwhile: 500 with the
-// ids of the entity pages left in details. The reasons go to the logs.
+// ids of the entity pages left in details. The reasons go to
+// the debug log.
 func writeErasureIncomplete(w http.ResponseWriter, err error) {
-	slog.Error("erasure incomplete", "error", err)
 	pages := []string{}
 	var left *service.ErasureIncompleteError
 	if errors.As(err, &left) {
 		pages = append(pages, left.Pages...)
 	}
+	slog.Error("erasure incomplete", "pages", pages)
+	slog.Debug("erasure incomplete", "error", err)
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusInternalServerError)
 	// Past WriteHeader, a failed encode has no recipient (see WriteError).
 	_ = json.NewEncoder(w).Encode(ErrorEnvelope{Error: ErrorBody{
-		Code: "erasure_incomplete", Message: "the objects are erased, but text about them may remain in the entity pages named in details.pages",
+		Code: "erasure_incomplete", Message: "the objects are erased, but text about them may remain: erase the source key again; details.pages lists pages on hold or not yours to change",
 		Details: map[string]any{"pages": pages},
 	}})
 }
