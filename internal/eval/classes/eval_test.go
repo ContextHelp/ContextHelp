@@ -180,7 +180,7 @@ type floor struct {
 // change that falls below a row fails; one that improves a row raises it
 // here. Values are the printed two decimals.
 var floors = map[Class]map[Leg]floor{
-	Paraphrase:   {FTS: {0, 0, 0}, Vector: {0.80, 0.73, 0}, Hybrid: {0.80, 0.73, 0}},
+	Paraphrase:   {FTS: {0.40, 0.25, 0}, Vector: {0.80, 0.73, 0}, Hybrid: {0.80, 0.73, 0}},
 	Identifier:   {FTS: {1, 0.93, 1}, Vector: {0.86, 0.49, 8}, Hybrid: {1, 0.93, 1}},
 	TableCell:    {FTS: {1, 1, 0}, Vector: {1, 0.92, 1}, Hybrid: {1, 1, 0}},
 	MultiSection: {FTS: {1, 1, 0}, Vector: {1, 1, 0}, Hybrid: {1, 1, 0}},
