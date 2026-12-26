@@ -11,7 +11,7 @@ import (
 // question carries beside the function words of Detect's profiles. They
 // say what is being asked, not what it is about.
 var queryExtras = map[string]string{
-	"en": "a an if of in on at to by as it s i you we my your be do does did can could should would will shall may might must what when where which who whom whose why how any some tell me",
+	"en": "a an if of in on at to by as it s i you we my your be do does did can could should would will shall may might must what when where which who whom whose why how any some tell me or our he she his her",
 	"fr": "de la le l un une des du en au aux quel quelle quels quelles quoi quand comment pourquoi combien lequel laquelle lesquels lesquelles qu n s c j m t d jusqu lorsqu puisqu a ai as avons avez est-ce", //nolint:misspell // function words of the language
 	"es": "de la el un lo al qué quién quiénes cuál cuáles cuándo dónde cómo cuánto cuántos cuántas se me te",                                                                                                   //nolint:misspell // function words of the language
 	"de": "ein einer eines dem den was wer wann wo wie warum wieso welche welcher welches wieviel wurde wurden hat haben",                                                                                       //nolint:misspell // function words of the language
