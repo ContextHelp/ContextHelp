@@ -156,7 +156,10 @@ func (s *Service) contentCandidates(ctx context.Context, req content.Request) ([
 		hits, err := tieredByTags(ctx, sc.Query, storage.ObjectFilter{
 			Tags: filter.Tags, Mention: filter.Mention, After: filter.After, Before: filter.Before,
 			Limit: contentCandidateCap,
-		}, s.Store(ctx).Objects().FTSSearch)
+		}, func(ctx context.Context, query string, f storage.ObjectFilter) (ftsHits, error) {
+			objs, err := s.Store(ctx).Objects().FTSSearch(ctx, query, f)
+			return ftsHits{objs: objs}, err
+		})
 		if err != nil {
 			return nil, fmt.Errorf("scope.query: %w", err)
 		}

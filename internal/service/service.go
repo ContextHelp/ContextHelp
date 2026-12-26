@@ -4,6 +4,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"encoding/csv"
 	"encoding/json"
@@ -2905,7 +2906,7 @@ func (s *Service) SemanticSearchFiltered(ctx context.Context, query string, filt
 	}
 	diagnostics := SearchDiagnostics{Semantic: &rep}
 	if rep.OK() {
-		tierByTags(objs, filter.Tags)
+		tierByTags(objs, filter.Tags, nil)
 		if filter.Limit > 0 && len(objs) > filter.Limit {
 			objs = objs[:filter.Limit]
 		}
@@ -3034,14 +3035,14 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 	ftsFilter.Limit = ftsPool
 
 	type legResult struct {
-		results []*storage.KnowledgeObject
-		err     error
+		hits ftsHits
+		err  error
 	}
 
 	ftsCh := make(chan legResult, 1)
 	go func() {
-		res, err := s.ftsStrict(ctx, ftsQuery, ftsFilter)
-		ftsCh <- legResult{res, err}
+		hits, err := s.ftsStrict(ctx, ftsQuery, ftsFilter)
+		ftsCh <- legResult{hits, err}
 	}()
 
 	type vecLegResult struct {
@@ -3064,12 +3065,15 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 	if vecRes.err != nil {
 		return nil, vecRes.err
 	}
+	// Full text answering alone reads as the fts mode does, and no boost
+	// lifts a partial match over a fuller one.
+	var matched map[string]storage.FTSMatch
 	if !vecRes.report.OK() {
-		// Full text answers alone: read it as the fts mode does.
-		ftsRes.results, err = s.ftsWiden(ctx, ftsRes.results, anyWordPasses(ftsQuery), ftsFilter)
+		ftsRes.hits, err = s.ftsWiden(ctx, ftsRes.hits, anyWordPass(ftsQuery), ftsFilter)
 		if err != nil {
 			return nil, fmt.Errorf("hybrid search fts leg: %w", err)
 		}
+		matched = ftsRes.hits.match
 	}
 
 	// Build per-leg RRF scores and collect candidates for the reranker.
@@ -3084,7 +3088,7 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 		}
 	}
 
-	addLeg(ftsRes.results, cfg.RRF.FTSWeight, ftsScores)
+	addLeg(ftsRes.hits.objs, cfg.RRF.FTSWeight, ftsScores)
 	addLeg(vecRes.results, cfg.RRF.VectorWeight, vecScores)
 
 	// Build candidate map for the reranker.
@@ -3123,9 +3127,13 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 	// relevance order. One slice feeds the results and the trace, so both
 	// agree on what is returned and what the limit cuts. MinScore reads
 	// relevance alone and is applied per result below.
-	if filter.Tags.Ranks() {
-		slices.SortStableFunc(scored, func(a, b ranking.Result) int { return b.TagsMatched - a.TagsMatched })
-	}
+	// With no vector leg the reading that found an object comes before both.
+	slices.SortStableFunc(scored, func(a, b ranking.Result) int {
+		if c := cmp.Compare(matched[a.Object.ID], matched[b.Object.ID]); c != 0 || !filter.Tags.Ranks() {
+			return c
+		}
+		return b.TagsMatched - a.TagsMatched
+	})
 	threshold := cfg.MinScore
 	ranked, diagnostics := partitionByThreshold(scored, threshold)
 	diagnostics.CandidateCount = len(candidates)
@@ -3182,7 +3190,7 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 			limit:     filter.Limit,
 			kept:      limit,
 			scored:    scored,
-			ftsLeg:    ftsRes.results,
+			ftsLeg:    ftsRes.hits.objs,
 			vecLeg:    vecRes.results,
 		})
 	}
@@ -3392,8 +3400,9 @@ func tagsMatched(f tagfilter.Filter, obj *storage.KnowledgeObject) int {
 // tierByTags orders objs by tags matched, most first, keeping the
 // incoming (relevance) order within a count. It is a tier key, not a score
 // bonus: relevance scores stay as they are. A no-op unless the count can
-// differ (f.Ranks).
-func tierByTags(objs []*storage.KnowledgeObject, f tagfilter.Filter) {
+// differ (f.Ranks). match, when set, is the full-text reading that found
+// each object: it orders before the tags.
+func tierByTags(objs []*storage.KnowledgeObject, f tagfilter.Filter, match map[string]storage.FTSMatch) {
 	if !f.Ranks() {
 		return
 	}
@@ -3401,30 +3410,33 @@ func tierByTags(objs []*storage.KnowledgeObject, f tagfilter.Filter) {
 	for _, o := range objs {
 		n[o.ID] = tagsMatched(f, o)
 	}
-	slices.SortStableFunc(objs, func(a, b *storage.KnowledgeObject) int { return n[b.ID] - n[a.ID] })
+	slices.SortStableFunc(objs, func(a, b *storage.KnowledgeObject) int {
+		return cmp.Or(cmp.Compare(match[a.ID], match[b.ID]), n[b.ID]-n[a.ID])
+	})
 }
 
-// ftsTiered runs FTSSearch for filter and tiers the hits by tags matched:
-// the pool is read in relevance order, widened past the limit when the
-// count can reorder it, then cut to the limit.
+// ftsTiered runs the full-text leg (ftsAll) for filter and tiers the hits by
+// tags matched: the pool is read in relevance order, widened past the limit
+// when the count can reorder it, then cut to the limit.
 func (s *Service) ftsTiered(ctx context.Context, query string, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, error) {
 	return tieredByTags(ctx, query, filter, s.ftsAll)
 }
 
-// tieredByTags reads query through search and tiers the hits as ftsTiered
+// tieredByTags reads query through read and tiers the hits as ftsTiered
 // does.
 func tieredByTags(ctx context.Context, query string, filter storage.ObjectFilter,
-	read func(context.Context, string, storage.ObjectFilter) ([]*storage.KnowledgeObject, error),
+	read func(context.Context, string, storage.ObjectFilter) (ftsHits, error),
 ) ([]*storage.KnowledgeObject, error) {
 	search := filter
 	if filter.Tags.Ranks() && filter.Limit > 0 {
 		search.Limit = max(filter.Limit, tagRankPool)
 	}
-	objs, err := read(ctx, query, search)
+	hits, err := read(ctx, query, search)
 	if err != nil {
 		return nil, err
 	}
-	tierByTags(objs, filter.Tags)
+	objs := hits.objs
+	tierByTags(objs, filter.Tags, hits.match)
 	if filter.Limit > 0 && len(objs) > filter.Limit {
 		objs = objs[:filter.Limit]
 	}

@@ -314,6 +314,20 @@ type Edge struct {
 	CreatedAt time.Time      `json:"created_at"`
 }
 
+// FTSMatch is how a full-text search reads its query, fullest first. A
+// word is a run without white space.
+type FTSMatch int
+
+const (
+	// FTSAllTokens requires every token of the query, anywhere.
+	FTSAllTokens FTSMatch = iota
+	// FTSAllWords requires every word, each one's tokens adjacent and in
+	// order.
+	FTSAllWords
+	// FTSAnyWord requires any one word, its tokens adjacent and in order.
+	FTSAnyWord
+)
+
 // ObjectFilter specifies criteria for listing knowledge objects.
 type ObjectFilter struct {
 	Type    string
@@ -368,10 +382,8 @@ type ObjectFilter struct {
 	MetadataUntil  *time.Time // dates_mentioned upper bound
 	SourceType     string     // metadata.source_type
 
-	// FTSAny makes FTSSearch match a document holding any one word of the
-	// query, ranked by relevance, in place of requiring every word; the
-	// tokens of one word are still all required. Only FTSSearch reads it.
-	FTSAny bool
+	// FTSMatch is how FTSSearch reads the query. Only FTSSearch reads it.
+	FTSMatch FTSMatch
 
 	// ChangedAfter, when non-nil, keeps objects whose ChangeSeq is
 	// greater than it and returns them in ChangeSeq order, ascending, in

@@ -1308,10 +1308,10 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 	// The driver owns its dialect's quoting: raw user text arrives here and
 	// FTS5 phrase-quoting is applied at the boundary, never by callers.
 	// Input with no usable tokens matches nothing rather than erroring.
-	if filter.FTSAny {
-		query = ftsq.ForSQLiteAny(query)
-	} else {
+	if filter.FTSMatch == storage.FTSAllTokens {
 		query = ftsq.ForSQLite(query)
+	} else {
+		query = ftsq.ForSQLiteWords(query, filter.FTSMatch == storage.FTSAnyWord)
 	}
 	if query == "" {
 		return nil, nil
