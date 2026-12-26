@@ -1,17 +1,12 @@
 # Corpus fixture for hop.top/ben recall-vector suite — embedding model
 # swap (ADR-071 Phase 3).
 #
-# This corpus exists ahead of the vector leg so the suite *shape* is in
-# place when the migration command lands. For now both candidates run
-# the lexical baseline (mode=vector_baseline currently aliases to
-# fts_baseline inside cmd/ben-adapter-ctxt-recall). When the
-# embedding-model registry, this corpus is the seed for the recorded xrr
-# cassettes that drive the real per-model recall comparison.
+# The adapter (cmd/ben-adapter-ctxt-recall) ingests it and runs every query
+# through the product's hybrid find, embedding with the candidate's model on
+# a running Ollama.
 #
 # Object selection rationale: paraphrased pairs that exercise *semantic*
-# proximity, not just lexical overlap. The lexical baseline will under-
-# perform on these queries on purpose — once the vector leg lights up,
-# recall should rise, and the suite YAML's recall-floor enforces that.
+# proximity, not just lexical overlap.
 objects:
   - id: vec-001
     text: "Single sign-on simplifies how a user authenticates across multiple applications."

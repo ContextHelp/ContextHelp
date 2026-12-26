@@ -15,7 +15,7 @@
 #   - bullet-list items — FTS invisibility class
 #   - prose → tag boost — verifies tagger contribution to FTS
 #   - upgrade-taxonomy queries — exercise ADR-070 vocabulary
-#   - typo / fuzzy-edge queries — exercise stemmer fallback
+#   - typo / fuzzy-edge queries
 k: 5
 queries:
   - id: q-auth-oauth-pkce
