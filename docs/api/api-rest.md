@@ -1453,11 +1453,12 @@ Knowledge objects include **tags**, **hints** and **mentions**.
 
 #### Object content
 
-Content above `storage.blob.threshold` is stored in the blob store, but no response carries the `blob://<key>` reference it is stored as: `raw_content` and `text_content` always hold content, on REST, gRPC and MCP alike.
+Content above `storage.blob.threshold` is stored in the blob store, but no response carries the `blob://<key>` reference it is stored as: `raw_content` and `text_content` always hold content, on REST, gRPC and MCP alike. A reference is one the server made when it stored the blob. Text a client sends that only reads like one (`blob://…`) is ordinary content: stored and returned as written, never read from the blob store.
 
 - **One object** (`GET /objects/{id}`, `PATCH /objects/{id}`): the whole content.
 - **Lists and searches** (`GET /objects`, `/objects/{id}/related`, `/search`, `POST /find`, entity backlinks, inbox, reminders): at most `storage.blob.threshold` bytes of it, the size an object stored inline can have. A cut preview sets `metadata.content_truncated: true`; `metadata.blob_original_size` is the full length. Read the object by ID for all of it.
-- A blob that cannot be read fails the request with 500, never a reference or empty content. So does a reference whose key is not a blob key (64 lowercase hex digits, a sha256): it is never resolved, so stored content cannot name a file or object outside the blob store.
+- For the owner, and any unrestricted viewer, a blob that cannot be read fails the request with 500, never a reference or empty content. So does a stored reference whose key is not a blob key (64 lowercase hex digits, a sha256): it is never resolved, so stored content cannot name a file or object outside the blob store.
+- A restricted viewer (a share policy) gets the content after it has been read and rendered, so masking covers all of it. A list cuts after masking, at a point that splits no value, and may return less than the threshold. Under a masking policy, content that is not text (a binary file) is returned as `[binary]`. A blob that cannot be read yields no content, `metadata.content_withheld: "unavailable"`. No `blob_key`, `original_blob_key` or artifact `sha256` is returned.
 - **Search** indexes the first `storage.blob.threshold` bytes of such content, never the reference. List results flag that stored prefix `metadata.text_content_truncated: true`; a read by ID returns the whole content as `text_content`.
 
 #### Stance and version
