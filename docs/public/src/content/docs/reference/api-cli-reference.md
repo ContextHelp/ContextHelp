@@ -35,7 +35,7 @@ ctxt find "<query>" --graph --format json|yaml    # search graph as JGF
 ctxt find "<query>" --graph -o <file>.html|.json|.yaml|.graphml|.gexf
 ctxt find "<query>" [--tagged <tags>] [--since <date>] [--until <date>] [--mentioned-since <date>] [--mentioned-until <date>]
 ctxt list [--type <type>] [--tagged <tags>] [--since <date>] [--until <date>] [--mentioned-since <date>] [--mentioned-until <date>] [--q "<query>"]
-# <tags>: a,b any | +a,+b all | +a,b a required, b optional; more matched tags rank first. <date>: 3d 42h 1w 30m 1M yesterday today YYYY-MM-DD RFC3339
+# <tags>: a,b any | +a,+b all | +a,b a required, b optional; more matched tags rank higher. <date>: 3d 42h 1w 30m 1M yesterday today YYYY-MM-DD RFC3339
 # see workflows/tag-and-date-filters.md
 ctxt show <object_id> [--raw] [--format json|yaml]
 ctxt export <object_id> [--format yaml]
