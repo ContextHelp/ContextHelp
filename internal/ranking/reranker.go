@@ -181,13 +181,16 @@ func (r *DefaultReranker) Rerank(ctx context.Context, query string, candidates m
 		})
 	}
 
-	// Sort descending by total score, stable on ID for determinism.
+	// Sort descending by total score, ties broken by the legs' ranks.
 	sortResults(results)
 
 	return results, nil
 }
 
-// sortResults sorts in-place: descending total, then ascending ID for ties.
+// sortResults sorts in-place: descending total. Equal totals go to the
+// better full-text contribution (the leg that matched the words asked for,
+// so an exact identifier beats a look-alike), then the better vector one,
+// then ascending ID.
 func sortResults(results []Result) {
 	n := len(results)
 	for i := 1; i < n; i++ {
@@ -200,6 +203,12 @@ func sortResults(results []Result) {
 func less(a, b Result) bool {
 	if a.Total != b.Total {
 		return a.Total > b.Total
+	}
+	if a.FTS != b.FTS {
+		return a.FTS > b.FTS
+	}
+	if a.Vector != b.Vector {
+		return a.Vector > b.Vector
 	}
 	return a.Object.ID < b.Object.ID
 }
