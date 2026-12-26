@@ -3,7 +3,11 @@ package storagetest
 import (
 	"context"
 	"errors"
+	"fmt"
+	"sync"
 	"testing"
+
+	uri "hop.top/cite/scheme"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -568,5 +572,57 @@ func OrphanPlaceholderConformance(t *testing.T, drv storage.StorageDriver) {
 	}
 	if n, err := entities.SweepOrphanPlaceholders(ctx); err != nil || n != 0 {
 		t.Errorf("second SweepOrphanPlaceholders = %d, %v; want 0, nil", n, err)
+	}
+}
+
+// SweepWhileWritingConformance pins that no mention edge outlives its
+// entity when SweepOrphanPlaceholders runs while WriteMentionEdges does.
+func SweepWhileWritingConformance(t *testing.T, drv storage.StorageDriver) {
+	t.Helper()
+	ctx := context.Background()
+	const writers, each = 4, 40
+	var writing, sweeping sync.WaitGroup
+	done := make(chan struct{})
+	sweeping.Add(1)
+	go func() {
+		defer sweeping.Done()
+		for {
+			select {
+			case <-done:
+				return
+			default:
+			}
+			if _, err := drv.Entities().SweepOrphanPlaceholders(ctx); err != nil {
+				t.Errorf("SweepOrphanPlaceholders: %v", err)
+				return
+			}
+		}
+	}()
+	for w := range writers {
+		writing.Add(1)
+		go func() {
+			defer writing.Done()
+			for i := range each {
+				u := uri.URI{Scheme: "ctxt", Namespace: "entity", ID: fmt.Sprintf("person/racer-%d-%d", w, i)}
+				obj := &storage.KnowledgeObject{ID: fmt.Sprintf("obj-racer-%d-%d", w, i)}
+				targets := []uri.URI{u}
+				edges := storage.MentionEdges(obj, targets, false, fixtureTime())
+				if _, err := storage.WriteMentionEdges(ctx, drv.Entities(), drv.Edges(), targets, edges, fixtureTime()); err != nil {
+					t.Errorf("WriteMentionEdges %s: %v", u.ID, err)
+					return
+				}
+			}
+		}()
+	}
+	writing.Wait()
+	close(done)
+	sweeping.Wait()
+	for w := range writers {
+		for i := range each {
+			slug := fmt.Sprintf("person/racer-%d-%d", w, i)
+			if _, err := drv.Entities().Get(ctx, slug); err != nil {
+				t.Errorf("Get(%s): %v, want it kept: an edge names it", slug, err)
+			}
+		}
 	}
 }

@@ -45,3 +45,7 @@ func TestConformance_LateralEdgeUniqueness(t *testing.T) {
 func TestConformance_OrphanPlaceholder(t *testing.T) {
 	storagetest.OrphanPlaceholderConformance(t, newTestDriver(t))
 }
+
+func TestConformance_SweepWhileWriting(t *testing.T) {
+	storagetest.SweepWhileWritingConformance(t, newTestDriver(t))
+}

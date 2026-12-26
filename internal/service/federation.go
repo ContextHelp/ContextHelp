@@ -123,6 +123,9 @@ func (s *Service) FederationAccept(
 			insertedEdges[e.ID] = true
 		}
 	}
+	if err := storage.RestoreEntities(ctx, entityStore, entities); err != nil {
+		return created, fmt.Errorf("federation accept: %w", err)
+	}
 	return created, s.finishAccept(ctx, objects, dropErrs)
 }
 

@@ -1037,12 +1037,9 @@ func (s *Service) writeUserMentionEdges(ctx context.Context, obj *storage.Knowle
 		return nil
 	}
 	now := time.Now().UTC()
-	if err := storage.EnsureMentionEntities(ctx, s.Store(ctx).Entities(), obj.Mentions, now); err != nil {
-		return err
-	}
 	edges := storage.MentionEdges(obj, obj.Mentions, false, now)
-	if _, err := s.Store(ctx).Edges().CreateMissing(ctx, edges); err != nil {
-		return fmt.Errorf("create user-mention edges: %w", err)
+	if _, err := storage.WriteMentionEdges(ctx, s.Store(ctx).Entities(), s.Store(ctx).Edges(), obj.Mentions, edges, now); err != nil {
+		return fmt.Errorf("user mentions: %w", err)
 	}
 	return nil
 }

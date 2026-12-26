@@ -54,3 +54,8 @@ func TestConformance_OrphanPlaceholder(t *testing.T) {
 	drv, _ := freshIntegrationDriver(t)
 	storagetest.OrphanPlaceholderConformance(t, drv)
 }
+
+func TestConformance_SweepWhileWriting(t *testing.T) {
+	drv, _ := freshIntegrationDriver(t)
+	storagetest.SweepWhileWritingConformance(t, drv)
+}

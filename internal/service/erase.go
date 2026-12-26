@@ -115,6 +115,9 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 	if err := s.redactEvents(ctx, closureOrder); err != nil {
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
+	if err := s.scrubReferences(ctx, drv, affectedPages, closureSet, res); err != nil {
+		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
+	}
 
 	// Delete in reverse BFS order (derived objects first, roots last) with Immediate: true.
 	for i := len(closureOrder) - 1; i >= 0; i-- {
@@ -141,24 +144,12 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 
-	// Scrub or delete affected entity pages.
-	scrubbed, deletedPages, err := s.scrubEntityPagesForErasure(ctx, drv, affectedPages, closureSet)
-	if err != nil {
-		return nil, fmt.Errorf("erase by source %q: scrub entity pages: %w", sourceKey, err)
-	}
-	res.ScrubbedPages = scrubbed
-	res.DeletedPages = deletedPages
-	if res.DeletedEntities, err = sweepPlaceholders(ctx, drv); err != nil {
+	// Again: an update may have appended an event before the deletion.
+	if err := s.redactEvents(ctx, closureOrder); err != nil {
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
-
-	// Scrub topic_index if it references any erased ID.
-	if len(closureSet) > 0 {
-		scrubbedIdx, err := s.scrubTopicIndexForErasure(ctx, drv, closureSet)
-		if err != nil {
-			return nil, fmt.Errorf("erase by source %q: scrub topic index: %w", sourceKey, err)
-		}
-		res.ScrubbedTopicIndex = scrubbedIdx
+	if res.DeletedEntities, err = sweepPlaceholders(ctx, drv); err != nil {
+		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 
 	if opts.Tombstone && drv.Tombstones() != nil {
@@ -172,9 +163,27 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 	return res, nil
 }
 
-// redactEvents reduces the outbox events of the objects about to be
-// erased to their id. It runs before the deletion, while the objects can
-// still be found: an erasure cut short and run again covers the rest.
+// scrubReferences takes the objects about to be erased out of the entity
+// pages and the topic index, and counts it in res. Like redactEvents it
+// runs before the deletion: an erasure cut short and run again finds
+// what it left through the objects, which must then still be there.
+func (s *Service) scrubReferences(ctx context.Context, drv storage.StorageDriver, pages []*storage.KnowledgeObject, erased map[string]bool, res *EraseResult) error {
+	if len(erased) == 0 {
+		return nil
+	}
+	var err error
+	if res.ScrubbedPages, res.DeletedPages, err = s.scrubEntityPagesForErasure(ctx, drv, pages, erased); err != nil {
+		return fmt.Errorf("scrub entity pages: %w", err)
+	}
+	if res.ScrubbedTopicIndex, err = s.scrubTopicIndexForErasure(ctx, drv, erased); err != nil {
+		return fmt.Errorf("scrub topic index: %w", err)
+	}
+	return nil
+}
+
+// redactEvents reduces the outbox events of the erased objects to their
+// id: before the deletion, while an erasure cut short and run again can
+// still find the objects, and after it for events appended in between.
 func (s *Service) redactEvents(ctx context.Context, ids []string) error {
 	if outbox := s.Outbox(); outbox != nil {
 		return outbox.Redact(ctx, ids)

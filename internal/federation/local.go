@@ -281,6 +281,10 @@ func (p *LocalPusher) Push(
 		}
 	}
 
+	if err := storage.RestoreEntities(ctx, drv.Entities(), entities); err != nil {
+		return fmt.Errorf("federation local push: %w", err)
+	}
+
 	// Advance watermark only after the batch has fully committed. If any
 	// upsert above failed we returned early — watermark stays at last value.
 	last := objects[len(objects)-1].ChangeSeq

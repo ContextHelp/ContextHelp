@@ -1549,11 +1549,8 @@ func (p *WorkerPool) noteKeys() storageutil.NoteKeys {
 // writeMentionEdges writes the entity rows and the mention edges of the
 // stored draft's mentions. The store keeps an edge already there.
 func (p *WorkerPool) writeMentionEdges(ctx context.Context, draft *storage.KnowledgeObject) error {
-	if err := storage.EnsureMentionEntities(ctx, p.store.Entities(), draft.Mentions, time.Now().UTC()); err != nil {
-		return fmt.Errorf("entity write: mentions: %w", err)
-	}
 	edges := storage.MentionEdges(draft, draft.Mentions, false, time.Now())
-	if _, err := p.store.Edges().CreateMissing(ctx, edges); err != nil {
+	if _, err := storage.WriteMentionEdges(ctx, p.store.Entities(), p.store.Edges(), draft.Mentions, edges, time.Now().UTC()); err != nil {
 		return fmt.Errorf("edge write: mentions: %w", err)
 	}
 	return nil
@@ -1567,7 +1564,7 @@ func (p *WorkerPool) writeSubmissionEdges(ctx context.Context, stored *storage.K
 		return
 	}
 	edges := storage.MentionEdges(stored, targets, false, time.Now())
-	if _, err := p.store.Edges().CreateMissing(ctx, edges); err != nil {
+	if _, err := storage.WriteMentionEdges(ctx, p.store.Entities(), p.store.Edges(), targets, edges, time.Now().UTC()); err != nil {
 		slog.Warn("jobs: update by source key: mention edges", "object", stored.ID, "err", err)
 	}
 }
