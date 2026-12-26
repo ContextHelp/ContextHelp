@@ -16,7 +16,7 @@ var _ storage.RefTextStore = (*ObjectStore)(nil)
 // case-sensitive, as blobref.Is is.
 func (s *ObjectStore) ListRefText(ctx context.Context, after string, limit int) ([]*storage.KnowledgeObject, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, raw_content, text_content, metadata FROM objects
+		`SELECT id, raw_content, text_content, metadata, blob_keys FROM objects
 		  WHERE id > ? AND text_content GLOB ? || '?*' ORDER BY id LIMIT ?`,
 		after, blobref.Prefix, limit)
 	if err != nil {
@@ -26,10 +26,14 @@ func (s *ObjectStore) ListRefText(ctx context.Context, after string, limit int) 
 	return rowscan.All(rows, func(rows *sql.Rows) (*storage.KnowledgeObject, error) {
 		var obj storage.KnowledgeObject
 		var meta sql.NullString
-		if err := rows.Scan(&obj.ID, &obj.RawContent, &obj.TextContent, &meta); err != nil {
+		var keys []byte
+		if err := rows.Scan(&obj.ID, &obj.RawContent, &obj.TextContent, &meta, &keys); err != nil {
 			return nil, fmt.Errorf("list ref text: %w", err)
 		}
 		if err := decodeJSONColumn(meta.String, "metadata", &obj.Metadata); err != nil {
+			return nil, fmt.Errorf("list ref text %s: %w", obj.ID, err)
+		}
+		if err := storage.LoadBlobKeys(&obj, keys); err != nil {
 			return nil, fmt.Errorf("list ref text %s: %w", obj.ID, err)
 		}
 		return &obj, nil

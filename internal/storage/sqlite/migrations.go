@@ -483,6 +483,10 @@ var migrations = []migration{
 	// the same hold id and each releases only its own. Index swap only;
 	// every stored hold keeps its source.
 	{Version: 93, fn: migrate093HoldsKeyedPerSource},
+	// Migration 094: objects.blob_keys, the keys of the blobs the server
+	// stored for the object. Column only; stored rows keep NULL and their
+	// keys are derived from the row (storage.LegacyBlobKeys).
+	{Version: 94, fn: migrate094ObjectBlobKeys},
 }
 
 // MaskedPIIMigration names the migration that moves the masked index's

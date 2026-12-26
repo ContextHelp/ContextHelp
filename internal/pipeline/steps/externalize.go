@@ -126,6 +126,7 @@ func (e *Externalizer) Run(ctx context.Context, draft *storage.KnowledgeObject) 
 		draft.BlobContent = make(map[string]string)
 	}
 	draft.BlobContent[hash] = draft.RawContent
+	draft.RecordBlobKey(hash)
 	draft.RawContent = blobref.For(hash)
 	return draft, nil
 }

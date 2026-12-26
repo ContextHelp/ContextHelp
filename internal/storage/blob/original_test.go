@@ -138,6 +138,7 @@ func TestKeysSeesOriginalBesideTextBlobKey(t *testing.T) {
 	o := blob.Original{Key: sum(pngBytes), SHA256: sum(pngBytes), Size: 12}
 	blob.AttachOriginal(draft, o, string(pngBytes))
 	draft.Metadata["blob_key"] = sum([]byte("text blob"))
+	draft.RecordBlobKey(sum([]byte("text blob"))) // as externalize_content does
 	keys := blob.Keys(draft)
 	if len(keys) != 2 {
 		t.Fatalf("Keys = %v, want the original and the text blob", keys)

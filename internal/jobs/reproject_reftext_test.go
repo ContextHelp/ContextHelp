@@ -30,6 +30,7 @@ func seedRefText(t *testing.T, drv storage.StorageDriver, pdb storagetest.Projec
 		require.NoError(t, drv.Blobs().Put(ctx, key, strings.NewReader(content), storage.BlobMeta{}))
 	}
 	obj := &storage.KnowledgeObject{ID: id, Type: "note", RawContent: blobref.For(key),
+		BlobKeys: []string{key},
 		Metadata: map[string]any{"blob_key": key}, Summaries: []string{"quokka summary"}}
 	require.NoError(t, drv.Objects().Create(ctx, obj))
 	obj.TextContent = obj.RawContent
@@ -47,6 +48,10 @@ func runReprojectRepairsRefText(t *testing.T, drv storage.StorageDriver, pdb sto
 	seedRefText(t, drv, pdb, "reftext-big", blobtest.KeyOf("refbigkey"), "numbat wombat "+strings.Repeat("filler ", 50))
 	seedRefText(t, drv, pdb, "reftext-small", blobtest.KeyOf("refsmallkey"), "bilby burrow")
 	seedRefText(t, drv, pdb, "reftext-lost", blobtest.KeyOf("reflostkey"), "")
+	// Text that only reads like a ref, of another object's blob: nothing
+	// to repair, and nothing is read for it.
+	lookAlike := blobref.For(blobtest.KeyOf("refsmallkey"))
+	require.NoError(t, drv.Objects().Create(ctx, &storage.KnowledgeObject{ID: "reftext-look", Type: "note", RawContent: lookAlike}))
 	require.NoError(t, indexsig.Upsert(ctx, pdb.DB, pdb.Dialect, indexsig.FTSSignatureID, "stamped-by-v2", "projection=v2"))
 
 	r, err := NewReprojector(drv, upgrade.NewManager(""), &recordingBus{})
@@ -68,6 +73,10 @@ func runReprojectRepairsRefText(t *testing.T, drv storage.StorageDriver, pdb sto
 	lost, err := drv.Objects().Get(ctx, "reftext-lost")
 	require.NoError(t, err)
 	require.Equal(t, "blob://"+blobtest.KeyOf("reflostkey"), lost.TextContent)
+
+	look, err := drv.Objects().Get(ctx, "reftext-look")
+	require.NoError(t, err)
+	require.Equal(t, lookAlike, look.TextContent, "a caller's text was rewritten with another object's content")
 
 	storagetest.AssertFTS(t, drv, "numbat", "[reftext-big]")
 	storagetest.AssertFTS(t, drv, "bilby", "[reftext-small]")

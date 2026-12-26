@@ -27,6 +27,7 @@ func seedWithLostBlob(t *testing.T, lost string, ids ...string) storage.StorageD
 		o := makeObject(id, "hash-"+id)
 		if id == lost {
 			o.RawContent, o.TextContent = "blob://"+lostKey, "blob://"+lostKey
+			o.BlobKeys = []string{lostKey}
 		}
 		if err := src.Objects().Create(ctx, &o); err != nil {
 			t.Fatalf("seed %s: %v", id, err)

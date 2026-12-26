@@ -176,32 +176,11 @@ func olderThanGrace(ctx context.Context, store storage.BlobStore, key string) (b
 	return false, nil
 }
 
-// Keys returns the blob keys obj refers to, each once: its content refs
-// metadata.blob_key and metadata.original_blob_key.
+// Keys returns the keys of the blobs the server stored for obj and obj
+// still names, each once. A key obj only names, without the server
+// having stored it for obj, is not obj's to keep alive or delete.
 func Keys(obj *storage.KnowledgeObject) []string {
-	var keys []string
-	add := func(key string) {
-		if key == "" {
-			return
-		}
-		for _, k := range keys {
-			if k == key {
-				return
-			}
-		}
-		keys = append(keys, key)
-	}
-	for _, content := range []string{obj.RawContent, obj.TextContent} {
-		if key, ok := BlobKey(content); ok {
-			add(key)
-		}
-	}
-	for _, k := range []string{"blob_key", MetaOriginalBlobKey} {
-		if key, ok := obj.Metadata[k].(string); ok {
-			add(key)
-		}
-	}
-	return keys
+	return storage.ServerBlobKeys(obj, nil)
 }
 
 // PlanDelete returns the blob keys DeleteObject would delete were every

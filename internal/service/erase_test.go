@@ -50,7 +50,7 @@ func TestEraseBySourceKey_DerivedAndBlobImmediate(t *testing.T) {
 	require.NoError(t, drv.Objects().Create(ctx, &storage.KnowledgeObject{
 		ID: "obj-root", Type: "note", RawContent: sentinel, TextContent: sentinel,
 		Source: "bos", SourceKey: srcKey, Status: storage.ObjectStatusActive,
-		Metadata: map[string]any{"blob_key": blobKey}, CreatedAt: now, UpdatedAt: now,
+		Metadata: map[string]any{"blob_key": blobKey}, BlobKeys: []string{blobKey}, CreatedAt: now, UpdatedAt: now,
 	}))
 	for _, id := range []string{"obj-derived-1", "obj-derived-2"} {
 		require.NoError(t, drv.Objects().Create(ctx, &storage.KnowledgeObject{

@@ -2,19 +2,20 @@ package projection
 
 import (
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
-	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
 )
 
 // BodyText returns the object's body under the defaulting rule storage
-// applies when it persists an object: TextContent, else RawContent. A
-// blob:// ref is a pointer to content, not text, and is never the body:
-// an object whose content is a ref and that carries no text has none.
+// applies when it persists an object: TextContent, else RawContent. The
+// ref of a blob the server stored for the object (ContentRef) is a
+// pointer to content, not text, and is never the body: an object whose
+// content is such a ref and that carries no text has none. Text that
+// only reads like a ref is text.
 func BodyText(ko *storage.KnowledgeObject) string {
 	if ko == nil {
 		return ""
 	}
 	for _, s := range []string{ko.TextContent, ko.RawContent} {
-		if s != "" && !blobref.Is(s) {
+		if _, ref := ko.ContentRef(s); s != "" && !ref {
 			return s
 		}
 	}

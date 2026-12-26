@@ -129,7 +129,7 @@ var notExercised = map[string]string{
 
 // transientFields are draft fields that are write buffers, never stored
 // and never cleared by a reanalysis, so no Produces names them.
-var transientFields = map[string]bool{"BlobContent": true}
+var transientFields = map[string]bool{"BlobContent": true, "BlobKeys": true}
 
 // writesNothingHere names the steps that run here but change no draft
 // field on any scenario, each with the reason: a scenario that writes

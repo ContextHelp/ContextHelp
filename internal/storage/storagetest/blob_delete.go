@@ -98,7 +98,7 @@ func (fx *blobDeleteFx) create(t *testing.T, obj *storage.KnowledgeObject) {
 	t.Helper()
 	obj.Type = "note"
 	obj.CreatedAt, obj.UpdatedAt = fixtureTime(), fixtureTime()
-	if err := fx.drv.Objects().Create(fx.ctx, obj); err != nil {
+	if err := fx.drv.Objects().Create(fx.ctx, serverStored(obj)); err != nil {
 		t.Fatalf("Create %s: %v", obj.ID, err)
 	}
 }
@@ -121,7 +121,7 @@ func blobDeleteCount(t *testing.T, fx *blobDeleteFx) {
 	textRef := &storage.KnowledgeObject{ID: "bref-text", RawContent: "inline"}
 	fx.create(t, textRef)
 	textRef.TextContent = "blob://" + bk("cntkey")
-	if err := drv.Objects().Update(ctx, textRef); err != nil {
+	if err := drv.Objects().Update(ctx, serverStored(textRef)); err != nil {
 		t.Fatalf("Update bref-text: %v", err)
 	}
 	fx.create(t, &storage.KnowledgeObject{ID: "bref-meta", RawContent: "inline", Metadata: map[string]any{"blob_key": bk("cntkey")}})

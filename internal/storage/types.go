@@ -98,6 +98,11 @@ type KnowledgeObject struct {
 	// ingest then puts a blob back from it if a concurrent delete of the
 	// same key removed it (blob.Ensure). Never persisted or serialized.
 	BlobContent map[string]string `json:"-"`
+	// BlobKeys are the keys of the blobs the server stored for this
+	// object. A blob ref in its content is honored only for these (see
+	// ContentRef). Drivers persist them in their own column; never
+	// serialized, so no caller or peer can set them.
+	BlobKeys []string `json:"-"`
 }
 
 // Draft is a KnowledgeObject being progressively enriched (ADR-053).

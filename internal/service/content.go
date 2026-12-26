@@ -39,11 +39,11 @@ func (s *Service) resolveContent(ctx context.Context, obj *storage.KnowledgeObje
 	if obj == nil || !hasBlobRef(obj) {
 		return nil
 	}
-	raw, err := blob.Content(ctx, s.Store(ctx).Blobs(), obj.RawContent)
+	raw, err := s.ownedContent(ctx, obj, obj.RawContent)
 	if err != nil {
 		return fmt.Errorf("object %s: %w", obj.ID, err)
 	}
-	text, err := blob.Content(ctx, s.Store(ctx).Blobs(), obj.TextContent)
+	text, err := s.ownedContent(ctx, obj, obj.TextContent)
 	if err != nil {
 		return fmt.Errorf("object %s: %w", obj.ID, err)
 	}
@@ -65,11 +65,11 @@ func (s *Service) previewContent(ctx context.Context, objs []*storage.KnowledgeO
 		if obj == nil || !hasBlobRef(obj) {
 			continue
 		}
-		raw, rawCut, err := blob.Preview(ctx, s.Store(ctx).Blobs(), obj.RawContent, limit)
+		raw, rawCut, err := s.ownedPreview(ctx, obj, obj.RawContent, limit)
 		if err != nil {
 			return fmt.Errorf("object %s: %w", obj.ID, err)
 		}
-		text, textCut, err := blob.Preview(ctx, s.Store(ctx).Blobs(), obj.TextContent, limit)
+		text, textCut, err := s.ownedPreview(ctx, obj, obj.TextContent, limit)
 		if err != nil {
 			return fmt.Errorf("object %s: %w", obj.ID, err)
 		}
@@ -91,8 +91,28 @@ func (s *Service) previewBytes() int64 {
 	return defaultPreviewBytes
 }
 
+// ownedContent is the content field stands for: the blob's bytes when
+// it is the ref of a blob the server stored for obj (ContentRef), field
+// itself otherwise, however much it looks like a ref.
+func (s *Service) ownedContent(ctx context.Context, obj *storage.KnowledgeObject, field string) (string, error) {
+	if _, ok := obj.ContentRef(field); !ok {
+		return field, nil
+	}
+	return blob.Content(ctx, s.Store(ctx).Blobs(), field)
+}
+
+// ownedPreview is ownedContent capped at limit bytes (blob.Preview).
+func (s *Service) ownedPreview(ctx context.Context, obj *storage.KnowledgeObject, field string, limit int64) (string, bool, error) {
+	if _, ok := obj.ContentRef(field); !ok {
+		return field, false, nil
+	}
+	return blob.Preview(ctx, s.Store(ctx).Blobs(), field, limit)
+}
+
 func hasBlobRef(obj *storage.KnowledgeObject) bool {
-	return blob.IsBlobRef(obj.RawContent) || blob.IsBlobRef(obj.TextContent)
+	_, raw := obj.ContentRef(obj.RawContent)
+	_, text := obj.ContentRef(obj.TextContent)
+	return raw || text
 }
 
 // rejectBinaryText refuses an object whose text columns hold binary
@@ -154,8 +174,9 @@ func (s *Service) storable(ctx context.Context, obj *storage.KnowledgeObject) (*
 	}
 
 	threshold := s.Cfg.Storage.Blob.Threshold
-	if threshold <= 0 || s.Store(ctx).Blobs() == nil || blob.IsBlobRef(cp.RawContent) || int64(len(cp.RawContent)) <= threshold {
-		if textTruncated && blob.IsBlobRef(cp.RawContent) {
+	_, isRef := cp.ContentRef(cp.RawContent)
+	if threshold <= 0 || s.Store(ctx).Blobs() == nil || isRef || int64(len(cp.RawContent)) <= threshold {
+		if textTruncated && isRef {
 			cp.Metadata[psteps.MetaTextTruncated] = true
 		}
 		return &cp, nil

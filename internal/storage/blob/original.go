@@ -26,7 +26,7 @@ const (
 	// original's blob. It is the original's own slot: text externalized
 	// later writes metadata.blob_key, which must not hide the original
 	// from Keys and CountBlobRefs.
-	MetaOriginalBlobKey = "original_blob_key"
+	MetaOriginalBlobKey = storage.OriginalBlobKeyMeta
 )
 
 // Original describes a stored original: the bytes a capture arrived as,
@@ -149,6 +149,7 @@ func AttachOriginal(obj *storage.KnowledgeObject, o Original, content string) er
 		obj.Metadata = make(map[string]any)
 	}
 	obj.Metadata[MetaOriginalBlobKey] = o.Key
+	obj.RecordBlobKey(o.Key)
 	if content == "" {
 		return nil // bytes not at hand: record the original, put nothing back
 	}
@@ -160,7 +161,7 @@ func AttachOriginal(obj *storage.KnowledgeObject, o Original, content string) er
 }
 
 // OriginalOf returns the original obj's artifact node records, and
-// whether it has one. Read the bytes with store.Get(ctx, o.Key).
+// whether the server stored one for obj. Read the bytes with store.Get(ctx, o.Key).
 func OriginalOf(obj *storage.KnowledgeObject) (Original, bool) {
 	if obj.ID == "" {
 		return Original{}, false
@@ -170,7 +171,7 @@ func OriginalOf(obj *storage.KnowledgeObject) (Original, bool) {
 		return Original{}, false
 	}
 	key, _ := node.Metadata[MetaBlobKey].(string)
-	if key == "" {
+	if !obj.OwnsBlob(key) {
 		return Original{}, false
 	}
 	o := Original{Key: key}

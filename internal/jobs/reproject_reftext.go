@@ -50,6 +50,10 @@ func (x *reprojectRun) repairRefText(ctx context.Context) error {
 				return err
 			}
 			cursor = obj.ID
+			// Text that only reads like a ref is the object's text.
+			if _, ok := obj.ContentRef(obj.TextContent); !ok {
+				continue
+			}
 			wrote := false
 			text, err := blob.Content(ctx, x.Blobs, obj.TextContent)
 			if err == nil {

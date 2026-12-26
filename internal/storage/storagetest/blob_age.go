@@ -129,6 +129,7 @@ func ingested(id, key, content string) *storage.KnowledgeObject {
 		RawContent:  "blob://" + key,
 		Metadata:    map[string]any{"blob_key": key, "blob_content_type": "text/plain"},
 		BlobContent: map[string]string{key: content},
+		BlobKeys:    []string{key},
 		CreatedAt:   fixtureTime(),
 		UpdatedAt:   fixtureTime(),
 	}

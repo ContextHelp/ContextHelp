@@ -250,6 +250,7 @@ func seedBlobSource(t *testing.T, size int, ids ...string) storage.StorageDriver
 		}
 		o := makeObject(id, "hash-"+id)
 		o.RawContent, o.TextContent = "blob://"+key, "blob://"+key
+		o.BlobKeys = []string{key}
 		o.CreatedAt = syncBase.Add(time.Duration(i) * time.Second)
 		o.UpdatedAt = o.CreatedAt
 		if err := src.Objects().Create(ctx, &o); err != nil {

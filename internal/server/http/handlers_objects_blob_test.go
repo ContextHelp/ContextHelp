@@ -23,7 +23,7 @@ func seedBlobRefObject(t *testing.T, ts *testServerBundle, id, content string) {
 	now := time.Now().Truncate(time.Second)
 	if err := ts.svc.Store(ownerCtx()).Objects().Create(ctx, &storage.KnowledgeObject{
 		ID: id, Type: "text", RawContent: "blob://" + key, CreatedAt: now, UpdatedAt: now,
-		Metadata: map[string]any{"blob_key": key},
+		Metadata: map[string]any{"blob_key": key}, BlobKeys: []string{key},
 	}); err != nil {
 		t.Fatalf("create: %v", err)
 	}

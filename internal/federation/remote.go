@@ -127,18 +127,18 @@ func (p *RemotePusher) encodeInline(ctx context.Context, o storage.KnowledgeObje
 	// The wire has no blob channel: originals stay on the source. The
 	// stance is owner-private and stays too.
 	o = storage.WithoutOwnerPrivate(blob.WithoutOriginal(o))
-	raw, err := blob.Content(ctx, p.blobs, o.RawContent)
+	raw, err := p.inline(ctx, &o, o.RawContent)
 	if err != nil {
 		return nil, objectBlobError(o.ID, err)
 	}
-	text, err := blob.Content(ctx, p.blobs, o.TextContent)
+	text, err := p.inline(ctx, &o, o.TextContent)
 	if err != nil {
 		return nil, objectBlobError(o.ID, err)
 	}
 	// Binary content (the original itself, when RawContent refers to it)
 	// cannot ride in JSON text: send none, and none of its key either.
 	if blobref.NeedsBlob(raw) || blobref.NeedsBlob(text) {
-		if key, ok := blobref.Key(o.RawContent); ok {
+		if key, ok := o.ContentRef(o.RawContent); ok {
 			o.Metadata = maps.Clone(o.Metadata)
 			if o.Metadata["blob_key"] == key {
 				delete(o.Metadata, "blob_key")
@@ -160,6 +160,16 @@ func (p *RemotePusher) encodeInline(ctx context.Context, o storage.KnowledgeObje
 		return nil, fmt.Errorf("object %q: marshal: %w", o.ID, err)
 	}
 	return enc, nil
+}
+
+// inline is the content field of o stands for: the blob's bytes when it
+// is the ref of a blob the server stored for o, else field itself. Text
+// that only reads like a ref is sent as written.
+func (p *RemotePusher) inline(ctx context.Context, o *storage.KnowledgeObject, field string) (string, error) {
+	if _, ok := o.ContentRef(field); !ok {
+		return field, nil
+	}
+	return blob.Content(ctx, p.blobs, field)
 }
 
 // Push sends objects, edges, and entities as JSON to POST

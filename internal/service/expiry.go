@@ -13,7 +13,6 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/expiry"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
-	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
 )
 
 const expiredRedactionPlaceholder = "[EXPIRED]"
@@ -279,7 +278,7 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 
 	// Hydrate blob-backed RawContent before pattern redaction if needed.
 	oldBlobKey := ""
-	if ref, ok := blobref.Key(obj.RawContent); ok {
+	if ref, ok := obj.ContentRef(obj.RawContent); ok {
 		oldBlobKey = ref
 		if !plan.RawContent && (len(plan.Patterns) > 0 || plan.NeedsLLM) {
 			if err := s.resolveContent(ctx, obj); err != nil {

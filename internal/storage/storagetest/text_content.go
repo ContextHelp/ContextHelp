@@ -41,6 +41,7 @@ func TextContentDefaultConformance(t *testing.T, drv storage.StorageDriver) {
 				CreatedAt:   fixtureTime(),
 				UpdatedAt:   fixtureTime(),
 			}
+			serverStored(obj)
 			input := *obj
 			if got := projection.BodyText(&input); got != tc.want {
 				t.Fatalf("fixture drift: BodyText = %q, want %q", got, tc.want)
@@ -94,7 +95,7 @@ func BlobRefNotIndexedConformance(t *testing.T, drv storage.StorageDriver) {
 		TextContent: "quokka marmalade", CreatedAt: fixtureTime(), UpdatedAt: fixtureTime(),
 	}
 	for _, obj := range []*storage.KnowledgeObject{refOnly, withText} {
-		if err := drv.Objects().Create(ctx, obj); err != nil {
+		if err := drv.Objects().Create(ctx, serverStored(obj)); err != nil {
 			t.Fatalf("Create %s: %v", obj.ID, err)
 		}
 	}

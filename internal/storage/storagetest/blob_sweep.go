@@ -178,7 +178,7 @@ func seedSweep(t *testing.T, drv storage.StorageDriver, ages map[string]time.Tim
 	} {
 		obj.Type = "note"
 		obj.CreatedAt, obj.UpdatedAt = fixtureTime(), fixtureTime()
-		if err := drv.Objects().Create(ctx, obj); err != nil {
+		if err := drv.Objects().Create(ctx, serverStored(obj)); err != nil {
 			t.Fatalf("Create %s: %v", obj.ID, err)
 		}
 	}

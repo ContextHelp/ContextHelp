@@ -185,7 +185,7 @@ func (s *Service) reanalyzeSource(ctx context.Context, id string, obj *storage.K
 	// reads those bytes once; otherwise the original is read here.
 	orig, hasOrig := blob.OriginalOf(obj)
 	ownRef := false
-	if key, ok := blobref.Key(obj.RawContent); ok && hasOrig && key == orig.Key {
+	if key, ok := obj.ContentRef(obj.RawContent); ok && hasOrig && key == orig.Key {
 		ownRef = true
 	}
 	// The pipeline runs on the content, not on its blob:// ref.
