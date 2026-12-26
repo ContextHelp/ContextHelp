@@ -40,7 +40,7 @@ Results matching more of the listed tags rank first: every listed tag an object 
 | Command | Order |
 |---|---|
 | `list`, `compose` | tags matched (more first), then the usual sort (`--sort`, `--dir`, created newest first by default), then id; `--start`/`--limit` page that order and `total` counts every match |
-| `find` | tags matched (more first), then relevance. The count is a tier, not a score bonus: relevance scores are unchanged, `--min-score` reads relevance alone, and `--explain` shows the count as `tags_matched` per result |
+| `find` | full-text-only results first by [how fully they match the query](search-retrieval.md#how-full-text-reads-your-query); then tags matched (more first), then relevance. The count is a tier, not a score bonus: relevance scores are unchanged, `--min-score` reads relevance alone, and `--explain` shows the count as `tags_matched` per result |
 
 The required tags always match, so beside them only the plain tags differentiate; with no `+` tag every listed tag does. A single tag, or a list of `+` tags only, cannot reorder anything.
 

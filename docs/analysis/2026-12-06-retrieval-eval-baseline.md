@@ -116,19 +116,18 @@ reads, not what search indexes.
 
 2026-12-26, same corpus, queries and recorded embeddings. Three changes:
 
-- Full text reads a query four ways, in order: every word, every content
-  word, any content word, any typed word. A word of several parts keeps all
-  of them; a quoted query is not relaxed. In hybrid mode the any-word
-  readings run only when the vector leg cannot. Content words are what is
-  left after the grammar words of one language (English when unsure);
-  capitals and bracketed letters stay.
+- Full text reads a query three ways, in order: every word, every content
+  word, any content word. Grammar words are set aside and never match on
+  their own; a word of several parts keeps them together once relaxed; a
+  quoted query is not relaxed. A fuller reading always ranks first. In hybrid
+  mode the any-word reading runs only when the vector leg cannot.
 - Equal hybrid scores go to the better full-text contribution, then the
   vector one, then the id.
 - Content generation's scope query still requires every word.
 
 | class | leg | recall@5 before | after | MRR before | after | false matches before | after |
 |---|---|---|---|---|---|---|---|
-| paraphrase | fts | 0.00 | 0.40 | 0.00 | 0.25 | - | - |
+| paraphrase | fts | 0.00 | 0.00 | 0.00 | 0.00 | - | - |
 | paraphrase | vector | 0.80 | 0.80 | 0.73 | 0.73 | - | - |
 | paraphrase | hybrid | 0.80 | 0.80 | 0.73 | 0.73 | - | - |
 | identifier | fts | 1.00 | 1.00 | 0.93 | 0.93 | 1 | 1 |
@@ -155,9 +154,8 @@ queries finding nothing) to 0.99, against its floor of 0.85.
 
 Still open:
 
-- Paraphrase queries share no content word with their targets: the two
-  `fts` now answers, it answers through grammar words, which is chance, not
-  meaning. Stemming is absent, so "settle" misses "settled".
+- Paraphrase queries share no content word with their targets, so full text
+  cannot answer them; stemming is absent, so "settle" misses "settled".
 - Objects not embedded yet get no any-word matching in hybrid mode.
 - A question whose answer lies past the embedding cut is found in `fts` mode
   but not by hybrid when the vector leg runs. Letting one-word and two-word
