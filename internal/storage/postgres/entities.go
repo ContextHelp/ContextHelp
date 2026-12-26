@@ -241,9 +241,13 @@ func (s *EntityStore) deleteUnnamed(ctx context.Context, slugs []string) (int, e
 	if _, err := tx.ExecContext(ctx, `LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE`); err != nil {
 		return 0, fmt.Errorf("lock edges: %w", err)
 	}
+	// Each node counts whole and without its query and fragment: a slug
+	// may hold a # or ? itself.
 	// #nosec G202 -- placeholderPredicate is a constant; values are bound.
 	res, err := tx.ExecContext(ctx, `WITH named AS MATERIALIZED (
-			SELECT split_part(split_part(to_id, '#', 1), '?', 1) AS id FROM edges WHERE to_type = 'entity'
+			SELECT to_id AS id FROM edges WHERE to_type = 'entity'
+			UNION SELECT from_id FROM edges WHERE from_type = 'entity'
+			UNION SELECT split_part(split_part(to_id, '#', 1), '?', 1) FROM edges WHERE to_type = 'entity'
 			UNION SELECT split_part(split_part(from_id, '#', 1), '?', 1) FROM edges WHERE from_type = 'entity'
 		)
 		DELETE FROM entities USING unnest($1::text[], $2::text[], $3::text[]) AS c(c_slug, c_title, c_node)

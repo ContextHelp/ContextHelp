@@ -230,10 +230,17 @@ const sweepBatch = 100
 
 // unnamedClause holds while no edge names the entity whose slug, mention
 // URI, and that URI's query and fragment ranges are bound to ?1 to ?6.
-const unnamedClause = `NOT EXISTS (SELECT 1 FROM edges WHERE to_type = 'entity'
-		AND (to_id IN (?1, ?2) OR (to_id >= ?3 AND to_id < ?4) OR (to_id >= ?5 AND to_id < ?6)))
-	AND NOT EXISTS (SELECT 1 FROM edges WHERE from_type = 'entity'
-		AND (from_id IN (?1, ?2) OR (from_id >= ?3 AND from_id < ?4) OR (from_id >= ?5 AND from_id < ?6)))`
+// One subquery per test: joined with OR, SQLite uses the index for the
+// node type alone and reads every entity edge for each slug.
+const unnamedClause = `NOT EXISTS (SELECT 1 FROM edges WHERE to_type = 'entity' AND to_id IN (?1, ?2))
+	AND NOT EXISTS (SELECT 1 FROM edges WHERE to_type = 'entity' AND to_id >= ?3 AND to_id < ?4)
+	AND NOT EXISTS (SELECT 1 FROM edges WHERE to_type = 'entity' AND to_id >= ?5 AND to_id < ?6)
+	AND NOT EXISTS (SELECT 1 FROM edges WHERE from_type = 'entity' AND from_id IN (?1, ?2))
+	AND NOT EXISTS (SELECT 1 FROM edges WHERE from_type = 'entity' AND from_id >= ?3 AND from_id < ?4)
+	AND NOT EXISTS (SELECT 1 FROM edges WHERE from_type = 'entity' AND from_id >= ?5 AND from_id < ?6)`
+
+// #nosec G202 -- both clauses are constants; values are bound.
+const deleteUnnamedSQL = `DELETE FROM entities WHERE slug = ?1 AND title = ?7 AND ` + placeholderPredicate + ` AND ` + unnamedClause
 
 // deleteUnnamed deletes the slugs that are still placeholders no edge
 // names, in one transaction.
@@ -248,8 +255,7 @@ func (s *EntityStore) deleteUnnamed(ctx context.Context, slugs []string) (int, e
 		node := storage.EntityMentionURI(slug)
 		// The range of a prefix ends at its last byte plus one: @ follows ?
 		// and $ follows #.
-		// #nosec G202 -- both clauses are constants; values are bound.
-		res, err := tx.ExecContext(ctx, `DELETE FROM entities WHERE slug = ?1 AND title = ?7 AND `+placeholderPredicate+` AND `+unnamedClause,
+		res, err := tx.ExecContext(ctx, deleteUnnamedSQL,
 			slug, node, node+"?", node+"@", node+"#", node+"$", storage.MentionTitle(slug))
 		if err != nil {
 			return 0, fmt.Errorf("delete: %w", err)

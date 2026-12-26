@@ -145,7 +145,7 @@ func (s *Service) eraseObject(ctx context.Context, id, reason string, sweep bool
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
 
-	late := s.scrubLate(ctx, drv, closureOrder, closureSet, res)
+	left := s.scrubLate(ctx, drv, closureOrder, closureSet, res)
 
 	payload := map[string]any{
 		"reason":             reason,
@@ -155,14 +155,14 @@ func (s *Service) eraseObject(ctx context.Context, id, reason string, sweep bool
 		"deleted_pages":      res.DeletedPages,
 		"scrubbed_topic_ix":  res.ScrubbedTopicIndex,
 		"page_notes_deleted": res.PageNotesDeleted,
-		"incomplete":         late != nil,
 	}
 	if sweep {
 		if res.DeletedEntities, err = sweepPlaceholders(ctx, drv); err != nil {
-			return nil, fmt.Errorf("erase object %s: %w", id, err)
+			left.add(err)
 		}
 		payload["deleted_entities"] = res.DeletedEntities
 	}
+	payload["incomplete"] = left.err() != nil
 	if drv.AuditLog() != nil {
 		_ = drv.AuditLog().Append(ctx, &storage.AuditEntry{
 			ID:        uuid.New().String(),
@@ -173,8 +173,8 @@ func (s *Service) eraseObject(ctx context.Context, id, reason string, sweep bool
 			CreatedAt: time.Now().UTC(),
 		})
 	}
-	if late != nil {
-		return res, fmt.Errorf("erase object %s: %w", id, late)
+	if err := left.err(); err != nil {
+		return res, fmt.Errorf("erase object %s: %w", id, err)
 	}
 	return res, nil
 }
@@ -257,10 +257,13 @@ func (s *Service) SweepExpired(ctx context.Context, now time.Time, limit int) (*
 		}
 		out.RedactedIDs = append(out.RedactedIDs, obj.ID)
 	}
-	if len(expired) > 0 {
-		if _, err := sweepPlaceholders(ctx, drv); err != nil {
+	if len(expired) > 0 || s.sweepOwed.Load() {
+		_, err := sweepPlaceholders(ctx, drv)
+		s.sweepOwed.Store(err != nil)
+		if err != nil {
 			out.Errors++
-			slog.Warn("expiry sweep: placeholder entities left", "error", err)
+			slog.Warn("expiry sweep: placeholder entities left for the next run")
+			slog.Debug("expiry sweep: placeholder sweep failed", "error", err)
 		}
 	}
 	// One warning per sweep for what the key being down left: the

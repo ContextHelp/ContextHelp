@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -584,8 +585,8 @@ func TestErase_PageHeldMeanwhile(t *testing.T) {
 			`CREATE TABLE rebuilt AS SELECT id, raw_content, text_content, metadata FROM objects WHERE id = '` + page.ID + `'`,
 			`CREATE TRIGGER held_meanwhile BEFORE DELETE ON objects WHEN OLD.id = 'obj-erased' BEGIN
 				UPDATE objects SET (raw_content, text_content, metadata) = (SELECT raw_content, text_content, metadata FROM rebuilt) WHERE id = '` + page.ID + `';
-				INSERT INTO object_holds (object_id, hold_id, source, reason, placed_by, placed_at)
-					VALUES ('` + page.ID + `', 'late', 'test', 'audit', 'test', '` + now.Format(time.RFC3339) + `'); END`,
+				INSERT INTO object_holds (id, object_id, hold_id, source, reason, placed_by, placed_at)
+					VALUES ('hold-row', '` + page.ID + `', 'late', 'test', 'audit', 'test', ` + strconv.FormatInt(now.Unix(), 10) + `); END`,
 		} {
 			_, err = drv.DB().ExecContext(ctx, q)
 			require.NoError(t, err)
@@ -611,6 +612,22 @@ func TestErase_PageHeldMeanwhile(t *testing.T) {
 		require.Len(t, entries, 1)
 		require.Equal(t, true, entries[0].Payload["incomplete"])
 		orphanGone(t, drv)
+
+		// The hold stops a second run with its own answer; released, the
+		// second run finds the page and finishes.
+		opts := EraseBySourceOptions{SourceKey: srcKey, Tombstone: true}
+		_, err = svc.EraseBySourceKey(ctx, opts)
+		require.ErrorIs(t, err, storage.ErrObjectHeld)
+		_, err = drv.DB().ExecContext(ctx, `DELETE FROM object_holds`)
+		require.NoError(t, err)
+		res, err = svc.EraseBySourceKey(ctx, opts)
+		require.NoError(t, err)
+		require.True(t, res.Resumed)
+		require.Equal(t, 1, res.ScrubbedPages)
+		left, err := svc.GetEntityPage(ctx, "shared-entity")
+		require.NoError(t, err)
+		require.NotContains(t, left.RawContent, "secret")
+		require.NotContains(t, fmt.Sprint(left.Metadata), "obj-erased")
 	})
 	t.Run("by expiry", func(t *testing.T) {
 		past := time.Now().Add(-time.Hour)
@@ -621,5 +638,60 @@ func TestErase_PageHeldMeanwhile(t *testing.T) {
 		require.Zero(t, res.SkippedHeld)
 		require.Equal(t, []string{"obj-erased"}, res.DeletedIDs)
 		orphanGone(t, drv)
+	})
+}
+
+// TestErase_LaterStepsFailing: a failed name sweep does not lose the
+// tombstone or the record, a second run finishes, and the expiry sweep
+// tries again with nothing newly expired.
+func TestErase_LaterStepsFailing(t *testing.T) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	const srcKey = "https://example.com/records/sweep-fails"
+	past := time.Now().Add(-time.Hour)
+	setup := func(t *testing.T, expires *time.Time) (*Service, *sqlite.Driver) {
+		svc, drv, _ := newEraseTestService(t)
+		now := time.Now().UTC().Truncate(time.Second)
+		u, err := uri.Parse("ctxt://entity/person/stuck")
+		require.NoError(t, err)
+		o := &storage.KnowledgeObject{ID: "obj-erased", Type: "note", RawContent: "x", SourceKey: srcKey, Mentions: []uri.URI{*u},
+			Status: storage.ObjectStatusActive, ExpiresAt: expires, CreatedAt: now, UpdatedAt: now}
+		require.NoError(t, drv.Objects().Create(ctx, o))
+		require.NoError(t, svc.PersistMentionEdges(ctx, o))
+		_, err = drv.DB().ExecContext(ctx, `CREATE TRIGGER stuck BEFORE DELETE ON entities BEGIN SELECT RAISE(ABORT, 'stuck'); END`)
+		require.NoError(t, err)
+		return svc, drv
+	}
+	unstick := func(t *testing.T, drv *sqlite.Driver) {
+		_, err := drv.DB().ExecContext(ctx, `DROP TRIGGER stuck`)
+		require.NoError(t, err)
+	}
+	gone := func(t *testing.T, drv *sqlite.Driver) {
+		_, err := drv.Entities().Get(ctx, "person/stuck")
+		require.ErrorIs(t, err, storage.ErrNotFound)
+	}
+	t.Run("by source key", func(t *testing.T) {
+		svc, drv := setup(t, nil)
+		opts := EraseBySourceOptions{SourceKey: srcKey, Tombstone: true}
+		res, err := svc.EraseBySourceKey(ctx, opts)
+		require.ErrorIs(t, err, ErrErasureIncomplete)
+		require.True(t, res.TombstoneWritten)
+		entries, _, err := drv.AuditLog().List(ctx, storage.AuditFilter{EventType: "object.erased"})
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		unstick(t, drv)
+		_, err = svc.EraseBySourceKey(ctx, opts)
+		require.NoError(t, err)
+		gone(t, drv)
+	})
+	t.Run("by expiry", func(t *testing.T) {
+		svc, drv := setup(t, &past)
+		res, err := svc.SweepExpired(ctx, time.Now(), 10)
+		require.NoError(t, err)
+		require.Equal(t, 1, res.Errors)
+		unstick(t, drv)
+		res, err = svc.SweepExpired(ctx, time.Now(), 10)
+		require.NoError(t, err)
+		require.Zero(t, res.Checked)
+		gone(t, drv)
 	})
 }

@@ -80,7 +80,9 @@ func UnnamedPlaceholders(rows map[string]string, nodes []string) []string {
 	}
 	var out []string
 	for slug, title := range rows {
-		if title == MentionTitle(slug) && !named[slug] {
+		// The URI too: a slug may hold a # or ? itself (concept/c#), which
+		// MentionTargetSlug reads as the start of a fragment or query.
+		if title == MentionTitle(slug) && !named[slug] && !named[EntityMentionURI(slug)] {
 			out = append(out, slug)
 		}
 	}

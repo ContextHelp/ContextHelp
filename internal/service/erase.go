@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,6 +49,10 @@ type EraseResult struct {
 	// DeletedEntities counts the placeholder entities deleted because
 	// nothing mentions them any more; 0 for a restricted caller.
 	DeletedEntities int `json:"deleted_entities"`
+	// Resumed reports that an earlier erasure of the key deleted its
+	// objects without finishing (ErrErasureIncomplete), and this one went
+	// on from there.
+	Resumed bool `json:"resumed,omitempty"`
 }
 
 // EraseBySourceKey erases every object matching opts.SourceKey across all
@@ -99,6 +104,7 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 	if err != nil {
 		return nil, err
 	}
+	res.Resumed = plan.resumed
 	closureOrder, closureSet, affectedPages := plan.closureOrder, plan.closureSet, plan.affectedPages
 	rootSet := make(map[string]bool, len(plan.roots))
 	for _, id := range plan.roots {
@@ -145,23 +151,28 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 
-	// The objects are gone: what fails from here on is reported once the
-	// source is tombstoned and the erasure is on record.
-	late := s.scrubLate(ctx, drv, closureOrder, closureSet, res)
+	// The objects are gone: what fails from here on does not stop the
+	// rest, and is reported once the erasure is on record.
+	left := s.scrubLate(ctx, drv, closureOrder, closureSet, res)
 	if res.DeletedEntities, err = sweepPlaceholders(ctx, drv); err != nil {
-		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
+		left.add(err)
 	}
-
 	if opts.Tombstone && drv.Tombstones() != nil {
 		if err := writeTombstone(ctx, drv.Tombstones(), sourceKey, opts); err != nil {
-			return nil, fmt.Errorf("erase by source %q: write tombstone: %w", sourceKey, err)
+			left.add(fmt.Errorf("write tombstone: %w", err))
+		} else {
+			res.TombstoneWritten = true
 		}
-		res.TombstoneWritten = true
 	}
 
-	s.logErasureAudit(ctx, opts, res, late != nil)
-	if late != nil {
-		return res, fmt.Errorf("erase by source %q: %w", sourceKey, late)
+	if err := left.err(); err != nil {
+		if aerr := s.logErasureAudit(ctx, opts, res, closureOrder); aerr != nil {
+			left.add(fmt.Errorf("record what is left, which a second run needs: %w", aerr))
+		}
+		return res, fmt.Errorf("erase by source %q: %w", sourceKey, err)
+	}
+	if err := s.logErasureAudit(ctx, opts, res, nil); err != nil {
+		slog.Warn("erase: audit append (non-fatal)", "source_key", sourceKey, "err", err)
 	}
 	return res, nil
 }
@@ -190,14 +201,16 @@ func (s *Service) scrubReferences(ctx context.Context, drv storage.StorageDriver
 }
 
 // ErrErasureIncomplete is returned when the objects of an erasure are
-// deleted but something written about them meanwhile could not be
-// scrubbed; the error is an *ErasureIncompleteError.
+// deleted but a step after that failed, or something written about them
+// meanwhile could not be scrubbed; the error is an
+// *ErasureIncompleteError. Erasing the same source key again finishes
+// it: the erased ids are in the audit entry (unfinishedErasure).
 var ErrErasureIncomplete = errors.New("objects erased, but text about them may remain")
 
 // ErasureIncompleteError is ErrErasureIncomplete with what was left.
 type ErasureIncompleteError struct {
-	// Pages are the ids of the entity pages left. A second run cannot
-	// find them: nothing leads to them once the objects are gone.
+	// Pages are the ids of the entity pages left because they are held or
+	// not the caller's to rewrite.
 	Pages []string
 	// Reasons say what failed, one entry each.
 	Reasons []string
@@ -207,6 +220,16 @@ func (e *ErasureIncompleteError) Error() string {
 	return ErrErasureIncomplete.Error() + ": " + strings.Join(e.Reasons, "; ")
 }
 
+func (e *ErasureIncompleteError) add(err error) { e.Reasons = append(e.Reasons, err.Error()) }
+
+// err is e, or nil when nothing was left.
+func (e *ErasureIncompleteError) err() error {
+	if len(e.Reasons) == 0 {
+		return nil
+	}
+	return e
+}
+
 // Unwrap makes the error match ErrErasureIncomplete.
 func (e *ErasureIncompleteError) Unwrap() error { return ErrErasureIncomplete }
 
@@ -214,16 +237,16 @@ func (e *ErasureIncompleteError) Unwrap() error { return ErrErasureIncomplete }
 // are gone, for what was written about them between the first pass and
 // the deletion: an event, a page or a topic index built from one. A page
 // that is held or that the caller may not rewrite is left and named in
-// the error, always an ErrErasureIncomplete and never the hold's own:
+// the answer, an ErrErasureIncomplete and never the hold's own error:
 // that one says nothing was deleted.
-func (s *Service) scrubLate(ctx context.Context, drv storage.StorageDriver, order []string, erased map[string]bool, res *EraseResult) error {
+func (s *Service) scrubLate(ctx context.Context, drv storage.StorageDriver, order []string, erased map[string]bool, res *EraseResult) *ErasureIncompleteError {
 	left := &ErasureIncompleteError{}
 	if err := s.redactEvents(ctx, order); err != nil {
-		left.Reasons = append(left.Reasons, "events: "+err.Error())
+		left.add(fmt.Errorf("events: %w", err))
 	}
 	pages, err := findAffectedEntityPages(ctx, drv.Objects(), erased)
 	if err != nil {
-		left.Reasons = append(left.Reasons, "find entity pages: "+err.Error())
+		left.add(fmt.Errorf("find entity pages: %w", err))
 	}
 	free := make([]*storage.KnowledgeObject, 0, len(pages))
 	for _, p := range pages {
@@ -234,18 +257,43 @@ func (s *Service) scrubLate(ctx context.Context, drv storage.StorageDriver, orde
 		}
 		if err != nil {
 			left.Pages = append(left.Pages, p.ID)
-			left.Reasons = append(left.Reasons, "entity page "+p.ID+": "+err.Error())
+			left.add(fmt.Errorf("entity page %s: %w", p.ID, err))
 			continue
 		}
 		free = append(free, p)
 	}
 	if err := s.scrubReferences(ctx, drv, free, erased, res); err != nil {
-		left.Reasons = append(left.Reasons, err.Error())
+		left.add(err)
 	}
-	if len(left.Reasons) > 0 {
-		return left
+	return left
+}
+
+// unfinishedErasure returns the ids of the objects earlier erasures of
+// sourceKey deleted without finishing (ErrErasureIncomplete): with them
+// in the closure, a second run finds what still refers to them. A
+// restricted viewer reads no audit log and gets none.
+func unfinishedErasure(ctx context.Context, drv storage.StorageDriver, sourceKey string) ([]string, error) {
+	audit := drv.AuditLog()
+	if audit == nil {
+		return nil, nil
 	}
-	return nil
+	entries, _, err := audit.List(ctx, storage.AuditFilter{ObjectID: sourceKey, EventType: auditObjectErased})
+	if errors.Is(err, storage.ErrRestrictedViewer) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read earlier erasures: %w", err)
+	}
+	var ids []string
+	for _, e := range entries {
+		list, _ := e.Payload[auditUnfinishedIDs].([]any)
+		for _, v := range list {
+			if id, ok := v.(string); ok {
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids, nil
 }
 
 // redactEvents reduces the outbox events of the erased objects to their
@@ -276,6 +324,9 @@ type erasePlan struct {
 	closureOrder  []string
 	closureSet    map[string]bool
 	affectedPages []*storage.KnowledgeObject
+	// resumed: the closure holds objects an earlier erasure deleted
+	// without finishing.
+	resumed bool
 }
 
 // planEraseBySource reads what erasing sourceKey would delete and
@@ -304,8 +355,13 @@ func (s *Service) planEraseBySource(ctx context.Context, drv storage.StorageDriv
 	for _, r := range roots {
 		p.roots = append(p.roots, r.ID)
 	}
+	unfinished, err := unfinishedErasure(ctx, drv, sourceKey)
+	if err != nil {
+		return erasePlan{}, fmt.Errorf("erase by source %q: %w", sourceKey, err)
+	}
+	p.resumed = len(unfinished) > 0
 	// Cycle-safe BFS over incoming derives_from / discovered_by edges.
-	if p.closureOrder, p.closureSet, err = collectDerivedClosure(ctx, drv.Edges(), p.roots); err != nil {
+	if p.closureOrder, p.closureSet, err = collectDerivedClosure(ctx, drv.Edges(), append(slices.Clone(p.roots), unfinished...)); err != nil {
 		return erasePlan{}, fmt.Errorf("erase by source %q: collect derived: %w", sourceKey, err)
 	}
 	rootSet := make(map[string]bool, len(p.roots))
@@ -644,10 +700,20 @@ func (s *Service) scrubTopicIndexForErasure(ctx context.Context, drv storage.Sto
 	return true, nil
 }
 
-func (s *Service) logErasureAudit(ctx context.Context, opts EraseBySourceOptions, res *EraseResult, incomplete bool) {
+// auditObjectErased is the audit entry of an erasure by source key;
+// auditUnfinishedIDs is the key of the ids one that did not finish left
+// for the next (unfinishedErasure).
+const (
+	auditObjectErased  = "object.erased"
+	auditUnfinishedIDs = "unfinished_ids"
+)
+
+// logErasureAudit records the erasure; unfinished are the ids of its
+// objects when it did not finish, nil when it did.
+func (s *Service) logErasureAudit(ctx context.Context, opts EraseBySourceOptions, res *EraseResult, unfinished []string) error {
 	auditStore := s.Store(ctx).AuditLog()
 	if auditStore == nil {
-		return
+		return nil
 	}
 	actor := opts.ErasedBy
 	if actor == "" {
@@ -658,7 +724,7 @@ func (s *Service) logErasureAudit(ctx context.Context, opts EraseBySourceOptions
 	}
 	entry := &storage.AuditEntry{
 		ID:        uuid.New().String(),
-		EventType: "object.erased",
+		EventType: auditObjectErased,
 		ObjectID:  res.SourceKey,
 		Actor:     actor,
 		Payload: map[string]any{
@@ -673,11 +739,12 @@ func (s *Service) logErasureAudit(ctx context.Context, opts EraseBySourceOptions
 			"page_notes_deleted":   res.PageNotesDeleted,
 			"deleted_entities":     res.DeletedEntities,
 			"obligation_id":        opts.ObligationID,
-			"incomplete":           incomplete,
+			"incomplete":           unfinished != nil,
 		},
 		CreatedAt: time.Now().UTC(),
 	}
-	if err := auditStore.Append(ctx, entry); err != nil {
-		slog.Warn("erase: audit append (non-fatal)", "source_key", res.SourceKey, "err", err)
+	if unfinished != nil {
+		entry.Payload[auditUnfinishedIDs] = unfinished
 	}
+	return auditStore.Append(ctx, entry)
 }
