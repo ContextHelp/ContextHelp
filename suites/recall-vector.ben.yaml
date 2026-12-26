@@ -4,39 +4,24 @@
 # (see ADR-071 "Test strategy" subsection, line 166). Its job is to
 # answer "is the candidate model helping?" on a fixed query corpus.
 #
-# Runner: `make ben-vector` (also wired into `make ben`).
-# CI: .github/workflows/ben.yml.
+# Runner: `make ben-vector`. MANUAL: it needs a running Ollama, so it is
+# not part of `make ben`.
 #
-# Why this exists now even though the vector leg hasn't landed:
-#   ADR-071 names this suite as one of three preconditions for the
-#   embedding-migration command. This suite ships the
-#   *shape* so the migration PR can wire the candidate model
-#   directly without needing to invent the harness on the same PR.
+# How recall is computed:
+#   The ctxt-recall adapter ingests the corpus and runs every query through
+#   the product's hybrid find (full text fused with the vector leg, SQLite
+#   driver). It needs a running Ollama: set
+#   CTXT_RECALL_EMBEDDING_ENDPOINT=http://<host>:11434 in the environment
+#   (no default); embedding_model below names the model. Not hermetic. The
+#   hermetic, cassette-backed per-class eval is `make eval-retrieval`.
 #
-# Current state:
-#   Both candidate legs run the lexical baseline (mode=vector_baseline
-#   currently aliases to fts_baseline inside cmd/ben-adapter-ctxt-recall).
-#   This means the suite passes today as a shape check — recall@5 ~= 0.5
-#   on lexical-only paraphrase queries — and will break loudly the moment
-#   the migration wires a real candidate model that performs *worse* on the
-#   recorded cassette set than the recorded baseline.
-#
-# Future state:
-#   - candidate `current` keeps mode=vector_baseline → records the
-#     baseline recall under the *current* default model.
-#   - candidate `candidate` switches mode=vector_candidate (added with the migration)
-#     → drives the new model through xrr-recorded HTTP cassettes.
-#   - the recall_at_k delta becomes the merge gate: candidate must equal
-#     or exceed current minus tolerance.
+# Candidates:
+#   - `current` records recall under the default embedding model.
+#   - `candidate` points at the model a migration proposes; recall_at_k
+#     must equal or exceed current minus tolerance.
 #
 # Recall floor (enforced by scripts/ben-floor.sh):
 #   recall_at_k >= 0.40
-#
-# Tolerance rationale: the lexical baseline is intentionally weak on
-# semantic-paraphrase queries — it should hover ~0.45-0.55 on this
-# fixture today. The 0.40 floor catches a fixture-load error or a
-# regression in the harness itself; the migration should raise this floor when
-# the real vector leg lights up.
 name: recall-vector
 description: ctxt embedding-recall benchmark — ADR-071 mandatory gate for ctxt embeddings migrate
 version: 1
@@ -46,17 +31,18 @@ task:
   input:
     corpus: test/integration/testdata/ben-fixtures/vector-corpus.yaml
     queries: test/integration/testdata/ben-fixtures/vector-queries.yaml
-    mode: vector_baseline
+    mode: hybrid
+    embedding_model: snowflake-arctic-embed2
 
 candidates:
   - name: current
     adapter: ctxt-recall
     cmd: "{{input.mode}}"
-    model: lexical-baseline-v0
+    model: snowflake-arctic-embed2
   - name: candidate
     adapter: ctxt-recall
     cmd: "{{input.mode}}"
-    model: lexical-baseline-v0  # placeholder — the migration swaps to the new embedding model
+    model: snowflake-arctic-embed2  # placeholder: the migration swaps to the new embedding model
 
 metrics:
   - recall_at_k

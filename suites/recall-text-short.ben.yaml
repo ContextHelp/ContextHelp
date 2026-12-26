@@ -14,8 +14,8 @@
 # How recall is computed:
 #   The `ctxt-recall` adapter is a hop.top/ben binary plugin
 #   (cmd/ben-adapter-ctxt-recall) that loads the corpus + queries, ranks
-#   the corpus per query using a token-overlap baseline that mirrors the
-#   text.short FTS behaviour, and reports mean recall@k.
+#   the corpus per query through the product's own find path (full-text
+#   leg, SQLite driver), and reports mean recall@k.
 #   See cmd/ben-adapter-ctxt-recall/main.go for the scoring contract.
 #
 # Recall floor (enforced by scripts/ben-floor.sh, called from `make ben-*`):
@@ -46,7 +46,7 @@ task:
   input:
     corpus: test/integration/testdata/ben-fixtures/text-short-corpus.yaml
     queries: test/integration/testdata/ben-fixtures/text-short-queries.yaml
-    mode: fts_baseline
+    mode: fts
 
 candidates:
   - name: current

@@ -7,47 +7,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-)
 
-func TestTokenizeBulletHyphen(t *testing.T) {
-	// text.short behaviour: bullet markers are separators, internal hyphens
-	// are preserved.
-	cases := []struct {
-		in          string
-		contains    []string
-		notContains []string
-	}{
-		{
-			in:       "- auth-flow handles signup",
-			contains: []string{"auth-flow", "handles", "signup"},
-		},
-		{
-			in:       "* uri-scheme conflicts with hdl",
-			contains: []string{"uri-scheme", "conflicts", "with", "hdl"},
-		},
-		{
-			in:       "Plain prose. No bullets.",
-			contains: []string{"plain", "prose", "no", "bullets"},
-		},
-	}
-	for _, tc := range cases {
-		got := tokenize(tc.in)
-		gotSet := map[string]struct{}{}
-		for _, g := range got {
-			gotSet[g] = struct{}{}
-		}
-		for _, want := range tc.contains {
-			if _, ok := gotSet[want]; !ok {
-				t.Errorf("tokenize(%q): missing %q in %v", tc.in, want, got)
-			}
-		}
-		for _, no := range tc.notContains {
-			if _, ok := gotSet[no]; ok {
-				t.Errorf("tokenize(%q): unexpectedly contains %q in %v", tc.in, no, got)
-			}
-		}
-	}
-}
+	"github.com/ideacrafterslabs/ctxt/internal/service/servicetest"
+	"github.com/ideacrafterslabs/ctxt/internal/testguard"
+)
 
 func TestRunHappyPath(t *testing.T) {
 	dir := t.TempDir()
@@ -146,5 +109,108 @@ func TestRunInvalidYAML(t *testing.T) {
 	var out bytes.Buffer
 	if err := run(bytes.NewReader(data), &out); err == nil {
 		t.Error("expected error on invalid YAML")
+	}
+}
+
+func TestMain(m *testing.M) { os.Exit(testguard.Main(m, nil)) }
+
+func writeFixtures(t *testing.T, queries string) map[string]any {
+	t.Helper()
+	dir := t.TempDir()
+	corpus := filepath.Join(dir, "corpus.yaml")
+	if err := os.WriteFile(corpus, []byte(`
+objects:
+  - id: doc-auth
+    text: "Authentication best practices for OAuth and OIDC"
+  - id: doc-noise
+    text: "Lunch order for tomorrow's planning meeting"
+  - id: doc-split-a
+    text: "Refresh tokens are issued with every login"
+  - id: doc-split-b
+    text: "Key rotation runs on the first of the month"
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	qp := filepath.Join(dir, "queries.yaml")
+	if err := os.WriteFile(qp, []byte(queries), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return map[string]any{"corpus": corpus, "queries": qp}
+}
+
+func runWith(t *testing.T, in map[string]any) (response, error) {
+	t.Helper()
+	data, _ := json.Marshal(request{Action: "run", Input: in})
+	var out bytes.Buffer
+	if err := run(bytes.NewReader(data), &out); err != nil {
+		return response{}, err
+	}
+	var resp response
+	if err := json.Unmarshal(out.Bytes(), &resp); err != nil {
+		t.Fatalf("decode response: %v", err)
+	}
+	return resp, nil
+}
+
+// The adapter scores the product's retriever, not a token-overlap stand-in:
+// a query whose words occur in no object finds nothing, a query with the
+// words finds the object, and a query whose words are split across two
+// objects finds neither (full text ANDs the tokens; token overlap would
+// have ranked both).
+func TestRunScoresTheRealRetriever(t *testing.T) {
+	in := writeFixtures(t, `
+queries:
+  - id: hit
+    query: "oauth oidc"
+    expected_ids: [doc-auth]
+  - id: miss
+    query: "kubernetes"
+    expected_ids: [doc-auth]
+  - id: split
+    query: "refresh rotation"
+    expected_ids: [doc-split-a, doc-split-b]
+`)
+	resp, err := runWith(t, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Metrics["queries_passing"] != 1 || resp.Metrics["recall_at_k"] != 1.0/3 {
+		t.Errorf("metrics = %v, want 1 of 3 passing", resp.Metrics)
+	}
+}
+
+func TestRunRejectsRemovedModes(t *testing.T) {
+	in := writeFixtures(t, "queries:\n  - {id: q, query: oauth, expected_ids: [doc-auth]}\n")
+	for _, mode := range []string{"fts_baseline", "vector_baseline", "bogus"} {
+		in["mode"] = mode
+		if _, err := runWith(t, in); err == nil {
+			t.Errorf("mode %q accepted", mode)
+		}
+	}
+}
+
+// Hybrid mode embeds the corpus and queries through the configured endpoint
+// (a loopback fake here) and runs both legs.
+func TestRunHybridMode(t *testing.T) {
+	srv, embeds := servicetest.FakeOllama(t)
+	in := writeFixtures(t, "queries:\n  - {id: q, query: oauth, expected_ids: [doc-auth]}\n")
+	in["mode"] = "hybrid"
+	in["embedding_endpoint"] = srv.URL
+	in["embedding_model"] = "fixture-embed"
+	in["embedding_dimension"] = float64(len(servicetest.QueryVector))
+	resp, err := runWith(t, in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if resp.Metrics["queries_passing"] != 1 {
+		t.Errorf("metrics = %v", resp.Metrics)
+	}
+	if embeds.Load() < 3 { // two objects and one query
+		t.Errorf("embed calls = %d, want the corpus and the query embedded", embeds.Load())
+	}
+	delete(in, "embedding_endpoint")
+	_, err = runWith(t, in)
+	if err == nil || !strings.Contains(err.Error(), endpointEnv) {
+		t.Errorf("hybrid without an endpoint: err = %v, want a message naming %s", err, endpointEnv)
 	}
 }
