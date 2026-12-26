@@ -31,6 +31,10 @@ on:
       - 'internal/pipeline/**'
       - 'internal/embeddings/**'
       - 'internal/search/**'
+      - 'internal/service/**'
+      - 'internal/retrieval/**'
+      - 'internal/ranking/**'
+      - 'internal/storage/**'
       - 'suites/**.ben.yaml'
       - 'test/integration/testdata/ben-fixtures/**'
       - 'cmd/ben-adapter-ctxt-recall/**'
@@ -94,7 +98,12 @@ jobs:
       - name: Run text.short recall suite (gates reingest_selective PRs)
         run: make ben-text-short
 
+      # Needs a running Ollama: skipped unless the repository names one in
+      # the CTXT_RECALL_EMBEDDING_ENDPOINT variable.
       - name: Run vector recall suite (gates ctxt embeddings migrate)
+        if: vars.CTXT_RECALL_EMBEDDING_ENDPOINT != ''
+        env:
+          CTXT_RECALL_EMBEDDING_ENDPOINT: ${{ vars.CTXT_RECALL_EMBEDDING_ENDPOINT }}
         run: make ben-vector
 
       - name: Upload ben run records on failure
