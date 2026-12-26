@@ -126,7 +126,7 @@ var projectionGolden = map[string]string{
 var projectionCorpus = []*storage.KnowledgeObject{
 	{TextContent: "body", Summaries: []string{"body", "gist"}, Sections: []storage.Section{{Content: "gist"}, {Content: " tail "}}},
 	{RawContent: "raw only"},
-	{RawContent: "blob://k", TextContent: "blob://k", Summaries: []string{"externalized gist"}},
+	{BlobKeys: []string{"k"}, RawContent: "blob://k", TextContent: "blob://k", Summaries: []string{"externalized gist"}},
 	{TextContent: "text", Graph: &storage.ObjectGraph{Nodes: []storage.GraphNode{
 		{NodeType: storage.NodeTypeTag, Label: "tag"},
 		{NodeType: storage.NodeTypeEntityMention, Content: "@people.alice"},

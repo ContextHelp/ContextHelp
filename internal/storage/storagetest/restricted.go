@@ -290,7 +290,7 @@ func seedRestricted(t *testing.T, drv storage.StorageDriver) *restrictedFixture 
 	f.inbox = obj("rv-inbox", restrictedVisibleType, "inbox note about lanterns", "sha256:rv-inbox", "src:rv-inbox")
 	f.inbox.Status = "inbox"
 	for _, o := range []*storage.KnowledgeObject{f.visible, f.visible2, f.hidden, f.inbox} {
-		if err := drv.Objects().Create(ctx, o); err != nil {
+		if err := drv.Objects().Create(ctx, serverStored(o)); err != nil {
 			t.Fatalf("seed object %s: %v", o.ID, err)
 		}
 	}

@@ -7,6 +7,9 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
+// ownKeys marks the fixtures' refs as blobs the server stored.
+var ownKeys = []string{"abc123"}
+
 func TestBodyText_DefaultsToRawContent(t *testing.T) {
 	cases := map[string]struct {
 		ko   *storage.KnowledgeObject
@@ -18,10 +21,10 @@ func TestBodyText_DefaultsToRawContent(t *testing.T) {
 		"text wins":     {&storage.KnowledgeObject{RawContent: "raw body", TextContent: "clean body"}, "clean body"},
 		"text only":     {&storage.KnowledgeObject{TextContent: "clean body"}, "clean body"},
 		"blank text ok": {&storage.KnowledgeObject{RawContent: "raw", TextContent: " "}, " "},
-		"raw ref":       {&storage.KnowledgeObject{RawContent: "blob://abc123"}, ""},
-		"raw ref, text": {&storage.KnowledgeObject{RawContent: "blob://abc123", TextContent: "clean body"}, "clean body"},
-		"text ref":      {&storage.KnowledgeObject{RawContent: "raw body", TextContent: "blob://abc123"}, "raw body"},
-		"both refs":     {&storage.KnowledgeObject{RawContent: "blob://abc123", TextContent: "blob://abc123"}, ""},
+		"raw ref":       {&storage.KnowledgeObject{BlobKeys: ownKeys, RawContent: "blob://abc123"}, ""},
+		"raw ref, text": {&storage.KnowledgeObject{BlobKeys: ownKeys, RawContent: "blob://abc123", TextContent: "clean body"}, "clean body"},
+		"text ref":      {&storage.KnowledgeObject{BlobKeys: ownKeys, RawContent: "raw body", TextContent: "blob://abc123"}, "raw body"},
+		"both refs":     {&storage.KnowledgeObject{BlobKeys: ownKeys, RawContent: "blob://abc123", TextContent: "blob://abc123"}, ""},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -105,10 +108,10 @@ func TestEmbeddingText_EmptyObject(t *testing.T) {
 // wherever it sits.
 func TestIndexText_NeverABlobRef(t *testing.T) {
 	cases := map[string]*storage.KnowledgeObject{
-		"raw ref, no text": {RawContent: "blob://abc123", Summaries: []string{"numbat gist"}},
-		"text ref":         {RawContent: "blob://abc123", TextContent: "blob://abc123", Summaries: []string{"numbat gist"}},
-		"section ref":      {TextContent: "numbat gist", Sections: []storage.Section{{Content: "blob://abc123"}}},
-		"graph section ref": {Graph: &storage.ObjectGraph{Nodes: []storage.GraphNode{
+		"raw ref, no text": {BlobKeys: ownKeys, RawContent: "blob://abc123", Summaries: []string{"numbat gist"}},
+		"text ref":         {BlobKeys: ownKeys, RawContent: "blob://abc123", TextContent: "blob://abc123", Summaries: []string{"numbat gist"}},
+		"section ref":      {BlobKeys: ownKeys, TextContent: "numbat gist", Sections: []storage.Section{{Content: "blob://abc123"}}},
+		"graph section ref": {BlobKeys: ownKeys, Graph: &storage.ObjectGraph{Nodes: []storage.GraphNode{
 			{NodeType: storage.NodeTypeSummary, Content: "numbat gist"},
 			{NodeType: storage.NodeTypeSection, Content: "blob://abc123"},
 		}}},

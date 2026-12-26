@@ -8,7 +8,6 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/representation"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
-	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
 )
 
 // ProjectDocument derives a DocumentProjection from a KnowledgeObject.
@@ -66,7 +65,7 @@ func rawIndexProjection(ko *storage.KnowledgeObject) storage.IndexProjection {
 	if ko.Graph == nil || len(ko.Graph.Nodes) == 0 {
 		return flatIndexProjection(ko)
 	}
-	var parts segments
+	parts := segments{owner: ko}
 	var tags []storage.Tag
 	var mentions []string
 
@@ -111,7 +110,7 @@ func rawIndexProjection(ko *storage.KnowledgeObject) storage.IndexProjection {
 }
 
 func flatIndexProjection(ko *storage.KnowledgeObject) storage.IndexProjection {
-	var parts segments
+	parts := segments{owner: ko}
 	parts.add(ko.TextContent)
 	for _, s := range ko.Summaries {
 		parts.add(s)
@@ -136,15 +135,17 @@ func flatIndexProjection(ko *storage.KnowledgeObject) storage.IndexProjection {
 // often carry the same text, and a body can repeat its summary; indexing
 // both copies doubles the text in the FTS body and the embedding input.
 // Segments compare after trimming surrounding whitespace; empty segments
-// and blob:// refs (pointers to content, not text) are dropped.
+// and the refs of the owner's stored blobs (pointers to content, not
+// text) are dropped.
 type segments struct {
-	list []string
-	seen map[string]struct{}
+	owner *storage.KnowledgeObject
+	list  []string
+	seen  map[string]struct{}
 }
 
 func (p *segments) add(s string) {
 	key := strings.TrimSpace(s)
-	if key == "" || blobref.Is(key) {
+	if _, ref := p.owner.ContentRef(key); key == "" || ref {
 		return
 	}
 	if _, dup := p.seen[key]; dup {

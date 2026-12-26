@@ -59,7 +59,7 @@ func (c refTextCase) seed(t *testing.T, id, raw, text string) {
 		t.Fatalf("Create %s: %v", id, err)
 	}
 	obj.TextContent = text
-	if err := c.drv.Objects().Update(ctx, obj); err != nil {
+	if err := c.drv.Objects().Update(ctx, serverStored(obj)); err != nil {
 		t.Fatalf("Update %s: %v", id, err)
 	}
 }

@@ -900,6 +900,13 @@ var pgMigrations = []pgMigration{
 		`DROP INDEX IF EXISTS idx_object_holds_active_pair`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS idx_object_holds_active_key ON object_holds(object_id, source, hold_id) WHERE released_at IS NULL`,
 	}},
+	// Migration 75 (mirrors SQLite 094): objects.blob_keys, the keys of
+	// the blobs the server stored for the object. Column only; stored
+	// rows keep NULL and their keys are derived from the row
+	// (storage.LegacyBlobKeys).
+	{Version: 75, Name: "object blob keys", Statements: []string{
+		`ALTER TABLE objects ADD COLUMN IF NOT EXISTS blob_keys JSONB`,
+	}},
 }
 
 // dropMaskedPIIVectors deletes every vector of an object whose stored

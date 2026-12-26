@@ -31,6 +31,7 @@ func RegisterSearchableText(typ string, fn SearchableText) {
 // class. withheld reports whether any node was dropped; when none was,
 // the masked projection is the raw one and callers reuse it.
 func maskedParts(ko *storage.KnowledgeObject) (parts segments, withheld bool) {
+	parts.owner = ko
 	for _, n := range representation.Ordered(ko.Graph) {
 		if len(storage.NodeClasses(n)) > 0 {
 			withheld = true

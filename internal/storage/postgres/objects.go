@@ -78,7 +78,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
 		remind_at, reminded_at, graph_json, source_key, projected_fts_body,
-		projection_version, profile_id, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys, stance, highlight_color, `+maskedPIIColumnList+`
+		projection_version, profile_id, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys, stance, highlight_color, blob_keys, `+maskedPIIColumnList+`
 	) VALUES (
 		$1, $2, $3, $4, $5, $6,
 		$7, $8, $9, $10, $11,
@@ -86,7 +86,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		$16, $17, $18, $19,
 		$20, $21, $22, $23, $24,
 		$25, $26, $27, $28, $29,
-		$30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42`+objectInsertMaskedPIIPlaceholders+`
+		$30, $31, $32, $33, $34, $35, $36, $37, $38, $39, $40, $41, $42, $43`+objectInsertMaskedPIIPlaceholders+`
 	)`,
 		append([]any{obj.ID, obj.Type, obj.Subtype, w.rawContent, obj.ContentType, w.textContent,
 			w.metadata, w.summaries, f.sections, f.tags, f.mentions,
@@ -95,6 +95,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 			obj.CreatedAt.UTC(), obj.UpdatedAt.UTC(), w.ftsIndexed, obj.Status, obj.InboxNote,
 			f.remindAt, f.remindedAt, w.graphJSON, obj.SourceKey, w.ftsBody,
 			indexsig.ProjectionVersion, obj.ProfileID, f.classes, w.maskedFTS, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, obj.Encrypted, obj.EncryptScope, obj.DerivationSig, f.tagKeys, stanceArg(obj.Stance), highlightColorArg(obj.HighlightColor),
+			storage.BlobKeysColumn(storage.ServerBlobKeys(obj, nil)),
 		}, w.maskedPII(index)...)...,
 	)
 	if err != nil {
@@ -412,6 +413,13 @@ func (s *ObjectStore) updateTx(ctx context.Context, tx *sql.Tx, obj *storage.Kno
 	}
 	obj.FTSIndexed = w.ftsIndexed
 
+	// The row keeps the keys it records and still names, plus those the
+	// server stored for this write.
+	stored, err := s.storedBlobKeys(ctx, tx, obj.ID)
+	if err != nil {
+		return fmt.Errorf("update object: %w", err)
+	}
+
 	result, err := tx.ExecContext(ctx, `UPDATE objects SET
 		type=$1, subtype=$2, raw_content=$3, content_type=$4, text_content=$5,
 		metadata=$6, summaries=$7, sections=$8, tags=$9, mentions=$10,
@@ -420,7 +428,7 @@ func (s *ObjectStore) updateTx(ctx context.Context, tx *sql.Tx, obj *storage.Kno
 		reinforcement_count=$17, last_reinforced_at=$18,
 		updated_at=$19, fts_indexed=$20, status=$21, inbox_note=$22,
 		remind_at=$23, reminded_at=$24, graph_json=$25, projected_fts_body=$26,
-		projection_version=$27, profile_id=$28, classes=$29, projected_fts_body_masked=$30, session_id=$31, expires_at=$32, expiry_scope=$33, encrypted=$34, encrypt_scope=$35, tag_keys=$37, `+objectUpdateMaskedPIISets+`
+		projection_version=$27, profile_id=$28, classes=$29, projected_fts_body_masked=$30, session_id=$31, expires_at=$32, expiry_scope=$33, encrypted=$34, encrypt_scope=$35, tag_keys=$37, blob_keys=$38, `+objectUpdateMaskedPIISets+`
 	WHERE id=$36`,
 		append([]any{obj.Type, obj.Subtype, w.rawContent, obj.ContentType, w.textContent,
 			w.metadata, w.summaries, f.sections, f.tags, f.mentions,
@@ -430,6 +438,7 @@ func (s *ObjectStore) updateTx(ctx context.Context, tx *sql.Tx, obj *storage.Kno
 			obj.UpdatedAt.UTC(), w.ftsIndexed, obj.Status, obj.InboxNote,
 			f.remindAt, f.remindedAt, w.graphJSON, w.ftsBody,
 			indexsig.ProjectionVersion, obj.ProfileID, f.classes, w.maskedFTS, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, obj.Encrypted, obj.EncryptScope, obj.ID, f.tagKeys,
+			storage.BlobKeysColumn(storage.ServerBlobKeys(obj, stored)),
 		}, w.maskedPII(index)...)...,
 	)
 	if err != nil {
@@ -1137,7 +1146,7 @@ const objectSelectCols = `SELECT
 	decisions, tasks, pipeline, source,
 	registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 	created_at, updated_at, fts_indexed, status, inbox_note,
-	remind_at, reminded_at, graph_json, source_key, profile_id, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version`
+	remind_at, reminded_at, graph_json, source_key, profile_id, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version, blob_keys`
 
 func (s *ObjectStore) scanRow(ctx context.Context, row *sql.Row) (*storage.KnowledgeObject, error) {
 	obj, err := scanObjectColumnsWithEnc(ctx, s.enc, row, nil)
@@ -1203,6 +1212,7 @@ func scanObjectColumnsWithEnc(ctx context.Context, enc EncryptionConfig, row int
 		graphJSON                                           []byte
 		sourceKey, sessionID, expiryScope, encryptScope     sql.NullString
 		stance, highlightColor                              sql.NullString
+		blobKeys                                            []byte
 	)
 	dest := []any{
 		&obj.ID, &obj.Type, &obj.Subtype, &obj.RawContent, &obj.ContentType, &obj.TextContent,
@@ -1210,7 +1220,7 @@ func scanObjectColumnsWithEnc(ctx context.Context, enc EncryptionConfig, row int
 		&decisionsJSON, &tasksJSON, &obj.Pipeline, &obj.Source,
 		&influencesJSON, &obj.ContentHash, &obj.ReinforcementCount, &lastReinforcedAt,
 		&obj.CreatedAt, &obj.UpdatedAt, &obj.FTSIndexed, &obj.Status, &obj.InboxNote,
-		&remindAt, &remindedAt, &graphJSON, &sourceKey, &obj.ProfileID, &obj.ChangeSeq, &classesJSON, &sessionID, &expiresAt, &expiryScope, &obj.Encrypted, &encryptScope, &stance, &highlightColor, &obj.Version,
+		&remindAt, &remindedAt, &graphJSON, &sourceKey, &obj.ProfileID, &obj.ChangeSeq, &classesJSON, &sessionID, &expiresAt, &expiryScope, &obj.Encrypted, &encryptScope, &stance, &highlightColor, &obj.Version, &blobKeys,
 	}
 	if score != nil {
 		dest = append(dest, score)
@@ -1251,6 +1261,9 @@ func scanObjectColumnsWithEnc(ctx context.Context, enc EncryptionConfig, row int
 	}
 	obj.Stance = nullStance(stance)
 	obj.HighlightColor = nullHighlightColor(highlightColor)
+	if err := storage.LoadBlobKeys(&obj, blobKeys); err != nil {
+		return nil, err
+	}
 	return &obj, nil
 }
 
@@ -1670,10 +1683,10 @@ const maskedPIIColumnList = storage.MaskedPIIColumnList
 // objectUpdateMaskedPIIFrom. A test keeps each equal to
 // maskedPIIPlaceholders / maskedPIISets at its position.
 const (
-	objectInsertMaskedPIIFrom         = 43
-	objectInsertMaskedPIIPlaceholders = ", $43, $44, $45"
-	objectUpdateMaskedPIIFrom         = 38
-	objectUpdateMaskedPIISets         = "projected_fts_pii_email = $38, projected_fts_pii_ip = $39, projected_fts_pii_phone = $40"
+	objectInsertMaskedPIIFrom         = 44
+	objectInsertMaskedPIIPlaceholders = ", $44, $45, $46"
+	objectUpdateMaskedPIIFrom         = 39
+	objectUpdateMaskedPIISets         = "projected_fts_pii_email = $39, projected_fts_pii_ip = $40, projected_fts_pii_phone = $41"
 )
 
 // maskedPIIPlaceholders is ", $from, $from+1, ..." for the masked PII
@@ -1694,4 +1707,39 @@ func maskedPIISets(from int) string {
 		sets[i] = fmt.Sprintf("%s = $%d", c, from+i)
 	}
 	return strings.Join(sets, ", ")
+}
+
+// storedBlobKeys reads, under a row lock, the blob keys object id's row
+// records, none when there is no such row (the update reports that).
+func (s *ObjectStore) storedBlobKeys(ctx context.Context, tx *sql.Tx, id string) ([]string, error) {
+	var (
+		raw, text               sql.NullString
+		meta, graph, keys, none []byte
+	)
+	err := tx.QueryRowContext(ctx, `SELECT raw_content, text_content, metadata, graph_json, blob_keys FROM objects WHERE id = $1 FOR UPDATE`, id).
+		Scan(&raw, &text, &meta, &graph, &keys)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read stored blob keys: %w", err)
+	}
+	obj := storage.KnowledgeObject{RawContent: raw.String, TextContent: text.String}
+	if keys == nil {
+		if err := s.enc.decryptRawColumns(ctx, id, &obj.RawContent, &obj.TextContent, &meta, &none, &graph); err != nil {
+			return nil, err
+		}
+		if err := decodeJSONColumn(meta, "metadata", &obj.Metadata); err != nil {
+			return nil, err
+		}
+		if len(graph) > 0 {
+			if obj.Graph, err = unmarshalGraph(string(graph)); err != nil {
+				return nil, fmt.Errorf("unmarshal graph: %w", err)
+			}
+		}
+	}
+	if err := storage.LoadBlobKeys(&obj, keys); err != nil {
+		return nil, err
+	}
+	return obj.BlobKeys, nil
 }

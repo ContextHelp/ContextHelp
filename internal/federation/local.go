@@ -99,7 +99,7 @@ func dropLostOriginal(ctx context.Context, src, dst storage.BlobStore, obj *stor
 		return obj, nil
 	}
 	for _, content := range []string{obj.RawContent, obj.TextContent} {
-		if key, isRef := blob.BlobKey(content); isRef && key == o.Key {
+		if key, isRef := obj.ContentRef(content); isRef && key == o.Key {
 			return obj, nil // content, not just an original: copyBlobs decides
 		}
 	}

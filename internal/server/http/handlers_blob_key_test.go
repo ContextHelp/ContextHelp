@@ -21,8 +21,8 @@ import (
 )
 
 // An object pushed with a blob:// ref naming a path outside the blob
-// store never reads that file back: GET /api/v1/objects/{id} refuses
-// the ref instead of resolving it.
+// store never reads that file back: the text is stored as written, no
+// ref of this instance's.
 func TestPushedBlobRefOutsideStoreNotRead(t *testing.T) {
 	base := t.TempDir()
 	const marker = "outside-the-blob-root-7f3a"
@@ -69,8 +69,8 @@ func TestPushedBlobRefOutsideStoreNotRead(t *testing.T) {
 		}
 		return resp.StatusCode, string(body)
 	}
-	if code, body := get("/api/v1/objects/obj-escape"); code == http.StatusOK {
-		t.Errorf("GET object: status 200 for a ref outside the store: %s", body)
+	if code, body := get("/api/v1/objects/obj-escape"); code != http.StatusOK || !strings.Contains(body, "blob://../secret.txt") {
+		t.Errorf("GET object: status %d, want the pushed text as written: %s", code, body)
 	}
 	get("/api/v1/objects") // a list preview resolves the ref too
 }

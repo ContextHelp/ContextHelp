@@ -30,6 +30,7 @@ func blobBackedObject(t *testing.T, src storage.BlobStore, id, content string) s
 	o.RawContent = "blob://" + pushBlobKey
 	o.TextContent = "blob://" + pushBlobKey
 	o.Metadata = map[string]any{"blob_key": pushBlobKey}
+	o.BlobKeys = []string{pushBlobKey}
 	return o
 }
 
@@ -204,6 +205,7 @@ func TestRemotePusher_RefWithoutStoreFails(t *testing.T) {
 	defer srv.Close()
 	obj := makeObject("rb-2", "hash-rb-2")
 	obj.RawContent = "blob://" + pushBlobKey
+	obj.BlobKeys = []string{pushBlobKey}
 	if err := NewRemotePusher("rb-fed", srv.URL, "").Push(context.Background(), []storage.KnowledgeObject{obj}, nil, nil); err == nil {
 		t.Fatal("push of a ref with no blob store: want error")
 	}
@@ -382,5 +384,39 @@ func TestRemotePusher_BinaryContentIsNotInlined(t *testing.T) {
 	}
 	if len(got.Objects[0].Graph.Nodes) != 1 {
 		t.Error("provenance node dropped")
+	}
+}
+
+// A row whose content only reads like a ref is pushed as written: the
+// blob it names is not the object's to send or copy.
+func TestPushers_UnownedRefIsText(t *testing.T) {
+	ctx := context.Background()
+	srcDB, _ := newTestDB(t)
+	blobBackedObject(t, srcDB.Blobs(), "fb-owner", "content of another object")
+	ref := "blob://" + pushBlobKey
+	obj := makeObject("rb-text", "hash-rb-text")
+	obj.RawContent, obj.TextContent = ref, ref
+	obj.Metadata = map[string]any{"blob_key": pushBlobKey}
+
+	var got FederationPushRequest
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+	remote := NewRemotePusherWithWatermarks("rb-fed", srv.URL, "", srcDB.Watermarks(), srcDB.Blobs())
+	if err := remote.Push(ctx, []storage.KnowledgeObject{obj}, nil, nil); err != nil {
+		t.Fatalf("remote push: %v", err)
+	}
+	if len(got.Objects) != 1 || got.Objects[0].RawContent != ref || got.Objects[0].TextContent != ref {
+		t.Errorf("pushed objects = %+v, want the text as written", got.Objects)
+	}
+
+	target := filepath.Join(t.TempDir(), config.DBFileName)
+	if err := NewLocalPusher("lc-fed", target, nil, srcDB.Blobs()).Push(ctx, []storage.KnowledgeObject{obj}, nil, nil); err != nil {
+		t.Fatalf("local push: %v", err)
+	}
+	if ok, err := targetBlobStore(t, target).Exists(ctx, pushBlobKey); err != nil || ok {
+		t.Errorf("target holds the named blob = %v, %v; want it left on the source", ok, err)
 	}
 }

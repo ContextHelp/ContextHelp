@@ -35,7 +35,8 @@ func BlobUpdateConformance(t *testing.T, drv storage.StorageDriver) {
 	}
 	externalized := func(id, key string) *storage.KnowledgeObject {
 		return &storage.KnowledgeObject{
-			ID: id, Type: "note", RawContent: "blob://" + key, TextContent: "prefix of " + key,
+			BlobKeys: []string{key},
+			ID:       id, Type: "note", RawContent: "blob://" + key, TextContent: "prefix of " + key,
 			Metadata:  map[string]any{"blob_key": key},
 			CreatedAt: fixtureTime(), UpdatedAt: fixtureTime(),
 		}

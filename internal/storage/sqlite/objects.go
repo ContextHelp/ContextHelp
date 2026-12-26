@@ -85,8 +85,8 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
 		remind_at, reminded_at, profile_id, graph_json, projected_fts_body, source_key,
-		projection_version, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys, stance, highlight_color, `+maskedPIIColumnList+`
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`+maskedPIIPlaceholders+`)`,
+		projection_version, classes, projected_fts_body_masked, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, derivation_sig, tag_keys, stance, highlight_color, blob_keys, `+maskedPIIColumnList+`
+	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?`+maskedPIIPlaceholders+`)`,
 		append([]any{obj.ID, obj.Type, obj.Subtype, obj.RawContent, obj.ContentType, obj.TextContent,
 			f.metadata, f.summaries, f.sections, f.tags, f.mentions,
 			f.decisions, f.tasks, obj.Pipeline, obj.Source,
@@ -95,6 +95,7 @@ func (s *ObjectStore) Create(ctx context.Context, obj *storage.KnowledgeObject) 
 			boolToInt(obj.FTSIndexed), obj.Status, obj.InboxNote,
 			f.remindAt, f.remindedAt, obj.ProfileID, graphJSON, projectedFTSBody, obj.SourceKey,
 			indexsig.ProjectionVersion, f.classes, index.MaskedFTSBody, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, boolToInt(obj.Encrypted), obj.EncryptScope, obj.DerivationSig, f.tagKeys, stanceArg(obj.Stance), highlightColorArg(obj.HighlightColor),
+			storage.BlobKeysColumn(storage.ServerBlobKeys(obj, nil)),
 		}, maskedPIIArgs(index)...)...,
 	)
 	if err != nil {
@@ -175,7 +176,7 @@ func (s *ObjectStore) Get(ctx context.Context, id string) (*storage.KnowledgeObj
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version, blob_keys
 	FROM objects WHERE id = ?`+s.andScope(), append([]any{id}, s.scopeArgs()...)...)
 	obj, err := scanObject(row)
 	if err != nil {
@@ -231,7 +232,7 @@ func (s *ObjectStore) GetByContentHash(ctx context.Context, hash, profileID stri
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version, blob_keys
 	FROM objects WHERE content_hash = ? AND profile_id = ?`+s.andScope()+` LIMIT 1`,
 		append([]any{hash, profileID}, s.scopeArgs()...)...)
 	obj, err := scanObject(row)
@@ -252,7 +253,7 @@ func (s *ObjectStore) GetBySourceKey(ctx context.Context, key, profileID string)
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version, blob_keys
 	FROM objects WHERE source_key = ? AND profile_id = ?`+s.andScope()+` LIMIT 1`, append([]any{key, profileID}, s.scopeArgs()...)...)
 	obj, err := scanObject(row)
 	if errors.Is(err, errObjectNotFound) {
@@ -301,7 +302,7 @@ func objectListSQL(filter storage.ObjectFilter, scope *storage.Scope) (countSQL,
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version, blob_keys
 	FROM objects%s ORDER BY %s`, whereClause(pageConditions), order)
 	if filter.Limit > 0 {
 		pageSQL += fmt.Sprintf(" LIMIT %d", filter.Limit)
@@ -538,6 +539,13 @@ func (s *ObjectStore) updateTx(ctx context.Context, tx *sql.Tx, obj *storage.Kno
 		return fmt.Errorf("update object fts index: %w", err)
 	}
 
+	// The row keeps the keys it records and still names, plus those the
+	// server stored for this write.
+	stored, err := storedBlobKeys(ctx, tx, obj.ID)
+	if err != nil {
+		return fmt.Errorf("update object: %w", err)
+	}
+
 	result, err := tx.ExecContext(ctx, `UPDATE objects SET
 		type=?, subtype=?, raw_content=?, content_type=?, text_content=?,
 		metadata=?, summaries=?, sections=?, tags=?, mentions=?,
@@ -545,7 +553,7 @@ func (s *ObjectStore) updateTx(ctx context.Context, tx *sql.Tx, obj *storage.Kno
 		registry_influences=?, content_hash=?, reinforcement_count=?, last_reinforced_at=?,
 		updated_at=?, fts_indexed=?, status=?, inbox_note=?,
 		remind_at=?, reminded_at=?, profile_id=?, graph_json=?, projected_fts_body=?, source_key=?,
-		projection_version=?, classes=?, projected_fts_body_masked=?, session_id=?, expires_at=?, expiry_scope=?, encrypted=?, encrypt_scope=?, tag_keys=?, `+maskedPIISets+`
+		projection_version=?, classes=?, projected_fts_body_masked=?, session_id=?, expires_at=?, expiry_scope=?, encrypted=?, encrypt_scope=?, tag_keys=?, blob_keys=?, `+maskedPIISets+`
 	WHERE id=?`,
 		append([]any{obj.Type, obj.Subtype, obj.RawContent, obj.ContentType, obj.TextContent,
 			f.metadata, f.summaries, f.sections, f.tags, f.mentions,
@@ -555,6 +563,7 @@ func (s *ObjectStore) updateTx(ctx context.Context, tx *sql.Tx, obj *storage.Kno
 			boolToInt(obj.FTSIndexed), obj.Status, obj.InboxNote,
 			f.remindAt, f.remindedAt, obj.ProfileID, graphJSON, projectedFTSBody, obj.SourceKey,
 			indexsig.ProjectionVersion, f.classes, index.MaskedFTSBody, nullSessionID(obj.SessionID), f.expiresAt, obj.ExpiryScope, boolToInt(obj.Encrypted), obj.EncryptScope, f.tagKeys,
+			storage.BlobKeysColumn(storage.ServerBlobKeys(obj, stored)),
 		}, append(maskedPIIArgs(index), obj.ID)...)...,
 	)
 	if err != nil {
@@ -850,7 +859,7 @@ func (s *ObjectStore) ListBySQL(ctx context.Context, where string, args []any, f
 		decisions, tasks, pipeline, source,
 		registry_influences, content_hash, reinforcement_count, last_reinforced_at,
 		created_at, updated_at, fts_indexed, status, inbox_note,
-		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version
+		remind_at, reminded_at, profile_id, graph_json, source_key, change_seq, classes, session_id, expires_at, expiry_scope, encrypted, encrypt_scope, stance, highlight_color, version, blob_keys
 	FROM objects` + whereClause(pageConditions) + " ORDER BY " + order
 	pageArgs := append(append([]any(nil), args...), orderArgs...)
 	if filter.Limit > 0 {
@@ -914,6 +923,7 @@ func scanObjectRow(row interface{ Scan(...any) error }) (*storage.KnowledgeObjec
 		graphJSON                                           sql.NullString
 		sourceKey, sessionID, expiryScope, encryptScope     sql.NullString
 		stance, highlightColor                              sql.NullString
+		blobKeys                                            []byte
 	)
 
 	err := row.Scan(
@@ -922,7 +932,7 @@ func scanObjectRow(row interface{ Scan(...any) error }) (*storage.KnowledgeObjec
 		&decisionsJSON, &tasksJSON, &obj.Pipeline, &obj.Source,
 		&influencesJSON, &obj.ContentHash, &obj.ReinforcementCount, &lastReinforcedAt,
 		&createdAt, &updatedAt, &ftsIndexed, &obj.Status, &obj.InboxNote,
-		&remindAt, &remindedAt, &obj.ProfileID, &graphJSON, &sourceKey, &obj.ChangeSeq, &classesJSON, &sessionID, &expiresAt, &expiryScope, &encryptedInt, &encryptScope, &stance, &highlightColor, &obj.Version,
+		&remindAt, &remindedAt, &obj.ProfileID, &graphJSON, &sourceKey, &obj.ChangeSeq, &classesJSON, &sessionID, &expiresAt, &expiryScope, &encryptedInt, &encryptScope, &stance, &highlightColor, &obj.Version, &blobKeys,
 	)
 	if err != nil {
 		return nil, err
@@ -959,6 +969,9 @@ func scanObjectRow(row interface{ Scan(...any) error }) (*storage.KnowledgeObjec
 	}
 	obj.Stance = nullStance(stance)
 	obj.HighlightColor = nullHighlightColor(highlightColor)
+	if err := storage.LoadBlobKeys(&obj, blobKeys); err != nil {
+		return nil, err
+	}
 	return &obj, nil
 }
 
@@ -1342,7 +1355,7 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 		       o.decisions, o.tasks, o.pipeline, o.source,
 		       o.registry_influences, o.content_hash, o.reinforcement_count, o.last_reinforced_at,
 		       o.created_at, o.updated_at, o.fts_indexed, o.status, o.inbox_note,
-		       o.remind_at, o.reminded_at, o.profile_id, o.graph_json, o.expires_at, o.expiry_scope, o.encrypted, o.encrypt_scope, o.stance, o.highlight_color, o.version,
+		       o.remind_at, o.reminded_at, o.profile_id, o.graph_json, o.expires_at, o.expiry_scope, o.encrypted, o.encrypt_scope, o.stance, o.highlight_color, o.version, o.blob_keys,
 		       bm25(%[1]s) AS score
 		FROM %[1]s
 		JOIN objects o ON %[1]s.id = o.id
@@ -1411,59 +1424,67 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 	}
 	defer rows.Close()
 
-	return rowscan.All(rows, func(rows *sql.Rows) (*storage.KnowledgeObject, error) {
-		var obj storage.KnowledgeObject
-		var (
-			metadataJSON, summariesJSON, sectionsJSON, tagsJSON string
-			mentionsJSON, decisionsJSON, tasksJSON              string
-			influencesJSON                                      string
-			createdAt, updatedAt                                string
-			ftsIndexed, encryptedInt                            int
-			lastReinforcedAt, remindAt, remindedAt, expiresAt   sql.NullString
-			graphJSON, expiryScope, encryptScope, stance        sql.NullString
-			highlightColor                                      sql.NullString
-			score                                               float64
-		)
-		err := rows.Scan(
-			&obj.ID, &obj.Type, &obj.Subtype, &obj.RawContent, &obj.ContentType, &obj.TextContent,
-			&metadataJSON, &summariesJSON, &sectionsJSON, &tagsJSON, &mentionsJSON,
-			&decisionsJSON, &tasksJSON, &obj.Pipeline, &obj.Source,
-			&influencesJSON, &obj.ContentHash, &obj.ReinforcementCount, &lastReinforcedAt,
-			&createdAt, &updatedAt, &ftsIndexed, &obj.Status, &obj.InboxNote,
-			&remindAt, &remindedAt, &obj.ProfileID, &graphJSON, &expiresAt, &expiryScope, &encryptedInt, &encryptScope, &stance, &highlightColor, &obj.Version,
-			&score,
-		)
+	return rowscan.All(rows, scanFTSRow)
+}
+
+// scanFTSRow scans one FTSSearch row: the object and its score, which
+// comes back as metadata.fts_score.
+func scanFTSRow(rows *sql.Rows) (*storage.KnowledgeObject, error) {
+	var obj storage.KnowledgeObject
+	var (
+		metadataJSON, summariesJSON, sectionsJSON, tagsJSON string
+		mentionsJSON, decisionsJSON, tasksJSON              string
+		influencesJSON                                      string
+		createdAt, updatedAt                                string
+		ftsIndexed, encryptedInt                            int
+		lastReinforcedAt, remindAt, remindedAt, expiresAt   sql.NullString
+		graphJSON, expiryScope, encryptScope, stance        sql.NullString
+		highlightColor                                      sql.NullString
+		blobKeys                                            []byte
+		score                                               float64
+	)
+	err := rows.Scan(
+		&obj.ID, &obj.Type, &obj.Subtype, &obj.RawContent, &obj.ContentType, &obj.TextContent,
+		&metadataJSON, &summariesJSON, &sectionsJSON, &tagsJSON, &mentionsJSON,
+		&decisionsJSON, &tasksJSON, &obj.Pipeline, &obj.Source,
+		&influencesJSON, &obj.ContentHash, &obj.ReinforcementCount, &lastReinforcedAt,
+		&createdAt, &updatedAt, &ftsIndexed, &obj.Status, &obj.InboxNote,
+		&remindAt, &remindedAt, &obj.ProfileID, &graphJSON, &expiresAt, &expiryScope, &encryptedInt, &encryptScope, &stance, &highlightColor, &obj.Version, &blobKeys,
+		&score,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("fts search scan: %w", err)
+	}
+	if err := unmarshalObjectJSON(&obj, metadataJSON, summariesJSON, sectionsJSON, tagsJSON,
+		mentionsJSON, decisionsJSON, tasksJSON, influencesJSON,
+		createdAt, updatedAt, ftsIndexed, lastReinforcedAt,
+		remindAt, remindedAt, expiresAt); err != nil {
+		return nil, fmt.Errorf("fts search scan: %w", err)
+	}
+	if expiryScope.Valid {
+		obj.ExpiryScope = expiryScope.String
+	}
+	obj.Encrypted = encryptedInt != 0
+	if encryptScope.Valid {
+		obj.EncryptScope = encryptScope.String
+	}
+	obj.Stance = nullStance(stance)
+	obj.HighlightColor = nullHighlightColor(highlightColor)
+	if graphJSON.Valid {
+		g, err := unmarshalGraph(graphJSON.String)
 		if err != nil {
-			return nil, fmt.Errorf("fts search scan: %w", err)
+			return nil, fmt.Errorf("fts search unmarshal graph: %w", err)
 		}
-		if err := unmarshalObjectJSON(&obj, metadataJSON, summariesJSON, sectionsJSON, tagsJSON,
-			mentionsJSON, decisionsJSON, tasksJSON, influencesJSON,
-			createdAt, updatedAt, ftsIndexed, lastReinforcedAt,
-			remindAt, remindedAt, expiresAt); err != nil {
-			return nil, fmt.Errorf("fts search scan: %w", err)
-		}
-		if expiryScope.Valid {
-			obj.ExpiryScope = expiryScope.String
-		}
-		obj.Encrypted = encryptedInt != 0
-		if encryptScope.Valid {
-			obj.EncryptScope = encryptScope.String
-		}
-		obj.Stance = nullStance(stance)
-		obj.HighlightColor = nullHighlightColor(highlightColor)
-		if graphJSON.Valid {
-			g, err := unmarshalGraph(graphJSON.String)
-			if err != nil {
-				return nil, fmt.Errorf("fts search unmarshal graph: %w", err)
-			}
-			obj.Graph = g
-		}
-		if obj.Metadata == nil {
-			obj.Metadata = make(map[string]any)
-		}
-		obj.Metadata["fts_score"] = score
-		return &obj, nil
-	})
+		obj.Graph = g
+	}
+	if err := storage.LoadBlobKeys(&obj, blobKeys); err != nil {
+		return nil, fmt.Errorf("fts search scan: %w", err)
+	}
+	if obj.Metadata == nil {
+		obj.Metadata = make(map[string]any)
+	}
+	obj.Metadata["fts_score"] = score
+	return &obj, nil
 }
 
 // nodeTypeObjectIDs returns object IDs that contain at least one node of each
@@ -1815,4 +1836,37 @@ func graphWithStoredMark(ctx context.Context, tx *sql.Tx, obj *storage.Knowledge
 		return nil, fmt.Errorf("read stored graph: %w", err)
 	}
 	return storage.KeepStoredMark(obj.Graph, storage.GraphJSONMarked([]byte(stored.String))), nil
+}
+
+// storedBlobKeys reads the blob keys object id's row records, none when
+// there is no such row (the update reports that).
+func storedBlobKeys(ctx context.Context, tx *sql.Tx, id string) ([]string, error) {
+	var (
+		obj            storage.KnowledgeObject
+		meta           sql.NullString
+		graph          sql.NullString
+		keys           []byte
+		raw, textValue sql.NullString
+	)
+	err := tx.QueryRowContext(ctx, `SELECT raw_content, text_content, metadata, graph_json, blob_keys FROM objects WHERE id = ?`, id).
+		Scan(&raw, &textValue, &meta, &graph, &keys)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read stored blob keys: %w", err)
+	}
+	obj.RawContent, obj.TextContent = raw.String, textValue.String
+	if keys == nil {
+		if err := decodeJSONColumn(meta.String, "metadata", &obj.Metadata); err != nil {
+			return nil, err
+		}
+		if obj.Graph, err = unmarshalGraph(graph.String); err != nil {
+			return nil, err
+		}
+	}
+	if err := storage.LoadBlobKeys(&obj, keys); err != nil {
+		return nil, err
+	}
+	return obj.BlobKeys, nil
 }
