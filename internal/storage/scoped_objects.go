@@ -253,6 +253,12 @@ func (v restrictedEntities) CreateWithIdentityKey(_ context.Context, _ *Entity, 
 	return restrictedWrite("Entities", "CreateWithIdentityKey")
 }
 
+// DeleteOrphanPlaceholder reaches the driver: it deletes only what nothing
+// refers to any more, and answers nothing about what is left.
+func (v restrictedEntities) DeleteOrphanPlaceholder(ctx context.Context, slug string) (bool, error) {
+	return v.inner.DeleteOrphanPlaceholder(ctx, slug)
+}
+
 func (v restrictedEntities) SetContentStatus(ctx context.Context, slug string, status ContentStatus) error {
 	return v.inner.SetContentStatus(ctx, slug, status)
 }

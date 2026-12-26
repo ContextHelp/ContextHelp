@@ -36,6 +36,7 @@ func OutboxConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Run("mutations write their event in their own transaction", c.outboxMutations)
 	t.Run("prune keeps the newest row, records the floor, refuses stale cursors", c.outboxPrune)
 	t.Run("prune spares rows younger than the cutoff", c.outboxPruneSpares)
+	t.Run("redact keeps the row and drops its content", c.outboxRedact)
 }
 
 // outboxCase is the state the outbox subtests share: they run in order
@@ -271,4 +272,34 @@ func mustHead(t *testing.T, ob storage.OutboxStore) int64 {
 		t.Fatalf("Head: %v", err)
 	}
 	return h
+}
+
+func (c *outboxCase) outboxRedact(t *testing.T) {
+	var after int64
+	for _, id := range []string{"redact-me", "keep-me"} {
+		ev := &storage.OutboxEvent{Topic: "ctxt.runtime.object.created", Source: "svc", ObjectID: id,
+			Payload: map[string]any{"object_id": id, "tags": []string{"private-name"}}, OccurredAt: c.at}
+		if err := c.ob.Append(c.ctx, ev); err != nil {
+			t.Fatal(err)
+		}
+		if after == 0 {
+			after = ev.Seq - 1
+		}
+	}
+	if err := c.ob.Redact(c.ctx, []string{"", "redact-me", "never-seen"}); err != nil {
+		t.Fatalf("Redact: %v", err)
+	}
+	rows := c.since(t, after, 0)
+	if len(rows) != 2 {
+		t.Fatalf("%d rows after Redact, want 2", len(rows))
+	}
+	for _, r := range rows {
+		var payload map[string]any
+		if err := json.Unmarshal(r.Payload, &payload); err != nil {
+			t.Fatalf("payload of %s: %v", r.ObjectID, err)
+		}
+		if _, tagged := payload["tags"]; payload["object_id"] != r.ObjectID || tagged != (r.ObjectID == "keep-me") {
+			t.Errorf("payload of %s after Redact: %v", r.ObjectID, payload)
+		}
+	}
 }

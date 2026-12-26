@@ -190,6 +190,8 @@ func writeCaptureError(w http.ResponseWriter, r *http.Request, err error) {
 			"content was supplied: omit pipeline, or name one that does not fetch the url")
 	case errors.Is(err, service.ErrPipelineArchived):
 		WriteError(w, http.StatusConflict, "CONFLICT", err.Error())
+	case errors.Is(err, storage.ErrSourceErased):
+		WriteError(w, http.StatusGone, codeSourceErased, err.Error())
 	case errors.Is(err, service.ErrInvalidSubmission):
 		// a hint the tag rule refuses, a note or key over its limit, a
 		// stance outside the set, an empty anchor, a refused element, an item with

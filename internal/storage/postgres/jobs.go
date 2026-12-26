@@ -47,7 +47,22 @@ func (s *JobStore) Create(ctx context.Context, job *storage.Job) error {
 		}
 		payload = enc
 	}
-	_, err := s.db.ExecContext(ctx, `INSERT INTO jobs (
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("create job: begin tx: %w", err)
+	}
+	defer tx.Rollback()
+	if job.UserSourceKey != "" {
+		var erased bool
+		if err := tx.QueryRowContext(ctx,
+			`SELECT EXISTS (SELECT 1 FROM erasure_tombstones WHERE source_key = $1)`, job.UserSourceKey).Scan(&erased); err != nil {
+			return fmt.Errorf("create job: check tombstone: %w", err)
+		}
+		if erased {
+			return fmt.Errorf("create job: %w", storage.ErrSourceErased)
+		}
+	}
+	_, err = tx.ExecContext(ctx, `INSERT INTO jobs (
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
 		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, run_after, dedup_key, admission_scope, resubmit_key
@@ -67,6 +82,9 @@ func (s *JobStore) Create(ctx context.Context, job *storage.Job) error {
 	)
 	if err != nil {
 		return fmt.Errorf("create job: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("create job: commit: %w", err)
 	}
 	return nil
 }

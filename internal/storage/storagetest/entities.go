@@ -502,3 +502,55 @@ func LateralEdgeUniquenessConformance(t *testing.T, drv storage.StorageDriver) {
 		t.Fatalf("%d refers_to_canonical edges, want 1", n)
 	}
 }
+
+// OrphanPlaceholderConformance pins DeleteOrphanPlaceholder: it deletes
+// the row a mention made once nothing names it, and nothing else.
+func OrphanPlaceholderConformance(t *testing.T, drv storage.StorageDriver) {
+	t.Helper()
+	ctx := context.Background()
+	now := fixtureTime()
+	entities := drv.Entities()
+	placeholder := func(slug string) *storage.Entity {
+		return &storage.Entity{Slug: slug, Title: storage.MentionTitle(slug), Namespace: "person", CreatedAt: now, UpdatedAt: now}
+	}
+	described, registered, titled := placeholder("person/described"), placeholder("person/registered"), placeholder("person/titled")
+	described.Aliases = []string{"dee"}
+	registered.RegistryURL = "https://registry.example/people"
+	titled.Title = "Someone Else"
+	for _, e := range []*storage.Entity{
+		placeholder("person/orphan-name"), placeholder("person/mentioned"), placeholder("person/mentioning"),
+		described, registered, titled,
+	} {
+		if err := entities.UpsertThin(ctx, e); err != nil {
+			t.Fatalf("UpsertThin %s: %v", e.Slug, err)
+		}
+	}
+	full := placeholder("person/full")
+	full.ContentStatus = storage.ContentStatusFull
+	if err := entities.Upsert(ctx, full); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	for _, e := range []*storage.Edge{
+		{ID: "orphan-e1", FromType: "object", FromID: "obj-x", ToType: "entity", ToID: storage.MentionNode("person/mentioned"), EdgeType: storage.EdgeTypeMentions, CreatedAt: now},
+		{ID: "orphan-e2", FromType: "entity", FromID: storage.MentionNode("person/mentioning"), ToType: "object", ToID: "obj-x", EdgeType: storage.EdgeTypeMentionedIn, CreatedAt: now},
+	} {
+		if err := drv.Edges().Create(ctx, e); err != nil {
+			t.Fatalf("Create edge: %v", err)
+		}
+	}
+	for slug, want := range map[string]bool{
+		"person/orphan-name": true, "person/mentioned": false, "person/mentioning": false,
+		"person/described": false, "person/registered": false, "person/titled": false, "person/full": false,
+	} {
+		got, err := entities.DeleteOrphanPlaceholder(ctx, slug)
+		if err != nil || got != want {
+			t.Errorf("DeleteOrphanPlaceholder(%s) = %v, %v; want %v", slug, got, err, want)
+		}
+		if _, err := entities.Get(ctx, slug); errors.Is(err, storage.ErrNotFound) != want {
+			t.Errorf("Get(%s) after: %v, want gone=%v", slug, err, want)
+		}
+	}
+	if got, err := entities.DeleteOrphanPlaceholder(ctx, "person/none"); err != nil || got {
+		t.Errorf("DeleteOrphanPlaceholder of no entity = %v, %v; want false, nil", got, err)
+	}
+}

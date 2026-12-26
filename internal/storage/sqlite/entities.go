@@ -178,6 +178,32 @@ func (s *EntityStore) List(ctx context.Context, filter storage.EntityFilter) ([]
 	return rowscan.All(rows, scanEntityFromRows)
 }
 
+// DeleteOrphanPlaceholder implements storage.EntityStore.
+func (s *EntityStore) DeleteOrphanPlaceholder(ctx context.Context, slug string) (bool, error) {
+	entity, err := s.Get(ctx, slug)
+	if errors.Is(err, storage.ErrNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("delete orphan placeholder: %w", err)
+	}
+	if !storage.IsMentionPlaceholder(entity) {
+		return false, nil
+	}
+	node := storage.MentionNode(slug)
+	res, err := s.db.ExecContext(ctx, `DELETE FROM entities
+		WHERE slug = ? AND content_status = ? AND title = ?
+		AND COALESCE(registry_url, '') = '' AND COALESCE(identity_key, '') = ''
+		AND NOT EXISTS (SELECT 1 FROM edges WHERE to_type = 'entity' AND to_id = ?)
+		AND NOT EXISTS (SELECT 1 FROM edges WHERE from_type = 'entity' AND from_id = ?)`,
+		slug, string(storage.ContentStatusThin), entity.Title, node, node)
+	if err != nil {
+		return false, fmt.Errorf("delete orphan placeholder %q: %w", slug, err)
+	}
+	n, err := res.RowsAffected()
+	return n > 0, err
+}
+
 // Namespaces returns each distinct namespace of the stored entities
 // once, ascending. A scoped store lists the namespaces of the entities
 // its scope shows only, as List does.

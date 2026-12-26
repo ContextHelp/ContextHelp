@@ -68,11 +68,12 @@ func (s *JobStore) Create(ctx context.Context, job *storage.Job) error {
 	userMentions := encodeUserStrings(job.UserMentions)
 	userHints := encodeUserStrings(job.UserHints)
 
-	_, err := s.db.ExecContext(ctx, `INSERT INTO jobs (
+	res, err := s.db.ExecContext(ctx, `INSERT INTO jobs (
 		id, type, status, payload, pipeline, source, result_id, error,
 		retry_count, max_retries, created_at, updated_at, started_at, completed_at,
 		user_mentions, user_hints, user_profile, user_note, idempotency_key, user_data, user_source_key, user_ambient, payload_encoding, user_expires_at, user_expiry_scope, user_encrypt, user_encrypt_scope, user_principal, user_identity, user_llm_timeout, user_part_of, user_sitting_id, user_stance, user_anchor, user_elements, user_list_of, run_after, dedup_key, admission_scope, resubmit_key
-	) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+	) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+	WHERE NOT EXISTS (SELECT 1 FROM erasure_tombstones WHERE source_key = ?)`,
 		job.ID, job.Type, string(job.Status), job.Payload, job.Pipeline, job.Source,
 		job.ResultID, job.Error, job.RetryCount, job.MaxRetries,
 		job.CreatedAt.Format(time.RFC3339), job.UpdatedAt.Format(time.RFC3339),
@@ -82,9 +83,15 @@ func (s *JobStore) Create(ctx context.Context, job *storage.Job) error {
 		job.UserPrincipal, job.UserIdentity, encodeUserLLMTimeout(job.UserLLMTimeout.Duration()),
 		job.UserPartOf, job.UserSittingID, string(job.UserStance), job.UserAnchor, job.UserElements, job.UserListOf,
 		nullableMillis(job.RunAfter), nullableText(job.DedupKey), nullableText(job.AdmissionScope), nullableText(job.ResubmitKey),
+		job.UserSourceKey,
 	)
 	if err != nil {
 		return fmt.Errorf("create job: %w", err)
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return fmt.Errorf("create job: %w", err)
+	} else if n == 0 {
+		return fmt.Errorf("create job: %w", storage.ErrSourceErased)
 	}
 	return nil
 }

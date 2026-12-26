@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -116,6 +117,9 @@ func TestFanOut_AuditLogEntry(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, history, 1)
 	assert.Equal(t, "fanout.completed", history[0].EventType)
+	for k, v := range history[0].Payload {
+		assert.NotContains(t, fmt.Sprint(v), "entity/", "the audit log keeps no entity name: %s", k)
+	}
 	assert.Equal(t, "system", history[0].Actor)
 }
 

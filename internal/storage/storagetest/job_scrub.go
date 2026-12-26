@@ -2,6 +2,7 @@ package storagetest
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -35,6 +36,20 @@ func JobScrubConformance(t *testing.T, drv storage.StorageDriver) {
 			t.Fatalf("Put tombstone: %v", err)
 		}
 		assertJobScrubbed(ctx, t, drv, "scrub-job-src")
+	})
+	t.Run("capture after the tombstone", func(t *testing.T) {
+		job := &storage.Job{ID: "scrub-late", UserSourceKey: "scrub-src", Type: "ingest:text", Status: storage.JobPending,
+			Payload: "scrub me", Pipeline: "text.short", CreatedAt: now, UpdatedAt: now}
+		if err := drv.Jobs().Create(ctx, job); !errors.Is(err, storage.ErrSourceErased) {
+			t.Fatalf("Create job for an erased source: %v, want ErrSourceErased", err)
+		}
+		if got, err := drv.Jobs().Get(ctx, job.ID); !errors.Is(err, storage.ErrNotFound) {
+			t.Errorf("refused job was stored: %+v, %v", got, err)
+		}
+		job.ID, job.UserSourceKey = "scrub-other", "another-src"
+		if err := drv.Jobs().Create(ctx, job); err != nil {
+			t.Errorf("Create job for another source: %v", err)
+		}
 	})
 }
 

@@ -167,6 +167,20 @@ func (s *outboxStore) Oldest(ctx context.Context) (int64, error) {
 	return oldest.Int64, nil
 }
 
+// Redact implements storage.OutboxStore.
+func (s *outboxStore) Redact(ctx context.Context, objectIDs []string) error {
+	for _, id := range objectIDs {
+		if id == "" {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx,
+			`UPDATE event_outbox SET payload = json_object('object_id', object_id) WHERE object_id = ?`, id); err != nil {
+			return fmt.Errorf("event outbox: redact %s: %w", id, err)
+		}
+	}
+	return nil
+}
+
 // Prune implements storage.OutboxStore. It records the highest seq it
 // deleted, so a cursor behind it is expired even where seq has gaps.
 func (s *outboxStore) Prune(ctx context.Context, cutoff time.Time) (int64, error) {

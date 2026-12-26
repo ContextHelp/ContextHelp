@@ -41,3 +41,7 @@ func TestConformance_EntityIdentityKey(t *testing.T) {
 func TestConformance_LateralEdgeUniqueness(t *testing.T) {
 	storagetest.LateralEdgeUniquenessConformance(t, newTestDriver(t))
 }
+
+func TestConformance_OrphanPlaceholder(t *testing.T) {
+	storagetest.OrphanPlaceholderConformance(t, newTestDriver(t))
+}
