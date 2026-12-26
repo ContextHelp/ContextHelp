@@ -154,9 +154,9 @@ func runWith(t *testing.T, in map[string]any) (response, error) {
 
 // The adapter scores the product's retriever, not a token-overlap stand-in:
 // a query whose words occur in no object finds nothing, a query with the
-// words finds the object, and a query whose words are split across two
-// objects finds neither (full text ANDs the tokens; token overlap would
-// have ranked both).
+// words finds the object, and a quoted query whose words are split across
+// two objects finds neither (quoted text requires every word; token
+// overlap would have ranked both).
 func TestRunScoresTheRealRetriever(t *testing.T) {
 	in := writeFixtures(t, `
 queries:
@@ -167,7 +167,7 @@ queries:
     query: "kubernetes"
     expected_ids: [doc-auth]
   - id: split
-    query: "refresh rotation"
+    query: '"refresh rotation"'
     expected_ids: [doc-split-a, doc-split-b]
 `)
 	resp, err := runWith(t, in)

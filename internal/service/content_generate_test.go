@@ -126,6 +126,7 @@ func TestContent_ScopeFields(t *testing.T) {
 		{"until", content.Scope{Tagged: "ux", Until: "2026-03-12"}, []string{"s1"}},
 		{"and together", content.Scope{Tagged: "ux", Session: "sess-1"}, []string{"s1"}},
 		{"query narrows", content.Scope{Tagged: "ux", Query: "two"}, []string{"s2"}},
+		{"query never relaxes", content.Scope{Tagged: "ux", Query: "alpha two"}, []string{"s2"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

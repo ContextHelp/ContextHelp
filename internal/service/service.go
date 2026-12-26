@@ -3040,7 +3040,7 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 
 	ftsCh := make(chan legResult, 1)
 	go func() {
-		res, err := s.Store(ctx).Objects().FTSSearch(ctx, ftsQuery, ftsFilter)
+		res, err := s.ftsRanked(ctx, ftsQuery, ftsFilter, false)
 		ftsCh <- legResult{res, err}
 	}()
 
@@ -3063,6 +3063,13 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 	}
 	if vecRes.err != nil {
 		return nil, vecRes.err
+	}
+	if !vecRes.report.OK() {
+		// Full text answers alone: read it as the fts mode does.
+		ftsRes.results, err = s.ftsAll(ctx, ftsQuery, ftsFilter)
+		if err != nil {
+			return nil, fmt.Errorf("hybrid search fts leg: %w", err)
+		}
 	}
 
 	// Build per-leg RRF scores and collect candidates for the reranker.
@@ -3401,11 +3408,19 @@ func tierByTags(objs []*storage.KnowledgeObject, f tagfilter.Filter) {
 // the pool is read in relevance order, widened past the limit when the
 // count can reorder it, then cut to the limit.
 func (s *Service) ftsTiered(ctx context.Context, query string, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, error) {
+	return tieredByTags(ctx, query, filter, s.ftsAll)
+}
+
+// tieredByTags reads query through search and tiers the hits as ftsTiered
+// does.
+func tieredByTags(ctx context.Context, query string, filter storage.ObjectFilter,
+	read func(context.Context, string, storage.ObjectFilter) ([]*storage.KnowledgeObject, error),
+) ([]*storage.KnowledgeObject, error) {
 	search := filter
 	if filter.Tags.Ranks() && filter.Limit > 0 {
 		search.Limit = max(filter.Limit, tagRankPool)
 	}
-	objs, err := s.Store(ctx).Objects().FTSSearch(ctx, query, search)
+	objs, err := read(ctx, query, search)
 	if err != nil {
 		return nil, err
 	}
