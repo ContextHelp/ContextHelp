@@ -270,8 +270,11 @@ reader paths; those get no original.
 - Read an original with `blob.OriginalOf(obj)`, then
   `store.Get(ctx, original.Key)`.
 
-Text above `storage.blob.threshold` is keyed by the normalised content hash
-instead.
+Text above `storage.blob.threshold` is keyed the same way, by the hex SHA-256
+of its exact bytes: texts that differ in case or whitespace have their own
+blobs, while deduplication still treats them as one capture. Text stored by
+an earlier release keeps its key, a hash of the normalised text and source;
+a write whose key holds such a text is refused.
 
 There is no JSON-file backend, no LEANN backend and no custom-backend hook:
 adding a backend means adding a case to the factory. See
