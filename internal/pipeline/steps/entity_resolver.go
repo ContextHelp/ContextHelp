@@ -88,6 +88,10 @@ func (r *EntityResolver) Run(ctx context.Context, draft *storage.KnowledgeObject
 		if _, err := r.edges.CreateMissing(ctx, edges); err != nil {
 			fmt.Printf("entity_resolver: create mention edges of %q: %v\n", draft.ID, err)
 		}
+		// Again, now that edges name them: see storage.WriteMentionEdges.
+		if err := storage.EnsureMentionEntities(ctx, r.entities, targets, time.Now().UTC()); err != nil {
+			fmt.Printf("entity_resolver: ensure entities of %q: %v\n", draft.ID, err)
+		}
 	}
 
 	if len(resolved) > 0 {

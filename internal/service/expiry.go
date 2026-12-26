@@ -79,6 +79,13 @@ func (s *Service) ClearObjectExpiry(ctx context.Context, id string) error {
 // owner's erasure (the expiry sweep runs as the owner) has the set
 // note step: any other caller's never touches or counts a note.
 func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseResult, error) {
+	return s.eraseObject(ctx, id, reason, true)
+}
+
+// eraseObject is EraseObject; without sweep it leaves the placeholder
+// entities to the caller, which erases several objects and sweeps once
+// (sweepPlaceholders).
+func (s *Service) eraseObject(ctx context.Context, id, reason string, sweep bool) (*EraseResult, error) {
 	id = strings.TrimSpace(id)
 	if id == "" {
 		return nil, fmt.Errorf("%w: object id is required", ErrInvalidSubmission)
@@ -111,6 +118,9 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 	if err := s.redactEvents(ctx, closureOrder); err != nil {
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
+	if err := s.scrubReferences(ctx, drv, affectedPages, closureSet, res); err != nil {
+		return nil, fmt.Errorf("erase object %s: %w", id, err)
+	}
 	for i := len(closureOrder) - 1; i >= 0; i-- {
 		cid := closureOrder[i]
 		dctx, ev := s.announce(ctx, events.TopicObjectDeleted, "service.expiry", cid, events.ObjectDeletedPayload{ObjectID: cid})
@@ -135,40 +145,32 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
 
-	scrubbed, deletedPages, err := s.scrubEntityPagesForErasure(ctx, drv, affectedPages, closureSet)
-	if err != nil {
-		return nil, fmt.Errorf("erase object %s: scrub entity pages: %w", id, err)
-	}
-	res.ScrubbedPages = scrubbed
-	res.DeletedPages = deletedPages
-	if res.DeletedEntities, err = sweepPlaceholders(ctx, drv); err != nil {
+	if err := s.redactEvents(ctx, closureOrder); err != nil {
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
 
-	if len(closureSet) > 0 {
-		scrubbedIdx, err := s.scrubTopicIndexForErasure(ctx, drv, closureSet)
-		if err != nil {
-			return nil, fmt.Errorf("erase object %s: scrub topic index: %w", id, err)
-		}
-		res.ScrubbedTopicIndex = scrubbedIdx
+	payload := map[string]any{
+		"reason":             reason,
+		"deleted_count":      len(res.DeletedIDs),
+		"derived_deleted":    len(res.DerivedDeletedIDs),
+		"scrubbed_pages":     res.ScrubbedPages,
+		"deleted_pages":      res.DeletedPages,
+		"scrubbed_topic_ix":  res.ScrubbedTopicIndex,
+		"page_notes_deleted": res.PageNotesDeleted,
 	}
-
+	if sweep {
+		if res.DeletedEntities, err = sweepPlaceholders(ctx, drv); err != nil {
+			return nil, fmt.Errorf("erase object %s: %w", id, err)
+		}
+		payload["deleted_entities"] = res.DeletedEntities
+	}
 	if drv.AuditLog() != nil {
 		_ = drv.AuditLog().Append(ctx, &storage.AuditEntry{
 			ID:        uuid.New().String(),
 			EventType: "object.expired",
 			ObjectID:  id,
 			Actor:     "system:expiry",
-			Payload: map[string]any{
-				"reason":             reason,
-				"deleted_count":      len(res.DeletedIDs),
-				"derived_deleted":    len(res.DerivedDeletedIDs),
-				"scrubbed_pages":     res.ScrubbedPages,
-				"deleted_pages":      res.DeletedPages,
-				"scrubbed_topic_ix":  res.ScrubbedTopicIndex,
-				"page_notes_deleted": res.PageNotesDeleted,
-				"deleted_entities":   res.DeletedEntities,
-			},
+			Payload:   payload,
 			CreatedAt: time.Now().UTC(),
 		})
 	}
@@ -197,7 +199,8 @@ func (s *Service) objectNoteStep(ctx context.Context, drv storage.StorageDriver,
 // SweepExpired processes up to limit objects whose expires_at <= now.
 // Objects with an empty ExpiryScope are fully erased via EraseObject.
 // Objects with a non-empty natural-language ExpiryScope are selectively
-// redacted in place and their ExpiresAt/ExpiryScope cleared.
+// redacted in place and their ExpiresAt/ExpiryScope cleared. The
+// placeholder entities nothing mentions any more go once, at the end.
 // Objects under an active hold are skipped cleanly until the hold is released.
 // Objects left because the key is down (ErrSealedPageNoteUnerasable)
 // count as errors and in KeyUnavailable, logged once per sweep with
@@ -217,7 +220,7 @@ func (s *Service) SweepExpired(ctx context.Context, now time.Time, limit int) (*
 	}
 	for _, obj := range expired {
 		if strings.TrimSpace(obj.ExpiryScope) == "" {
-			res, eerr := s.EraseObject(ctx, obj.ID, "ttl_expired")
+			res, eerr := s.eraseObject(ctx, obj.ID, "ttl_expired", false)
 			if eerr != nil {
 				if errors.Is(eerr, storage.ErrObjectHeld) {
 					out.SkippedHeld++
@@ -249,6 +252,12 @@ func (s *Service) SweepExpired(ctx context.Context, now time.Time, limit int) (*
 			continue
 		}
 		out.RedactedIDs = append(out.RedactedIDs, obj.ID)
+	}
+	if len(out.DeletedIDs) > 0 {
+		if _, err := sweepPlaceholders(ctx, drv); err != nil {
+			out.Errors++
+			slog.Warn("expiry sweep: placeholder entities left", "error", err)
+		}
 	}
 	// One warning per sweep for what the key being down left: the
 	// sweep runs every interval, and the objects are named at debug.

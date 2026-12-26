@@ -188,6 +188,11 @@ func (s *EntityStore) SweepOrphanPlaceholders(ctx context.Context) (int, error) 
 	}
 	defer tx.Rollback()
 
+	// Edge writers wait until the sweep commits: one storing an edge
+	// after the edges were read would name a row about to go.
+	if _, err := tx.ExecContext(ctx, `LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return 0, fmt.Errorf("sweep placeholders: lock edges: %w", err)
+	}
 	rows, err := tx.QueryContext(ctx, `SELECT slug FROM entities WHERE `+placeholderPredicate)
 	if err != nil {
 		return 0, fmt.Errorf("sweep placeholders: %w", err)

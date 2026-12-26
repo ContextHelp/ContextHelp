@@ -2,6 +2,7 @@ package federation
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io/fs"
 	"os"
@@ -268,6 +269,9 @@ func TestLocalPusher_PushesMentions(t *testing.T) {
 		CreatedAt: now, UpdatedAt: now,
 	}
 
+	// An erasure at the target sweeps alice's row just before her edge lands.
+	sweepAtTarget(t, targetPath, "alice")
+
 	pusher := NewLocalPusher("test-fed", targetPath, nil, storageutil.NewTestBlobStore(t))
 	if err := pusher.Push(context.Background(),
 		[]storage.KnowledgeObject{obj},
@@ -321,6 +325,26 @@ func TestLocalPusher_PushesMentions(t *testing.T) {
 		if ent == nil {
 			t.Errorf("entity %q missing at target — mention edge dangles", slug)
 		}
+	}
+}
+
+// sweepAtTarget makes the target database delete the entity slug as the
+// first edge naming it is stored.
+func sweepAtTarget(t *testing.T, path, slug string) {
+	t.Helper()
+	ctx := context.Background()
+	drv, err := storageutil.NewDriver("sqlite", path, storageutil.NewTestBlobStore(t))
+	if err != nil {
+		t.Fatalf("open target: %v", err)
+	}
+	defer drv.Close(ctx)
+	if err := drv.Init(ctx); err != nil {
+		t.Fatalf("init target: %v", err)
+	}
+	db := drv.(interface{ DB() *sql.DB }).DB()
+	if _, err := db.ExecContext(ctx, `CREATE TRIGGER sweep_at_target AFTER INSERT ON edges WHEN NEW.to_id = '`+slug+`'
+		BEGIN DELETE FROM entities WHERE slug = NEW.to_id; END`); err != nil {
+		t.Fatalf("create trigger: %v", err)
 	}
 }
 

@@ -13,6 +13,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/ingest"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
@@ -301,4 +302,172 @@ func TestEraseBySourceKey_RunAgainFinishes(t *testing.T) {
 	require.Empty(t, res.DeletedIDs)
 	require.Equal(t, 1, res.DeletedEntities)
 	require.True(t, res.TombstoneWritten)
+}
+
+// TestEraseBySourceKey_CutShortAmidDeletions: when a deletion fails part
+// way, the pages and the topic index hold nothing of the objects already
+// gone, which no second run could find, and the second run finishes.
+func TestEraseBySourceKey_CutShortAmidDeletions(t *testing.T) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	svc, drv, _ := newEraseTestService(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	const (
+		srcKey   = "https://example.com/records/cut"
+		sentinel = "SECRET-CUT-SENTINEL-5521"
+	)
+	for id, text := range map[string]string{"obj-root": "root", "obj-derived": sentinel, "obj-survivor": "keep me"} {
+		o := &storage.KnowledgeObject{
+			ID: id, Type: "note", RawContent: text, TextContent: text, Summaries: []string{"summary of " + text}, Status: storage.ObjectStatusActive,
+			Metadata:  map[string]any{"enrichment.structured_metadata": map[string]any{"topics": []string{"finance"}}},
+			CreatedAt: now, UpdatedAt: now,
+		}
+		if id == "obj-root" {
+			o.SourceKey = srcKey
+		}
+		require.NoError(t, drv.Objects().Create(ctx, o))
+	}
+	require.NoError(t, drv.Edges().Create(ctx, &storage.Edge{
+		ID: "cut-1", FromType: "object", FromID: "obj-derived", ToType: "object", ToID: "obj-root", EdgeType: "derives_from", CreatedAt: now,
+	}))
+	for _, id := range []string{"obj-survivor", "obj-derived"} {
+		_, err := svc.PageUpsert(ctx, "shared-entity", id)
+		require.NoError(t, err)
+	}
+	_, err := svc.BuildTopicIndex(ctx)
+	require.NoError(t, err)
+	page, err := svc.GetEntityPage(ctx, "shared-entity")
+	require.NoError(t, err)
+	require.Contains(t, page.RawContent, sentinel, "the page holds the text before the erasure")
+
+	_, err = drv.DB().ExecContext(ctx, `CREATE TRIGGER cut_short BEFORE DELETE ON objects WHEN OLD.id = 'obj-root'
+		BEGIN SELECT RAISE(ABORT, 'cut short'); END`)
+	require.NoError(t, err)
+	opts := EraseBySourceOptions{SourceKey: srcKey, Tombstone: true}
+	_, err = svc.EraseBySourceKey(ctx, opts)
+	require.ErrorContains(t, err, "cut short")
+	_, err = drv.Objects().Get(ctx, "obj-derived")
+	require.ErrorIs(t, err, storage.ErrNotFound, "the derived object went first")
+
+	page, err = svc.GetEntityPage(ctx, "shared-entity")
+	require.NoError(t, err)
+	require.NotContains(t, page.RawContent, sentinel)
+	idx, err := svc.GetTopicIndex(ctx)
+	require.NoError(t, err)
+	require.Equal(t, []string{"obj-survivor"}, idx.ObjectIDs)
+
+	_, err = drv.DB().ExecContext(ctx, `DROP TRIGGER cut_short`)
+	require.NoError(t, err)
+	res, err := svc.EraseBySourceKey(ctx, opts)
+	require.NoError(t, err)
+	require.Equal(t, []string{"obj-root"}, res.DeletedIDs)
+	require.True(t, res.TombstoneWritten)
+}
+
+// TestEraseBySourceKey_RedactsEventsAppendedMeanwhile: an event about the
+// object appended after the first redaction is reduced too.
+func TestEraseBySourceKey_RedactsEventsAppendedMeanwhile(t *testing.T) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	svc, drv, _ := newEraseTestService(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	const srcKey = "https://example.com/records/late-event"
+	require.NoError(t, drv.Objects().Create(ctx, &storage.KnowledgeObject{
+		ID: "obj-late", Type: "note", RawContent: "x", SourceKey: srcKey, Status: storage.ObjectStatusActive, CreatedAt: now, UpdatedAt: now,
+	}))
+	_, err := drv.DB().ExecContext(ctx, `CREATE TRIGGER late_event BEFORE DELETE ON objects
+		BEGIN INSERT INTO event_outbox (id, instance_id, topic, source, occurred_at, object_id, payload)
+			VALUES ('late-1', 'test', 'ctxt.runtime.object.updated', 'test', '`+now.Format(time.RFC3339Nano)+`', OLD.id, '{"tags":["late-name"]}'); END`)
+	require.NoError(t, err)
+
+	_, err = svc.EraseBySourceKey(ctx, EraseBySourceOptions{SourceKey: srcKey})
+	require.NoError(t, err)
+	var total, named int
+	require.NoError(t, drv.DB().QueryRowContext(ctx,
+		`SELECT COUNT(*), COALESCE(SUM(payload LIKE '%late-name%'), 0) FROM event_outbox WHERE topic = 'ctxt.runtime.object.updated'`).Scan(&total, &named))
+	require.Equal(t, 1, total)
+	require.Zero(t, named)
+}
+
+// sweepAsEdgesLand deletes an entity as the first edge naming it is
+// stored: what an erasure's sweep does that ran just before the edge.
+const sweepAsEdgesLand = `CREATE TRIGGER sweep_as_edges_land AFTER INSERT ON edges WHEN NEW.to_type = 'entity'
+	BEGIN DELETE FROM entities WHERE slug = REPLACE(NEW.to_id, 'ctxt://entity/', ''); END`
+
+// TestMentionWritersKeepEntitiesThroughASweep: each writer of mention
+// edges leaves the entity a sweep deleted before its edge was stored.
+func TestMentionWritersKeepEntitiesThroughASweep(t *testing.T) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	now := time.Now().UTC().Truncate(time.Second)
+	const slug = "person/in-flight"
+	u, err := uri.Parse("ctxt://entity/" + slug)
+	require.NoError(t, err)
+	obj := func() *storage.KnowledgeObject {
+		return &storage.KnowledgeObject{
+			ID: "obj-in-flight", Type: "note", RawContent: "x", TextContent: "x", Mentions: []uri.URI{*u},
+			Status: storage.ObjectStatusActive, CreatedAt: now, UpdatedAt: now,
+		}
+	}
+	for name, write := range map[string]func(*testing.T, *Service, *sqlite.Driver){
+		"fan-out": func(t *testing.T, svc *Service, drv *sqlite.Driver) {
+			svc.Cfg.FanOut = config.FanOutConfig{Entities: true}
+			require.NoError(t, drv.Objects().Create(ctx, obj()))
+			_, err := svc.FanOut(ctx, "obj-in-flight")
+			require.NoError(t, err)
+		},
+		"user mentions": func(t *testing.T, svc *Service, drv *sqlite.Driver) {
+			require.NoError(t, drv.Objects().Create(ctx, obj()))
+			require.NoError(t, svc.PersistMentionEdges(ctx, obj()))
+		},
+		"pipeline step": func(t *testing.T, _ *Service, drv *sqlite.Driver) {
+			_, err := steps.NewEntityResolverWithStores(drv.Entities(), drv.Edges()).Run(ctx, obj())
+			require.NoError(t, err)
+		},
+		"federation accept": func(t *testing.T, svc *Service, _ *sqlite.Driver) {
+			o := obj()
+			var edges []storage.Edge
+			for _, e := range storage.MentionEdges(o, o.Mentions, false, now) {
+				edges = append(edges, *e)
+			}
+			_, err := svc.FederationAccept(ctx, []storage.KnowledgeObject{*o}, edges, []storage.Entity{{
+				Slug: slug, Title: storage.MentionTitle(slug), Namespace: "person", CreatedAt: now, UpdatedAt: now,
+			}})
+			require.NoError(t, err)
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, drv, _ := newEraseTestService(t)
+			_, err := drv.DB().ExecContext(ctx, sweepAsEdgesLand)
+			require.NoError(t, err)
+			write(t, svc, drv)
+			edges, err := drv.Edges().ListTo(ctx, "entity", "ctxt://entity/"+slug)
+			require.NoError(t, err)
+			require.NotEmpty(t, edges)
+			_, err = drv.Entities().Get(ctx, slug)
+			require.NoError(t, err, "an edge names it")
+		})
+	}
+}
+
+// TestSweepExpired_SweepsPlaceholders: the names only expired objects
+// held go with them.
+func TestSweepExpired_SweepsPlaceholders(t *testing.T) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	svc, drv, _ := newEraseTestService(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	past := now.Add(-time.Hour)
+	for _, n := range []string{"one", "two"} {
+		u, err := uri.Parse("ctxt://entity/person/expired-" + n)
+		require.NoError(t, err)
+		o := &storage.KnowledgeObject{
+			ID: "obj-" + n, Type: "note", RawContent: n, Mentions: []uri.URI{*u},
+			Status: storage.ObjectStatusActive, ExpiresAt: &past, CreatedAt: now, UpdatedAt: now,
+		}
+		require.NoError(t, drv.Objects().Create(ctx, o))
+		require.NoError(t, svc.PersistMentionEdges(ctx, o))
+	}
+	res, err := svc.SweepExpired(ctx, now, 10)
+	require.NoError(t, err)
+	require.Len(t, res.DeletedIDs, 2)
+	left, err := drv.Entities().List(ctx, storage.EntityFilter{})
+	require.NoError(t, err)
+	require.Empty(t, left)
 }

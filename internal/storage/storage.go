@@ -384,8 +384,10 @@ type EntityStore interface {
 	CreateWithIdentityKey(ctx context.Context, entity *Entity, key string) error
 	// SweepOrphanPlaceholders deletes the entities that are still the
 	// placeholder EnsureMentionEntity made (thin, titled from the slug,
-	// nothing added) and that no edge names any more, whatever query or fragment the edge's
-	// URI carries. It returns how many it deleted.
+	// nothing added) and that no edge names any more, whatever query or
+	// fragment the edge's URI carries. It returns how many it deleted. A
+	// placeholder whose edge is not stored yet goes too, so a writer
+	// ensures its entities again after its edges (WriteMentionEdges).
 	SweepOrphanPlaceholders(ctx context.Context) (int, error)
 }
 

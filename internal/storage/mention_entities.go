@@ -43,9 +43,51 @@ func EnsureMentionEntity(ctx context.Context, entities EntityStore, u uri.URI, n
 	return entity, true, nil
 }
 
-// EnsureMentionEntities runs EnsureMentionEntity for each target, the
-// step every writer of mention edges takes before it writes them so no
-// edge names an entity without a row.
+// WriteMentionEdges stores the missing ones of edges, the mention edges
+// of targets, and makes sure each target's entity has a row. It returns
+// how many edges it created. The entities are ensured again once the
+// edges are stored: until then nothing names a new placeholder, and an
+// erasure's sweep (SweepOrphanPlaceholders) may delete it.
+func WriteMentionEdges(ctx context.Context, entities EntityStore, store EdgeStore, targets []uri.URI, edges []*Edge, now time.Time) (int, error) {
+	if err := EnsureMentionEntities(ctx, entities, targets, now); err != nil {
+		return 0, fmt.Errorf("ensure entities: %w", err)
+	}
+	created, err := store.CreateMissing(ctx, edges)
+	if err != nil {
+		return 0, fmt.Errorf("create edges: %w", err)
+	}
+	if err := EnsureMentionEntities(ctx, entities, targets, now); err != nil {
+		return created, fmt.Errorf("ensure entities: %w", err)
+	}
+	return created, nil
+}
+
+// RestoreEntities stores thin each of entities that has a slug and no
+// row: for a writer that stored entities before the edges naming them,
+// as WriteMentionEdges ensures its own again.
+func RestoreEntities(ctx context.Context, store EntityStore, entities []Entity) error {
+	for i := range entities {
+		ent := &entities[i]
+		if ent.Slug == "" {
+			continue
+		}
+		_, err := store.Get(ctx, ent.Slug)
+		if err == nil {
+			continue
+		}
+		if !errors.Is(err, ErrNotFound) {
+			return fmt.Errorf("look up entity %q: %w", ent.Slug, err)
+		}
+		if err := store.UpsertThin(ctx, ent); err != nil {
+			return fmt.Errorf("upsert entity %q: %w", ent.Slug, err)
+		}
+	}
+	return nil
+}
+
+// EnsureMentionEntities runs EnsureMentionEntity for each target. A
+// writer of mention edges goes through WriteMentionEdges, or runs this
+// after it wrote them, so no edge names an entity without a row.
 func EnsureMentionEntities(ctx context.Context, entities EntityStore, targets []uri.URI, now time.Time) error {
 	for _, u := range targets {
 		if _, _, err := EnsureMentionEntity(ctx, entities, u, now); err != nil {
