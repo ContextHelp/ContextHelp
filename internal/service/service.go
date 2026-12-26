@@ -3135,7 +3135,8 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 		return b.TagsMatched - a.TagsMatched
 	})
 	threshold := cfg.MinScore
-	ranked, diagnostics := partitionByThreshold(scored, threshold)
+	cut := thresholdCut(scored, threshold, matched)
+	ranked, diagnostics := partitionByThreshold(scored, threshold, cut)
 	diagnostics.CandidateCount = len(candidates)
 	semantic := vecRes.report
 	diagnostics.Semantic = &semantic
@@ -3187,6 +3188,7 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 			k:         k,
 			weights:   weights,
 			threshold: threshold,
+			cut:       cut,
 			limit:     filter.Limit,
 			kept:      limit,
 			scored:    scored,
@@ -3197,24 +3199,40 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 	return envelope, nil
 }
 
-// partitionByThreshold splits reranked results into above-threshold (kept)
-// and below-threshold (dropped), preserving the descending-score order from
-// the reranker. The returned diagnostics carry the threshold and the
-// dropped count/top score; the caller fills CandidateCount.
-func partitionByThreshold(scored []ranking.Result, threshold float64) ([]ranking.Result, SearchDiagnostics) {
+// thresholdCut reports which results min_score drops: those scoring below
+// it, and every result of a less full full-text reading than one that lost a
+// result, so a partial match never stands in for a fuller one. matched is
+// empty when a vector leg answered, and then the score alone decides.
+func thresholdCut(scored []ranking.Result, threshold float64, matched map[string]storage.FTSMatch) func(ranking.Result) bool {
+	fullestCut := storage.FTSAnyWord
+	for _, r := range scored {
+		if r.Total < threshold {
+			fullestCut = min(fullestCut, matched[r.Object.ID])
+		}
+	}
+	return func(r ranking.Result) bool {
+		return r.Total < threshold || matched[r.Object.ID] > fullestCut
+	}
+}
+
+// partitionByThreshold splits reranked results into kept and cut
+// (thresholdCut), preserving their order. The returned diagnostics carry the
+// threshold, the cut count and the best score below the threshold; the
+// caller fills CandidateCount.
+func partitionByThreshold(scored []ranking.Result, threshold float64, cut func(ranking.Result) bool) ([]ranking.Result, SearchDiagnostics) {
 	ranked := make([]ranking.Result, 0, len(scored))
 	diag := SearchDiagnostics{Threshold: threshold}
 	haveBelow := false
 	for _, r := range scored {
-		if r.Total < threshold {
-			diag.BelowThresholdCount++
-			if !haveBelow || r.Total > diag.TopBelowThresholdScore {
-				diag.TopBelowThresholdScore = r.Total
-				haveBelow = true
-			}
+		if !cut(r) {
+			ranked = append(ranked, r)
 			continue
 		}
-		ranked = append(ranked, r)
+		diag.BelowThresholdCount++
+		if r.Total < threshold && (!haveBelow || r.Total > diag.TopBelowThresholdScore) {
+			diag.TopBelowThresholdScore = r.Total
+			haveBelow = true
+		}
 	}
 	return ranked, diag
 }

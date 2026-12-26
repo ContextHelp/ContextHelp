@@ -147,8 +147,9 @@ type searchTraceInput struct {
 	k                int
 	weights          ranking.WeightConfig
 	threshold        float64
-	limit            int // caller's filter.Limit
-	kept             int // results actually returned
+	cut              func(ranking.Result) bool // what min_score drops
+	limit            int                       // caller's filter.Limit
+	kept             int                       // results actually returned
 	scored           []ranking.Result
 	ftsLeg, vecLeg   []*storage.KnowledgeObject
 }
@@ -184,7 +185,7 @@ func buildSearchTrace(in searchTraceInput) *SearchTrace {
 		tr.Mode = SearchModeFTSFallback
 		tr.VectorError = in.semantic.Detail
 	}
-	fillTraceCandidates(tr, in.scored, in.threshold, in.kept,
+	fillTraceCandidates(tr, in.scored, in.cut, in.kept,
 		recordLegHits(in.ftsLeg, "fts_score"),
 		recordLegHits(in.vecLeg, "score"))
 	return tr
@@ -226,11 +227,11 @@ func breakdownOf(r ranking.Result) ScoreBreakdown {
 	}
 }
 
-// fillTraceCandidates classifies every scored result (sorted descending by
-// total) into a stage using the same rules as the result list: below
-// threshold → cut_threshold; above threshold, past limit → cut_limit.
-// limit is the number of above-threshold results actually returned.
-func fillTraceCandidates(tr *SearchTrace, scored []ranking.Result, threshold float64, limit int, fts, vec map[string]legHit) {
+// fillTraceCandidates classifies every scored result (in result order) into
+// a stage using the same rules as the result list: cut by min_score
+// (thresholdCut) → cut_threshold; kept, past limit → cut_limit. limit is
+// the number of kept results actually returned.
+func fillTraceCandidates(tr *SearchTrace, scored []ranking.Result, cut func(ranking.Result) bool, limit int, fts, vec map[string]legHit) {
 	tr.Candidates = make([]TraceCandidate, len(scored))
 	c := &tr.Counts
 	c.FTSHits = len(fts)
@@ -266,7 +267,7 @@ func fillTraceCandidates(tr *SearchTrace, scored []ranking.Result, threshold flo
 			c.FTSOnly++
 		}
 		switch {
-		case r.Total < threshold:
+		case cut(r):
 			tc.Stage = TraceStageCutThreshold
 			c.CutThreshold++
 		case kept < limit:
