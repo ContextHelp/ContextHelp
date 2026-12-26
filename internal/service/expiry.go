@@ -298,7 +298,7 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 	if obj.Metadata == nil {
 		obj.Metadata = map[string]any{}
 	}
-	obj.Metadata["expiry_redacted_at"] = now.Format(time.RFC3339)
+	obj.Metadata[storage.ExpiryRedactedAtMeta] = now.Format(time.RFC3339)
 	obj.Metadata["expiry_redacted_scope"] = scope
 
 	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.expiry", obj.ID, events.ObjectUpdatedPayload{
