@@ -147,10 +147,18 @@ type options struct {
 	profiles                 *config.ProfileConfig
 	writable                 bool
 	keyProvider              keys.Provider
+	looseSharing             bool
 }
 
 // Option configures Start.
 type Option func(*options)
+
+// WithLooseSharing serves with strict sharing off, as a release build
+// does: the backstop strips what it catches instead of refusing the
+// response.
+func WithLooseSharing() Option {
+	return func(o *options) { o.looseSharing = true }
+}
 
 // WithKeys makes the instance protected (server.access: protected)
 // behind key-backed principals: the seeded owner (admin) and two
@@ -341,7 +349,7 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Server {
 		Warnings:      io.Discard,
 		// A test instance refuses a response the backstop would strip:
 		// a leak is a failure, never a quietly cleaned body.
-		StrictSharing:   true,
+		StrictSharing:   !o.looseSharing,
 		Authority:       o.authority,
 		ContentProvider: o.content,
 		KeyProvider:     o.keyProvider,

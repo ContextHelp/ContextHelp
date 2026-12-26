@@ -266,7 +266,7 @@ func (s *Service) Viewers() *sharing.Resolver { return s.viewers }
 // the system (pipeline, jobs, housekeeping, the CLI at the owner's
 // terminal) attach sharing.Unrestricted to their context, and say so.
 func (s *Service) Store(ctx context.Context) storage.StorageDriver {
-	return sharing.Scoped(ctx, s.store, s.provenance)
+	return sharing.Scoped(ctx, s.store, s.provenance, sharing.WithPreviewBytes(s.previewBytes()))
 }
 
 // Outbox is the instance's event outbox (ADR-075 §4), or nil when the
@@ -1060,7 +1060,10 @@ func (s *Service) PersistMentionEdges(ctx context.Context, obj *storage.Knowledg
 // GetObject retrieves a knowledge object by ID.
 // Externalized content comes back whole (see resolveContent).
 func (s *Service) GetObject(ctx context.Context, id string) (*storage.KnowledgeObject, error) {
-	obj, err := s.Store(ctx).Objects().Get(ctx, id)
+	// A restricted viewer's content is read, and masked, inside the
+	// scoped read: nothing below may add stored content to what it
+	// returns. resolveContent is for the owner, whose read is unrendered.
+	obj, err := s.Store(ctx).Objects().Get(sharing.WithWholeContent(ctx), id)
 	if err != nil {
 		return nil, err
 	}

@@ -81,6 +81,7 @@ type options struct {
 	authority *bosaccess.Peer
 	stewards  bool
 	embed     *http.Client
+	loose     bool
 }
 
 // WithAuthority gives the instance the access state of an external
@@ -94,6 +95,12 @@ func WithAuthority(p *bosaccess.Peer) Option {
 // resolves to its own provider instead of the stub.
 func WithEmbeddingHTTPClient(c *http.Client) Option {
 	return func(o *options) { o.embed = c }
+}
+
+// WithLooseSharing serves the fixture with strict sharing off
+// (dpkmstest.WithLooseSharing).
+func WithLooseSharing() Option {
+	return func(o *options) { o.loose = true }
 }
 
 // WithoutHiddenFor seeds only what principal (by name: "colleague",
@@ -163,6 +170,9 @@ func Start(t testing.TB, driver storage.StorageDriver, opts ...Option) *Fixture 
 	}
 	if o.embed != nil {
 		dopts = append(dopts, dpkmstest.WithEmbeddingHTTPClient(o.embed))
+	}
+	if o.loose {
+		dopts = append(dopts, dpkmstest.WithLooseSharing())
 	}
 	var stewards *stewardAuth
 	if o.stewards {

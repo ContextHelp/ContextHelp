@@ -26,7 +26,7 @@ import (
 const (
 	storedHeadMail  = "head.stored@acme.example"
 	storedTailMail  = "tail.stored@acme.example"
-	storedTailTel   = "+44 20 7946 0111"
+	storedTailTel   = maskPhone
 	storedSplitMail = "straddle.stored@acme.example"
 	storedBinMail   = "binary.stored@acme.example"
 
@@ -88,7 +88,7 @@ func storedObject(t *testing.T, f *Fixture, id, raw, text string) string {
 func seedStored(t *testing.T, opts ...Option) *storedFixture {
 	t.Helper()
 	f := &storedFixture{Fixture: Start(t, storageutil.NewTestDriver(t), opts...)}
-	split := strings.Repeat("x ", (storedThreshold-10)/2) + " " + storedSplitMail + " trailing words"
+	split := strings.Repeat("x ", (storedThreshold-20)/2) + " " + storedSplitMail + " trailing words"
 	for _, o := range []struct{ id, raw, text string }{
 		{storedTail, storedBody("nobody", storedTailMail), ""},
 		{storedHead, storedBody(storedHeadMail, storedTailMail), ""},
@@ -99,6 +99,8 @@ func seedStored(t *testing.T, opts ...Option) *storedFixture {
 		f.keys = append(f.keys, storedObject(t, f.Fixture, o.id, o.raw, o.text))
 	}
 	p := maskPolicy("stored-mask", sharing.RedactCategory)
+	p.Capabilities.Search = []string{sharing.SearchFTS, sharing.SearchVector, sharing.SearchRSQL, sharing.SearchGraph}
+	p.Capabilities.Entities, p.Capabilities.MCP = true, true
 	f.reader = storedPrincipal(t, f.Fixture, "prn_leak_stored_reader", authn.RoleReader, p)
 	p.Name = "stored-mask-writer"
 	f.writer = storedPrincipal(t, f.Fixture, "prn_leak_stored_writer", authn.RoleWriter, p)
