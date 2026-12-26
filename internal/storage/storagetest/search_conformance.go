@@ -228,6 +228,8 @@ func searchFTSAnyWord(t *testing.T, drv storage.StorageDriver) {
 		"ftsa-tower":  "the eiffel tower was finished in 1889",
 		"ftsa-museum": "the louvre keeps the mona lisa",
 		"ftsa-part":   "pallet wrap NT-ERR-GAP",
+		"ftsa-either": "rent or deposit",
+		"ftsa-both":   "rent and deposit",
 	} {
 		if err := drv.Objects().Create(ctx, searchFixtureObject(id, "note", text)); err != nil {
 			t.Fatalf("seed %s: %v", id, err)
@@ -240,7 +242,11 @@ func searchFTSAnyWord(t *testing.T, drv storage.StorageDriver) {
 	}{
 		{"eiffel louvre", false, nil},
 		{"eiffel louvre", true, []string{"ftsa-museum", "ftsa-tower"}},
+		// "or" is a word on every driver, never an operator.
 		{"eiffel or louvre", false, nil},
+		{"rent or deposit", false, []string{"ftsa-either"}},
+		{"OR", false, []string{"ftsa-either"}},
+		{"eiffel or zqxjkv", true, []string{"ftsa-either", "ftsa-tower"}},
 		{"NT-ERR-MAP zqxjkv", true, nil},
 		{"NT-ERR-GAP zqxjkv", true, []string{"ftsa-part"}},
 	} {

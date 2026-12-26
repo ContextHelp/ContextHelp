@@ -21,7 +21,7 @@ func TestForPostgresAny(t *testing.T) {
 	cases := map[string]string{
 		"eiffel tower":       "eiffel or tower",
 		"QX-7731-C manifest": "QX 7731 C or manifest",
-		"x OR y":             "x or y",
+		"x OR y":             `x or "OR" or y`,
 		"":                   "",
 	}
 	for in, want := range cases {
@@ -31,10 +31,10 @@ func TestForPostgresAny(t *testing.T) {
 	}
 }
 
-// websearch_to_tsquery reads a bare "or" as its operator, which SQLite's
-// quoted form never does: the all-words form must not carry it.
-func TestForPostgresDropsOperatorWord(t *testing.T) {
-	if got := ForPostgres("rent or deposit"); got != "rent deposit" {
-		t.Errorf("ForPostgres = %q, want %q", got, "rent deposit")
+// websearch_to_tsquery reads a bare "or" as its operator and a quoted one
+// as the word, which is how SQLite's quoted form reads it.
+func TestForPostgresQuotesOperatorWord(t *testing.T) {
+	if got, want := ForPostgres("rent or deposit"), `rent "or" deposit`; got != want {
+		t.Errorf("ForPostgres = %q, want %q", got, want)
 	}
 }
