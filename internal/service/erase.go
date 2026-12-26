@@ -63,7 +63,8 @@ type EraseResult struct {
 // error wrapping storage.ErrObjectHeld is returned. So is the set note
 // rule (eraseNotesFirst): while a sealed note the key cannot name is
 // stored, nothing is deleted and ErrSealedPageNoteUnerasable is
-// returned.
+// returned. One failure comes after the deletion: ErrErasureIncomplete,
+// with the result, when a page written meanwhile cannot be scrubbed.
 //
 // The set notes are the owner's: only the owner's erasure (the system's
 // and an obligation's included, which run as the owner) has the set
@@ -144,9 +145,9 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 
-	if err := s.scrubLate(ctx, drv, closureOrder, closureSet, res); err != nil {
-		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
-	}
+	// The objects are gone: what fails from here on is reported once the
+	// source is tombstoned and the erasure is on record.
+	late := s.scrubLate(ctx, drv, closureOrder, closureSet, res)
 	if res.DeletedEntities, err = sweepPlaceholders(ctx, drv); err != nil {
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
@@ -158,7 +159,10 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		res.TombstoneWritten = true
 	}
 
-	s.logErasureAudit(ctx, opts, res)
+	s.logErasureAudit(ctx, opts, res, late != nil)
+	if late != nil {
+		return res, fmt.Errorf("erase by source %q: %w", sourceKey, late)
+	}
 	return res, nil
 }
 
@@ -185,26 +189,63 @@ func (s *Service) scrubReferences(ctx context.Context, drv storage.StorageDriver
 	return nil
 }
 
+// ErrErasureIncomplete is returned when the objects of an erasure are
+// deleted but something written about them meanwhile could not be
+// scrubbed; the error is an *ErasureIncompleteError.
+var ErrErasureIncomplete = errors.New("objects erased, but text about them may remain")
+
+// ErasureIncompleteError is ErrErasureIncomplete with what was left.
+type ErasureIncompleteError struct {
+	// Pages are the ids of the entity pages left. A second run cannot
+	// find them: nothing leads to them once the objects are gone.
+	Pages []string
+	// Reasons say what failed, one entry each.
+	Reasons []string
+}
+
+func (e *ErasureIncompleteError) Error() string {
+	return ErrErasureIncomplete.Error() + ": " + strings.Join(e.Reasons, "; ")
+}
+
+// Unwrap makes the error match ErrErasureIncomplete.
+func (e *ErasureIncompleteError) Unwrap() error { return ErrErasureIncomplete }
+
 // scrubLate repeats redactEvents and scrubReferences once the objects
 // are gone, for what was written about them between the first pass and
 // the deletion: an event, a page or a topic index built from one. A page
-// found now meets the checks of the first pass, and one that is held or
-// the authority's fails the erasure rather than keep the text unreported.
+// that is held or that the caller may not rewrite is left and named in
+// the error, always an ErrErasureIncomplete and never the hold's own:
+// that one says nothing was deleted.
 func (s *Service) scrubLate(ctx context.Context, drv storage.StorageDriver, order []string, erased map[string]bool, res *EraseResult) error {
+	left := &ErasureIncompleteError{}
 	if err := s.redactEvents(ctx, order); err != nil {
-		return err
+		left.Reasons = append(left.Reasons, "events: "+err.Error())
 	}
 	pages, err := findAffectedEntityPages(ctx, drv.Objects(), erased)
 	if err != nil {
-		return fmt.Errorf("find entity pages: %w", err)
+		left.Reasons = append(left.Reasons, "find entity pages: "+err.Error())
 	}
-	if err := s.refuseAuthorityPages(ctx, pages); err != nil {
-		return err
+	free := make([]*storage.KnowledgeObject, 0, len(pages))
+	for _, p := range pages {
+		one := []*storage.KnowledgeObject{p}
+		err := s.refuseAuthorityPages(ctx, one)
+		if err == nil {
+			err = checkClosureHolds(ctx, drv.Holds(), nil, one)
+		}
+		if err != nil {
+			left.Pages = append(left.Pages, p.ID)
+			left.Reasons = append(left.Reasons, "entity page "+p.ID+": "+err.Error())
+			continue
+		}
+		free = append(free, p)
 	}
-	if err := checkClosureHolds(ctx, drv.Holds(), nil, pages); err != nil {
-		return err
+	if err := s.scrubReferences(ctx, drv, free, erased, res); err != nil {
+		left.Reasons = append(left.Reasons, err.Error())
 	}
-	return s.scrubReferences(ctx, drv, pages, erased, res)
+	if len(left.Reasons) > 0 {
+		return left
+	}
+	return nil
 }
 
 // redactEvents reduces the outbox events of the erased objects to their
@@ -603,7 +644,7 @@ func (s *Service) scrubTopicIndexForErasure(ctx context.Context, drv storage.Sto
 	return true, nil
 }
 
-func (s *Service) logErasureAudit(ctx context.Context, opts EraseBySourceOptions, res *EraseResult) {
+func (s *Service) logErasureAudit(ctx context.Context, opts EraseBySourceOptions, res *EraseResult, incomplete bool) {
 	auditStore := s.Store(ctx).AuditLog()
 	if auditStore == nil {
 		return
@@ -632,6 +673,7 @@ func (s *Service) logErasureAudit(ctx context.Context, opts EraseBySourceOptions
 			"page_notes_deleted":   res.PageNotesDeleted,
 			"deleted_entities":     res.DeletedEntities,
 			"obligation_id":        opts.ObligationID,
+			"incomplete":           incomplete,
 		},
 		CreatedAt: time.Now().UTC(),
 	}

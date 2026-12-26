@@ -328,6 +328,43 @@ func TestLocalPusher_PushesMentions(t *testing.T) {
 	}
 }
 
+// TestLocalPusher_StoresNoNameOfAnErasedSource: the target refuses the
+// object of a source erased there, and keeps no name only it holds.
+func TestLocalPusher_StoresNoNameOfAnErasedSource(t *testing.T) {
+	ctx := context.Background()
+	_, target := newTestDB(t)
+	open := func() storage.StorageDriver {
+		drv, err := storageutil.NewDriver("sqlite", target, storageutil.NewTestBlobStore(t))
+		if err != nil {
+			t.Fatalf("open target: %v", err)
+		}
+		if err := drv.Init(ctx); err != nil {
+			t.Fatalf("init target: %v", err)
+		}
+		return drv
+	}
+	drv := open()
+	if err := drv.Tombstones().Put(ctx, &storage.ErasureTombstone{SourceKey: "src-erased", Source: "test"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := drv.Close(ctx); err != nil {
+		t.Fatal(err)
+	}
+	obj := makeObject("obj-erased", "hash-erased")
+	obj.SourceKey = "src-erased"
+	edge := storage.Edge{ID: "edge-erased", FromType: "object", FromID: obj.ID, ToType: "entity", ToID: "jane", EdgeType: "mentions", CreatedAt: obj.CreatedAt}
+	err := NewLocalPusher("test-fed", target, nil, storageutil.NewTestBlobStore(t)).Push(ctx,
+		[]storage.KnowledgeObject{obj}, []storage.Edge{edge}, []storage.Entity{{Slug: "jane", Title: "Jane", Namespace: "person"}})
+	if !errors.Is(err, storage.ErrSourceErased) {
+		t.Fatalf("Push = %v, want ErrSourceErased", err)
+	}
+	drv = open()
+	defer drv.Close(ctx)
+	if _, err := drv.Entities().Get(ctx, "jane"); !errors.Is(err, storage.ErrNotFound) {
+		t.Errorf("Get(jane) = %v, want ErrNotFound", err)
+	}
+}
+
 // sweepAtTarget makes the target database delete the entity slug as the
 // first edge naming it is stored.
 func sweepAtTarget(t *testing.T, path, slug string) {

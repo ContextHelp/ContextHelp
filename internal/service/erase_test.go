@@ -527,3 +527,99 @@ func TestErase_ScrubsWhatIsRebuiltMeanwhile(t *testing.T) {
 		})
 	}
 }
+
+// TestFederationAccept_StoresNoNameOfAnErasedSource: of a batch with an
+// erased source's object, only the names another object holds are kept.
+func TestFederationAccept_StoresNoNameOfAnErasedSource(t *testing.T) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	svc, drv, _ := newEraseTestService(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	require.NoError(t, drv.Tombstones().Put(ctx, &storage.ErasureTombstone{SourceKey: "src-erased", Source: "test"}))
+	var objects []storage.KnowledgeObject
+	var edges []storage.Edge
+	var entities []storage.Entity
+	for _, n := range []string{"kept", "erased"} {
+		u, err := uri.Parse("ctxt://entity/person/" + n)
+		require.NoError(t, err)
+		o := storage.KnowledgeObject{ID: "obj-" + n, Type: "note", RawContent: n, SourceKey: "src-" + n, Status: storage.ObjectStatusActive, CreatedAt: now, UpdatedAt: now}
+		objects = append(objects, o)
+		edges = append(edges, *storage.MentionEdges(&o, []uri.URI{*u}, false, now)[0])
+		entities = append(entities, storage.Entity{Slug: "person/" + n, Title: n, Namespace: "person", CreatedAt: now, UpdatedAt: now})
+	}
+	_, err := svc.FederationAccept(ctx, objects, edges, entities)
+	require.ErrorIs(t, err, storage.ErrSourceErased)
+	_, err = drv.Entities().Get(ctx, "person/kept")
+	require.NoError(t, err)
+	_, err = drv.Entities().Get(ctx, "person/erased")
+	require.ErrorIs(t, err, storage.ErrNotFound)
+}
+
+// TestErase_PageHeldMeanwhile: a page put on hold while the objects are
+// deleted is left and named, never reported as a hold that stopped the
+// erasure, and the rest of the erasure is finished.
+func TestErase_PageHeldMeanwhile(t *testing.T) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	const srcKey = "https://example.com/records/held-late"
+	setup := func(t *testing.T, expires *time.Time) (*Service, *sqlite.Driver, string) {
+		svc, drv, _ := newEraseTestService(t)
+		now := time.Now().UTC().Truncate(time.Second)
+		u, err := uri.Parse("ctxt://entity/person/late-orphan")
+		require.NoError(t, err)
+		o := &storage.KnowledgeObject{
+			ID: "obj-erased", Type: "note", RawContent: "secret", TextContent: "secret", SourceKey: srcKey, Mentions: []uri.URI{*u},
+			Status: storage.ObjectStatusActive, ExpiresAt: expires, CreatedAt: now, UpdatedAt: now,
+		}
+		require.NoError(t, drv.Objects().Create(ctx, o))
+		require.NoError(t, svc.PersistMentionEdges(ctx, o))
+		require.NoError(t, drv.Objects().Create(ctx, &storage.KnowledgeObject{
+			ID: "obj-survivor", Type: "note", RawContent: "keep", TextContent: "keep", Status: storage.ObjectStatusActive, CreatedAt: now, UpdatedAt: now,
+		}))
+		for _, id := range []string{"obj-survivor", "obj-erased"} {
+			_, err := svc.PageUpsert(ctx, "shared-entity", id)
+			require.NoError(t, err)
+		}
+		page, err := svc.GetEntityPage(ctx, "shared-entity")
+		require.NoError(t, err)
+		for _, q := range []string{
+			`CREATE TABLE rebuilt AS SELECT id, raw_content, text_content, metadata FROM objects WHERE id = '` + page.ID + `'`,
+			`CREATE TRIGGER held_meanwhile BEFORE DELETE ON objects WHEN OLD.id = 'obj-erased' BEGIN
+				UPDATE objects SET (raw_content, text_content, metadata) = (SELECT raw_content, text_content, metadata FROM rebuilt) WHERE id = '` + page.ID + `';
+				INSERT INTO object_holds (object_id, hold_id, source, reason, placed_by, placed_at)
+					VALUES ('` + page.ID + `', 'late', 'test', 'audit', 'test', '` + now.Format(time.RFC3339) + `'); END`,
+		} {
+			_, err = drv.DB().ExecContext(ctx, q)
+			require.NoError(t, err)
+		}
+		return svc, drv, page.ID
+	}
+	orphanGone := func(t *testing.T, drv *sqlite.Driver) {
+		_, err := drv.Entities().Get(ctx, "person/late-orphan")
+		require.ErrorIs(t, err, storage.ErrNotFound)
+	}
+	t.Run("by source key", func(t *testing.T) {
+		svc, drv, page := setup(t, nil)
+		res, err := svc.EraseBySourceKey(ctx, EraseBySourceOptions{SourceKey: srcKey, Tombstone: true})
+		require.ErrorIs(t, err, ErrErasureIncomplete)
+		require.NotErrorIs(t, err, storage.ErrObjectHeld)
+		require.ErrorContains(t, err, page)
+		require.Equal(t, []string{"obj-erased"}, res.DeletedIDs)
+		erased, err := drv.Tombstones().Exists(ctx, srcKey)
+		require.NoError(t, err)
+		require.True(t, erased)
+		entries, _, err := drv.AuditLog().List(ctx, storage.AuditFilter{EventType: "object.erased"})
+		require.NoError(t, err)
+		require.Len(t, entries, 1)
+		require.Equal(t, true, entries[0].Payload["incomplete"])
+		orphanGone(t, drv)
+	})
+	t.Run("by expiry", func(t *testing.T) {
+		past := time.Now().Add(-time.Hour)
+		svc, drv, _ := setup(t, &past)
+		res, err := svc.SweepExpired(ctx, time.Now(), 10)
+		require.NoError(t, err)
+		require.Equal(t, 1, res.Errors)
+		require.Zero(t, res.SkippedHeld)
+		require.Equal(t, []string{"obj-erased"}, res.DeletedIDs)
+		orphanGone(t, drv)
+	})
+}

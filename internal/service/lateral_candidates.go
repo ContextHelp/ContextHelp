@@ -362,6 +362,10 @@ func (s *Service) referToEntity(ctx context.Context, req LateralCandidateRequest
 		}
 		return nil, fmt.Errorf("refers_to_canonical edge: %w", err)
 	}
+	// An erasure's sweep may have deleted ent before the edge named it.
+	if err := storage.RestoreEntities(ctx, s.Store(ctx).Entities(), []storage.Entity{*ent}); err != nil {
+		return nil, fmt.Errorf("refers_to_canonical edge: %w", err)
+	}
 	return &LateralCandidateResult{Edge: edgeRefersToCanonical}, nil
 }
 

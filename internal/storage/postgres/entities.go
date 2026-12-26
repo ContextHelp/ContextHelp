@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/lib/pq"
@@ -180,31 +181,26 @@ const placeholderPredicate = `content_status = 'thin' AND COALESCE(description, 
 	AND COALESCE(aliases::text, '') IN ('', 'null', '[]') AND COALESCE(metadata::text, '') IN ('', 'null', '{}')
 	AND version_hash = '' AND registry_url = '' AND COALESCE(identity_key, '') = ''`
 
-// SweepOrphanPlaceholders implements storage.EntityStore.
+// SweepOrphanPlaceholders implements storage.EntityStore. It looks for
+// orphans without a lock and deletes them in short transactions, each
+// checking again: a capture may have named one since.
 func (s *EntityStore) SweepOrphanPlaceholders(ctx context.Context) (int, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("sweep placeholders: begin tx: %w", err)
-	}
-	defer tx.Rollback()
-
-	// Edge writers wait until the sweep commits: one storing an edge
-	// after the edges were read would name a row about to go.
-	if _, err := tx.ExecContext(ctx, `LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE`); err != nil {
-		return 0, fmt.Errorf("sweep placeholders: lock edges: %w", err)
-	}
-	rows, err := tx.QueryContext(ctx, `SELECT slug FROM entities WHERE `+placeholderPredicate)
+	rows, err := s.db.QueryContext(ctx, `SELECT slug, title FROM entities WHERE `+placeholderPredicate)
 	if err != nil {
 		return 0, fmt.Errorf("sweep placeholders: %w", err)
 	}
-	slugs, err := rowscan.All(rows, scanNamespace)
+	found, err := rowscan.All(rows, func(r *sql.Rows) (e [2]string, err error) { return e, r.Scan(&e[0], &e[1]) })
 	if err != nil {
 		return 0, fmt.Errorf("sweep placeholders: %w", err)
 	}
-	if len(slugs) == 0 {
+	if len(found) == 0 {
 		return 0, nil
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT to_id FROM edges WHERE to_type = 'entity'
+	titles := make(map[string]string, len(found))
+	for _, e := range found {
+		titles[e[0]] = e[1]
+	}
+	rows, err = s.db.QueryContext(ctx, `SELECT to_id FROM edges WHERE to_type = 'entity'
 		UNION SELECT from_id FROM edges WHERE from_type = 'entity'`)
 	if err != nil {
 		return 0, fmt.Errorf("sweep placeholders: edges: %w", err)
@@ -213,32 +209,58 @@ func (s *EntityStore) SweepOrphanPlaceholders(ctx context.Context) (int, error) 
 	if err != nil {
 		return 0, fmt.Errorf("sweep placeholders: edges: %w", err)
 	}
-	named := make(map[string]bool, len(nodes))
-	for _, n := range nodes {
-		named[n] = true
-		named[storage.MentionTargetSlug(n)] = true
-	}
 	deleted := 0
-	for _, slug := range slugs {
-		if named[slug] {
-			continue
-		}
-		// #nosec G202 -- placeholderPredicate is a constant; values are bound.
-		res, err := tx.ExecContext(ctx, `DELETE FROM entities WHERE slug = $1 AND title = $2 AND `+placeholderPredicate,
-			slug, storage.MentionTitle(slug))
+	for batch := range slices.Chunk(storage.UnnamedPlaceholders(titles, nodes), sweepBatch) {
+		n, err := s.deleteUnnamed(ctx, batch)
+		deleted += n
 		if err != nil {
-			return 0, fmt.Errorf("sweep placeholders: delete: %w", err)
+			return deleted, fmt.Errorf("sweep placeholders: %w", err)
 		}
-		n, err := res.RowsAffected()
-		if err != nil {
-			return 0, fmt.Errorf("sweep placeholders: delete: %w", err)
-		}
-		deleted += int(n)
-	}
-	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("sweep placeholders: commit: %w", err)
 	}
 	return deleted, nil
+}
+
+// sweepBatch is how many placeholders one transaction of the sweep
+// deletes: edge writers wait for it.
+const sweepBatch = 500
+
+// deleteUnnamed deletes the slugs that are still placeholders no edge
+// names, in one transaction.
+func (s *EntityStore) deleteUnnamed(ctx context.Context, slugs []string) (int, error) {
+	titles, nodes := make([]string, len(slugs)), make([]string, len(slugs))
+	for i, slug := range slugs {
+		titles[i], nodes[i] = storage.MentionTitle(slug), storage.EntityMentionURI(slug)
+	}
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
+	// Edge writers wait until this commits: one storing an edge after the
+	// edges were read would name a row about to go.
+	if _, err := tx.ExecContext(ctx, `LOCK TABLE edges IN SHARE ROW EXCLUSIVE MODE`); err != nil {
+		return 0, fmt.Errorf("lock edges: %w", err)
+	}
+	// #nosec G202 -- placeholderPredicate is a constant; values are bound.
+	res, err := tx.ExecContext(ctx, `WITH named AS MATERIALIZED (
+			SELECT split_part(split_part(to_id, '#', 1), '?', 1) AS id FROM edges WHERE to_type = 'entity'
+			UNION SELECT split_part(split_part(from_id, '#', 1), '?', 1) FROM edges WHERE from_type = 'entity'
+		)
+		DELETE FROM entities USING unnest($1::text[], $2::text[], $3::text[]) AS c(c_slug, c_title, c_node)
+		WHERE slug = c_slug AND title = c_title AND `+placeholderPredicate+`
+		AND c_slug NOT IN (SELECT id FROM named) AND c_node NOT IN (SELECT id FROM named)`,
+		pq.Array(slugs), pq.Array(titles), pq.Array(nodes))
+	if err != nil {
+		return 0, fmt.Errorf("delete: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return 0, fmt.Errorf("delete: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("commit: %w", err)
+	}
+	return int(n), nil
 }
 
 // Namespaces returns each distinct namespace of the stored entities
