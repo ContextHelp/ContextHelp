@@ -35,12 +35,12 @@ On REST, `+` is the required marker and is read raw: `?tagged=+a,b` and `?tagged
 
 ### Ranking
 
-Results matching more of the listed tags rank first: every listed tag an object carries counts one, whether it is required (`+`) or plain. An object matching 3 tags always ranks above one matching 2, which ranks above one matching 1, whichever tags they are.
+Results matching more of the listed tags rank higher: every listed tag an object carries counts one, whether it is required (`+`) or plain. An object matching 3 tags ranks above one matching 2, which ranks above one matching 1, whichever tags they are. In `list` and `compose` this always holds. In `find`, when full text answers alone, it holds among results that match the query equally fully.
 
 | Command | Order |
 |---|---|
 | `list`, `compose` | tags matched (more first), then the usual sort (`--sort`, `--dir`, created newest first by default), then id; `--start`/`--limit` page that order and `total` counts every match |
-| `find` | full-text-only results first by [how fully they match the query](search-retrieval.md#how-full-text-reads-your-query); then tags matched (more first), then relevance. The count is a tier, not a score bonus: relevance scores are unchanged, `--min-score` reads relevance alone, and `--explain` shows the count as `tags_matched` per result |
+| `find` | tags matched (more first), then relevance. When full text answers alone (`--fts`, or a semantic search that can't run), [how fully a result matches the query](search-retrieval.md#how-full-text-reads-your-query) comes before both. The count is a tier, not a score bonus: relevance scores are unchanged, `--min-score` reads relevance alone, and `--explain` shows the count as `tags_matched` per result |
 
 The required tags always match, so beside them only the plain tags differentiate; with no `+` tag every listed tag does. A single tag, or a list of `+` tags only, cannot reorder anything.
 

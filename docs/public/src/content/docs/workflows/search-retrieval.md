@@ -102,6 +102,38 @@ Details: [`search-graph.md`](./search-graph.md)
 
 Use structured filters to produce a bounded input set before running `ctxt compose`.
 
+## How full text reads your query
+
+You can type a question or a few keywords. Question and grammar words ("what", "the", "de", "der") are set aside; the rest are content words. Full-text results come in this order:
+
+1. Objects holding every word of the query.
+2. Objects holding every content word.
+3. Objects holding any content word.
+
+An object is never returned for sharing only grammar words with your query, and an object from a later step never goes above one from an earlier step. Tags selected with `--tagged` order results within a step. A query made only of grammar words ("what is it") needs all of them.
+
+Which words are set aside:
+
+- Common articles and prepositions of French, Spanish, German, Italian, Portuguese and Arabic (`de`, `du`, `la`, `les`, `der`, `el`, `il`, …), and an elided article (`l'`, `d'`, `qu'`).
+- The other grammar words of one language: the one the query is clearly written in, English when unsure (`or`, `our`, `he`, `she`, `his` and `her` among them). A short query may not be clear: "die Miete" keeps "die", while "die Kündigung" reads as German.
+- Words typed in capitals (`IT`, `MIT`, the `D` in `vitamin D`) and a letter in brackets (`(a)`) are always content. `I` and `A` alone are not.
+
+In lower case, a word that is also grammar is set aside, even where you meant something else by it: `it` in `it policy`, `un` in `un sanctions`, `du` in `du command`, `des` in `des encryption`, `ein` in `ein number`, `or` in `prix de l'or`. Objects holding every word still come first; after them come those holding only the other words. Type an acronym in capitals (`UN`, `DU`, `DES`, `EIN`) to keep it.
+
+Two things stay exact:
+
+- A code or reference written without spaces (`QX-7731-A`, `4.2(b)`, `refresh-token`) keeps its parts together in steps 2 and 3. In step 1, as typed, the parts may be anywhere in the object.
+- A query holding double quotes or `« »` needs every word. It is not a phrase search: the words may appear in any order.
+
+In the default hybrid mode, step 3 applies only when the semantic half can't run. When it runs, two things follow:
+
+- A question that full text alone would answer through some of its words can be missed, if semantic search ranks it low.
+- Objects not embedded yet (during an embedding backfill, for example) are found by full text only when they hold every content word of the query.
+
+Words are not stemmed, so "settle" does not match "settled".
+
+`ctxt content --query` selects what to generate from, so it reads step 1 only: every word.
+
 ## Outputs to validate
 
 - Result relevance for top results

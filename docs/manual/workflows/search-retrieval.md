@@ -112,10 +112,10 @@ An object is never returned for sharing only grammar words with your query, and 
 Which words are set aside:
 
 - Common articles and prepositions of French, Spanish, German, Italian, Portuguese and Arabic (`de`, `du`, `la`, `les`, `der`, `el`, `il`, …), and an elided article (`l'`, `d'`, `qu'`).
-- The other grammar words of one language: the one the query is clearly written in, English when unsure. A short query may not be clear: "die Miete" keeps "die", while "die Kündigung" reads as German.
+- The other grammar words of one language: the one the query is clearly written in, English when unsure (`or`, `our`, `he`, `she`, `his` and `her` among them). A short query may not be clear: "die Miete" keeps "die", while "die Kündigung" reads as German.
 - Words typed in capitals (`IT`, `MIT`, the `D` in `vitamin D`) and a letter in brackets (`(a)`) are always content. `I` and `A` alone are not.
 
-In lower case, a word that is also grammar is set aside (`it` in `it policy`): objects holding both words come first, then those holding `policy`.
+In lower case, a word that is also grammar is set aside, even where you meant something else by it: `it` in `it policy`, `un` in `un sanctions`, `du` in `du command`, `des` in `des encryption`, `ein` in `ein number`, `or` in `prix de l'or`. Objects holding every word still come first; after them come those holding only the other words. Type an acronym in capitals (`UN`, `DU`, `DES`, `EIN`) to keep it.
 
 Two things stay exact:
 
