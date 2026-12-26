@@ -151,10 +151,12 @@ func (s *Service) contentCandidates(ctx context.Context, req content.Request) ([
 	}
 	rank := map[string]int{}
 	if sc.Query != "" {
-		hits, err := s.FindByTextFiltered(ctx, sc.Query, storage.ObjectFilter{
+		// Every word is required: the query selects what is generated
+		// from, so it never relaxes as a search does.
+		hits, err := tieredByTags(ctx, sc.Query, storage.ObjectFilter{
 			Tags: filter.Tags, Mention: filter.Mention, After: filter.After, Before: filter.Before,
 			Limit: contentCandidateCap,
-		})
+		}, s.Store(ctx).Objects().FTSSearch)
 		if err != nil {
 			return nil, fmt.Errorf("scope.query: %w", err)
 		}

@@ -142,6 +142,14 @@ func restrictedConfMaskedPII(t *testing.T, drv storage.StorageDriver, viewer sco
 		if n := nodeAware(masked, q); n != 0 {
 			t.Errorf("FTSSearchNodeAware(%q) = %d results for a viewer masking it, want none", q, n)
 		}
+		// Any-word matching reads the same masked index.
+		objs, err := storage.ScopedDriver(masked, drv).Objects().FTSSearch(ctx, q+" zqxjkv", storage.ObjectFilter{Limit: 10, FTSAny: true})
+		if err != nil {
+			t.Fatalf("FTSSearch any(%q): %v", q, err)
+		}
+		if len(objs) != 0 {
+			t.Errorf("FTSSearch any(%q) = %v for a viewer masking it, want nothing", q, rvObjectIDs(objs))
+		}
 	}
 
 	emailOnly := viewer

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -82,6 +83,12 @@ func RunSearchConformance(t *testing.T, drv storage.StorageDriver, caps SearchCa
 		searchFTSRankOrder(t, drv)
 	})
 
+	t.Run("FTSAnyWord", func(t *testing.T) {
+		if !caps.FTS {
+			t.Skip("driver declares no FTS")
+		}
+		searchFTSAnyWord(t, drv)
+	})
 	t.Run("FTSHostileInput", func(t *testing.T) {
 		if !caps.FTS {
 			t.Skip("PARITY GAP: driver declares FTS=false — sanitizer contract unverified")
@@ -209,6 +216,42 @@ func searchFTSRankOrder(t *testing.T, drv storage.StorageDriver) {
 		if _, ok := results[i].Metadata["fts_score"].(float64); !ok {
 			t.Errorf("rank %d (%s): Metadata[fts_score] missing or not float64: %#v",
 				i, results[i].ID, results[i].Metadata["fts_score"])
+		}
+	}
+}
+
+// searchFTSAnyWord checks FTSAny matches a document holding any one word of
+// the query, while the tokens of one word are all still required.
+func searchFTSAnyWord(t *testing.T, drv storage.StorageDriver) {
+	ctx := context.Background()
+	for id, text := range map[string]string{
+		"ftsa-tower":  "the eiffel tower was finished in 1889",
+		"ftsa-museum": "the louvre keeps the mona lisa",
+		"ftsa-part":   "pallet wrap QX-7731-A",
+	} {
+		if err := drv.Objects().Create(ctx, searchFixtureObject(id, "note", text)); err != nil {
+			t.Fatalf("seed %s: %v", id, err)
+		}
+	}
+	for _, tc := range []struct {
+		query string
+		any   bool
+		want  []string
+	}{
+		{"eiffel louvre", false, nil},
+		{"eiffel louvre", true, []string{"ftsa-museum", "ftsa-tower"}},
+		{"eiffel or louvre", false, nil},
+		{"QX-7731-C zqxjkv", true, nil},
+		{"QX-7731-A zqxjkv", true, []string{"ftsa-part"}},
+	} {
+		res, err := drv.Objects().FTSSearch(ctx, tc.query, storage.ObjectFilter{Limit: 10, FTSAny: tc.any})
+		if err != nil {
+			t.Fatalf("FTSSearch(%q, any=%v): %v", tc.query, tc.any, err)
+		}
+		got := resultIDs(res)
+		slices.Sort(got)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("FTSSearch(%q, any=%v) = %v, want %v", tc.query, tc.any, got, tc.want)
 		}
 	}
 }

@@ -368,6 +368,11 @@ type ObjectFilter struct {
 	MetadataUntil  *time.Time // dates_mentioned upper bound
 	SourceType     string     // metadata.source_type
 
+	// FTSAny makes FTSSearch match a document holding any one word of the
+	// query, ranked by relevance, in place of requiring every word; the
+	// tokens of one word are still all required. Only FTSSearch reads it.
+	FTSAny bool
+
 	// ChangedAfter, when non-nil, keeps objects whose ChangeSeq is
 	// greater than it and returns them in ChangeSeq order, ascending, in
 	// place of Sort and Dir. With Limit it pages through changes: the
