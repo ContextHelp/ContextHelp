@@ -157,7 +157,8 @@ content and its source.
 
 Reads (API, MCP, direct store) return the content, not the reference: a
 single object whole, list and search results at most `threshold` bytes
-with `metadata.content_truncated` set.
+with `metadata.content_truncated` set. Restricted viewers: see
+[Object content](../api/api-rest.md#object-content).
 
 ---
 

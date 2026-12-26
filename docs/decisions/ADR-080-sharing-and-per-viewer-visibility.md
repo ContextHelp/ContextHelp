@@ -398,6 +398,26 @@ Span masking is built, narrower than §5.4 planned. What changed:
 - **Known limits.** Detection misses what the rules miss: a phone number written with spaces in a non-US national format (`+44 20 7946 0958`) is not detected and shows as written. §5.5 stands: what must never reach a viewer goes behind a class or out of `fields`.
 ---
 
+## Amendment 2026-12-26
+
+Content stored outside its row (the blob store) is part of what the
+render layer (§5) renders.
+
+- The scoped driver reads it before rendering, never after. A single
+  object read takes the whole content; a list takes a preview, plus a
+  4 KiB look-ahead under a masking policy, masked first and then cut
+  where no value is split. Content the view does not show is not read.
+- Content that cannot be masked (not valid UTF-8, or holding NUL) is
+  replaced by `[binary]`. A blob that cannot be read yields no content.
+- A rendered object carries no blob reference and no blob key.
+- A blob reference is honoured only when the server recorded the key for
+  that object (`objects.blob_keys`, written by no client or peer). Any
+  other `blob://` text is content. Rows written before the column count
+  a reference only with the matching `metadata.blob_key`.
+
+A full read of one very large object reads, masks and returns all of it,
+as the owner's read does.
+
 ## References
 
 - ADR-079, ADR-023 (profile-scoped access: §7 "Profile-Scoped Authorization", not built), ADR-015 (§ graph navigation honors profile scopes: not implemented), ADR-033, ADR-049, ADR-050, ADR-058 (amendment 2026-10-14; custom-steps guide "What masking cannot cover"), ADR-063, ADR-064, ADR-068, ADR-071, ADR-075
