@@ -471,3 +471,59 @@ func TestSweepExpired_SweepsPlaceholders(t *testing.T) {
 	require.NoError(t, err)
 	require.Empty(t, left)
 }
+
+// TestErase_ScrubsWhatIsRebuiltMeanwhile: an entity page and a topic
+// index written from the object after the first scrub, before it is
+// deleted, hold nothing of it afterwards.
+func TestErase_ScrubsWhatIsRebuiltMeanwhile(t *testing.T) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	const (
+		srcKey   = "https://example.com/records/rebuilt"
+		sentinel = "SECRET-REBUILT-SENTINEL-3307"
+	)
+	for name, erase := range map[string]func(*Service) (*EraseResult, error){
+		"by source key": func(s *Service) (*EraseResult, error) {
+			return s.EraseBySourceKey(ctx, EraseBySourceOptions{SourceKey: srcKey})
+		},
+		"by id": func(s *Service) (*EraseResult, error) { return s.EraseObject(ctx, "obj-erased", "test") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc, drv, _ := newEraseTestService(t)
+			now := time.Now().UTC().Truncate(time.Second)
+			for id, text := range map[string]string{"obj-erased": sentinel, "obj-survivor": "keep me"} {
+				o := &storage.KnowledgeObject{
+					ID: id, Type: "note", RawContent: text, TextContent: text, Summaries: []string{"summary of " + text}, Status: storage.ObjectStatusActive,
+					Metadata:  map[string]any{"enrichment.structured_metadata": map[string]any{"topics": []string{"finance"}}},
+					CreatedAt: now, UpdatedAt: now,
+				}
+				if id == "obj-erased" {
+					o.SourceKey = srcKey
+				}
+				require.NoError(t, drv.Objects().Create(ctx, o))
+				_, err := svc.PageUpsert(ctx, "shared-entity", id)
+				require.NoError(t, err)
+			}
+			_, err := svc.BuildTopicIndex(ctx)
+			require.NoError(t, err)
+			// The rows as a rebuild that read the object writes them.
+			_, err = drv.DB().ExecContext(ctx, `CREATE TABLE rebuilt AS
+				SELECT id, raw_content, text_content, metadata FROM objects WHERE id NOT IN ('obj-erased', 'obj-survivor')`)
+			require.NoError(t, err)
+			_, err = drv.DB().ExecContext(ctx, `CREATE TRIGGER rebuild_meanwhile BEFORE DELETE ON objects WHEN OLD.id = 'obj-erased'
+				BEGIN UPDATE objects SET (raw_content, text_content, metadata) =
+					(SELECT raw_content, text_content, metadata FROM rebuilt WHERE rebuilt.id = objects.id)
+					WHERE id IN (SELECT id FROM rebuilt); END`)
+			require.NoError(t, err)
+
+			_, err = erase(svc)
+			require.NoError(t, err)
+			page, err := svc.GetEntityPage(ctx, "shared-entity")
+			require.NoError(t, err)
+			require.NotContains(t, page.RawContent, sentinel)
+			require.NotContains(t, fmt.Sprint(page.Metadata), "obj-erased")
+			idx, err := svc.GetTopicIndex(ctx)
+			require.NoError(t, err)
+			require.Equal(t, []string{"obj-survivor"}, idx.ObjectIDs)
+		})
+	}
+}
