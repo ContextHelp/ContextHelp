@@ -48,7 +48,7 @@ func (f *pruneBlobFixture) seedAged(t *testing.T, id, key string, created time.T
 		f.putAgedBlob(t, key, age)
 	}
 	require.NoError(t, f.Driver.Objects().Create(ctx, &storage.KnowledgeObject{
-		ID: id, Type: "text", RawContent: "blob://" + key, TextContent: "content of " + key,
+		ID: id, Type: "text", RawContent: "blob://" + key, TextContent: "content of " + key, BlobKeys: []string{key},
 		Metadata:  map[string]any{"blob_key": key},
 		CreatedAt: created, UpdatedAt: created,
 	}))
