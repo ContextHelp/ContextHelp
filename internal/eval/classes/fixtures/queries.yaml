@@ -1,0 +1,168 @@
+# Queries per failure class. expected: object ids a right answer needs.
+# must_not_outrank: objects that match the tokens but not the thing asked
+# for. facts: literal strings the fixtures validation checks.
+queries:
+  # --- 1. paraphrase: plain-language rewording, no shared keywords --------
+  - id: para-payment-term
+    class: paraphrase
+    text: How long does the buyer have to settle a bill from the supplier?
+    expected: [msa-payment]
+  - id: para-animals
+    class: paraphrase
+    text: Is it okay to bring a furry companion when renting the place?
+    expected: [lease-pets]
+  - id: para-fridge-excursion
+    class: paraphrase
+    text: What happens to goods if the refrigerated area runs too warm for a while?
+    expected: [cold-chain-sop]
+  - id: para-downtime-credit
+    class: paraphrase
+    text: What do we get back when the hosted platform is offline too much of the time?
+    expected: [sla-credits]
+  - id: para-secrecy-years
+    class: paraphrase
+    text: For how long must we stay quiet about what the other side told us once the partnership is over?
+    expected: [nda-term]
+
+  # --- 2. exact identifiers: clause references and SKU-like codes ---------
+  - id: id-clause-42b
+    class: identifier
+    text: 4.2(b)
+    expected: [cl-42b]
+    must_not_outrank: [cl-42a, cl-42c, cl-stray-b]
+    facts: ["4.2(b)"]
+  - id: id-clause-42a
+    class: identifier
+    text: 4.2(a)
+    expected: [cl-42a]
+    must_not_outrank: [cl-42b, cl-42c]
+    facts: ["4.2(a)"]
+  - id: id-clause-41
+    class: identifier
+    text: "4.1"
+    expected: [cl-41]
+    must_not_outrank: [cl-42a, cl-42b, cl-42c]
+    facts: ["Section 4.1"]
+  - id: id-clause-42b-words
+    class: identifier
+    text: Section 4.2(b) suspend deliveries
+    expected: [cl-42b]
+    must_not_outrank: [cl-42a, cl-42c, cl-stray-b]
+    facts: ["4.2(b)"]
+  - id: id-sku-nt-err-gap
+    class: identifier
+    text: NT-ERR-GAP
+    expected: [sku-nt-err-gap]
+    must_not_outrank: [log-nt-rack, sku-nt-err-map]
+    facts: ["NT-ERR-GAP"]
+  - id: id-sku-qx-b
+    class: identifier
+    text: QX-7731-B
+    expected: [sku-qx-7731-b]
+    must_not_outrank: [sku-qx-7731-a, note-qx-lot]
+    facts: ["QX-7731-B"]
+  - id: id-sku-qx-a
+    class: identifier
+    text: QX-7731-A
+    expected: [sku-qx-7731-a]
+    must_not_outrank: [sku-qx-7731-b, note-qx-lot]
+    facts: ["QX-7731-A"]
+
+  # --- 3. table cell: a value far below its header and heading ------------
+  - id: table-north-heavy-27
+    class: table_cell
+    text: Northline heavy zone 27
+    expected: [rates-northline]
+    must_not_outrank: [rates-southway]
+    facts: ["| 27 | 26.25 | 33.30 | 41.70 |"]
+  - id: table-value-only
+    class: table_cell
+    text: zone 27 heavy 41.70
+    expected: [rates-northline]
+    must_not_outrank: [rates-southway]
+    facts: ["41.70"]
+  - id: table-south-standard-9
+    class: table_cell
+    text: Southway standard zone 9 20.50
+    expected: [rates-southway]
+    must_not_outrank: [rates-northline]
+    facts: ["| 9 | 16.15 | 20.50 | 25.30 |"]
+  - id: table-column-value-heavy
+    class: table_cell
+    text: heavy rates 41.70
+    expected: [rates-northline]
+    must_not_outrank: [rates-southway]
+    facts: ["41.70"]
+  - id: table-column-value-standard
+    class: table_cell
+    text: standard rates 20.50
+    expected: [rates-southway]
+    must_not_outrank: [rates-northline]
+    facts: ["20.50"]
+  - id: table-natural
+    class: table_cell
+    text: What does Northline charge to move a heavy pallet to zone 27?
+    expected: [rates-northline]
+    must_not_outrank: [rates-southway]
+    facts: ["| 27 | 26.25 | 33.30 | 41.70 |"]
+
+  # --- 4. multi-section: the answer needs two sections or two objects -----
+  - id: multi-lease-two-sections
+    class: multi_section
+    text: monthly rent and how soon the deposit is refunded
+    expected: [lease-both]
+    must_not_outrank: [lease-rent-only, lease-deposit-only]
+    facts: ["Monthly rent is 1,850", "refunded within 30 days"]
+  - id: multi-two-objects
+    class: multi_section
+    text: termination notice for Halden Steel and warranty on the FL-20 forklift
+    expected: [supplier-notice, forklift-warranty]
+    must_not_outrank: [forklift-service]
+    facts: ["120 days written notice", "36 months"]
+  - id: multi-sop-two-sections
+    class: multi_section
+    text: which bay holds vaccines and who may release a pallet after an excursion
+    expected: [cold-chain-sop]
+    facts: ["Bay C holds vaccines", "quality manager"]
+
+  # --- 5. long document: a fact past 6,000 chars, and past the embedding
+  # input limit. handbook-ops is ~12,000 chars: fact A at ~6,600, fact B at
+  # ~11,400 (the embedding model takes the first 8,184 bytes).
+  - id: long-fact-a-keywords
+    class: long_document
+    text: Halvorsen coupling gasket tightened
+    expected: [handbook-ops]
+    must_not_outrank: [coupling-spec, handbook-yard]
+    facts: ["Halvorsen coupling gasket must be tightened to 42 Nm"]
+  - id: long-fact-b-keywords
+    class: long_document
+    text: Tamarack-9 manifests kept
+    expected: [handbook-ops]
+    must_not_outrank: [ledger-policy, handbook-yard]
+    facts: ["Tamarack-9"]
+  - id: long-fact-a-natural
+    class: long_document
+    text: How tight should the gasket on the Halvorsen coupling be fastened?
+    expected: [handbook-ops]
+    must_not_outrank: [coupling-spec, handbook-yard]
+    facts: ["Halvorsen coupling gasket must be tightened to 42 Nm"]
+  - id: long-fact-b-natural
+    class: long_document
+    text: How long are sealed pallet manifests kept in the archive?
+    expected: [handbook-ops]
+    must_not_outrank: [ledger-policy, handbook-yard]
+    facts: ["Sealed pallet manifests are filed under reference Tamarack-9"]
+
+  # --- controls: verbatim sentences; every leg must answer these ----------
+  - id: control-pets
+    class: control
+    text: Tenants may keep up to two cats or one dog weighing under 20 kg
+    expected: [lease-pets]
+  - id: control-notice
+    class: control
+    text: Either party ends the contract by giving 120 days written notice
+    expected: [supplier-notice]
+  - id: control-gloves
+    class: control
+    text: Nitrile gloves, size M, 40 boxes on hand
+    expected: [stock-gloves]

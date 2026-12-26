@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 585e1038
+recorded_at: "2026-12-06T08:59:20Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Parts list - hydraulics\n\nQX-7731-A hydraulic hose assembly, 2 m, rated 350 bar.\n","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

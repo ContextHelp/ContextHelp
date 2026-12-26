@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 3f55c71b
+recorded_at: "2026-12-06T08:59:21Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Supplier Contract - Halden Steel\n\n## Termination\nEither party ends the contract by giving 120 days written notice.\n\n# Supplier Contract - Halden Steel\nEither party ends the contract by giving 120 days written notice.","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

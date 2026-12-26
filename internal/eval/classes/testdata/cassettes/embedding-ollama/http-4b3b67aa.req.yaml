@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 4b3b67aa
+recorded_at: "2026-12-06T08:59:21Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Residential lease - 14 Alder Court\n\n## Rent\nMonthly rent is 1,850, due on the first day of each month.\n\n## Security deposit\nThe deposit equals two months of rent and is refunded within 30 days after the tenant returns the keys.\n\n# Residential lease - 14 Alder Court\nMonthly rent is 1,850, due on the first day of each month.\nThe deposit equals two months of rent and is refunded within 30 days after the tenant returns the keys.","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

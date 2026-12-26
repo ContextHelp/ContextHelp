@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: bbd9a6ca
+recorded_at: "2026-12-06T08:59:20Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Supply Agreement - Orsett Valves\n\n## Insolvency\nSection 4.2(c) Either party may terminate immediately if the other becomes insolvent.\n\n## Audit\nSection 8.2 item (b) The Customer may audit the Supplier once per calendar year.\n\n# Supply Agreement - Orsett Valves\nSection 4.2(c) Either party may terminate immediately if the other becomes insolvent.\nSection 8.2 item (b) The Customer may audit the Supplier once per calendar year.","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

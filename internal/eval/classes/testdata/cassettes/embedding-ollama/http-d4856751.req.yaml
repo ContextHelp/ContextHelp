@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: d4856751
+recorded_at: "2026-12-06T08:59:20Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Parts list - north terminal\n\nNT-ERR-GAP expansion gap sealing kit, pack of 12, stock location B-14.\n","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

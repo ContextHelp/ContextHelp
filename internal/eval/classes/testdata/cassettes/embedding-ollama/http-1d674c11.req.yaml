@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 1d674c11
+recorded_at: "2026-12-06T08:59:22Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Equipment record - forklift FL-20\n\n## Warranty\nThe manufacturer warranty on the FL-20 runs 36 months or 4,000 operating hours, whichever comes first.\n\n# Equipment record - forklift FL-20\nThe manufacturer warranty on the FL-20 runs 36 months or 4,000 operating hours, whichever comes first.","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

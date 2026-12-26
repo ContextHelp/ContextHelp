@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 7e599e86
+recorded_at: "2026-12-06T08:59:19Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Cold storage procedure\n\n## Temperature excursions\nIf the temperature of a cold storage bay stays outside 2 to 6 degrees Celsius for more than 20 minutes, the shift lead places a quarantine hold on every pallet in that bay.\n\n## Bay allocation\nBay C holds vaccines and biologics. Bay D holds dairy and fresh produce.\n\n## Release approval\nOnly the quality manager may release a pallet after an excursion, and the release is logged with the reason.\n\n# Cold storage procedure\nIf the temperature of a cold storage bay stays outside 2 to 6 degrees Celsius for more than 20 minutes, the shift lead places a quarantine hold on every pallet in that bay.\nBay C holds vaccines and biologics. Bay D holds dairy and fresh produce.\nOnly the quality manager may release a pallet after an excursion, and the release is logged with the reason.","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'
