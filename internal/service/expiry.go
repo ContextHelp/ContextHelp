@@ -13,7 +13,6 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/expiry"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
-	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
 )
 
@@ -121,22 +120,8 @@ func (s *Service) eraseObject(ctx context.Context, id, reason string, sweep bool
 	if err := s.scrubReferences(ctx, drv, affectedPages, closureSet, res); err != nil {
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
-	for i := len(closureOrder) - 1; i >= 0; i-- {
-		cid := closureOrder[i]
-		dctx, ev := s.announce(ctx, events.TopicObjectDeleted, "service.expiry", cid, events.ObjectDeletedPayload{ObjectID: cid})
-		orphans, derr := blob.DeleteObjectWithOptions(dctx, drv, cid, blob.DeleteOptions{Immediate: true})
-		if derr != nil {
-			if errors.Is(derr, storage.ErrNotFound) {
-				continue
-			}
-			return nil, fmt.Errorf("erase object %s: delete %s: %w", id, cid, derr)
-		}
-		logOrphans("expire object", cid, orphans)
-		s.publish(ctx, ev)
-		res.DeletedIDs = append(res.DeletedIDs, cid)
-		if cid != id {
-			res.DerivedDeletedIDs = append(res.DerivedDeletedIDs, cid)
-		}
+	if err := s.deleteErased(ctx, drv, "service.expiry", closureOrder, map[string]bool{id: true}, res); err != nil {
+		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
 
 	again, err := s.eraseNotesAfter(ctx, notes)
