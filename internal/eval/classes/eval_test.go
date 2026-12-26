@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/ideacrafterslabs/ctxt/internal/search"
+	"github.com/ideacrafterslabs/ctxt/internal/doclang"
 	"github.com/ideacrafterslabs/ctxt/internal/search/ftsq"
 )
 
@@ -75,17 +75,25 @@ func TestLongDocumentFactPositions(t *testing.T) {
 func TestScoreTiesAreNeitherCreditedNorBlamed(t *testing.T) {
 	q := Query{ID: "q", Expected: []string{"right"}, MustNotOutrank: []string{"decoy"}}
 	for _, order := range [][]Hit{
-		{{"decoy", 0.5, true}, {"right", 0.5, true}},
-		{{"right", 0.5, true}, {"decoy", 0.5, true}},
+		{{ID: "decoy", Score: 0.5, Scored: true}, {ID: "right", Score: 0.5, Scored: true}},
+		{{ID: "right", Score: 0.5, Scored: true}, {ID: "decoy", Score: 0.5, Scored: true}},
 	} {
 		o := Score(q, Hybrid, order)
 		if o.Ties != 1 || o.FalseMatches != 0 || o.RR != 1/1.5 {
 			t.Errorf("order %v: ties=%d fm=%d rr=%v, want 1 tie, 0 false, rr 2/3", order, o.Ties, o.FalseMatches, o.RR)
 		}
 	}
-	o := Score(q, Hybrid, []Hit{{"decoy", 0.6, true}, {"right", 0.5, true}})
+	o := Score(q, Hybrid, []Hit{{ID: "decoy", Score: 0.6, Scored: true}, {ID: "right", Score: 0.5, Scored: true}})
 	if o.FalseMatches != 1 || o.Ties != 0 {
 		t.Errorf("strictly better decoy: fm=%d ties=%d", o.FalseMatches, o.Ties)
+	}
+	// An equal score the full-text rank decides is not a tie.
+	o = Score(q, Hybrid, []Hit{
+		{ID: "right", Score: 0.5, FTS: 0.3, Vector: 0.2, Scored: true},
+		{ID: "decoy", Score: 0.5, FTS: 0.2, Vector: 0.3, Scored: true},
+	})
+	if o.FalseMatches != 0 || o.Ties != 0 || o.RR != 1 {
+		t.Errorf("tie broken by full text: fm=%d ties=%d rr=%v", o.FalseMatches, o.Ties, o.RR)
 	}
 	o = Score(q, FTS, []Hit{{ID: "decoy"}, {ID: "right"}})
 	if o.FalseMatches != 1 {
@@ -93,27 +101,107 @@ func TestScoreTiesAreNeitherCreditedNorBlamed(t *testing.T) {
 	}
 }
 
-// A paraphrase query shares no content word with the object it asks for:
-// otherwise the class tests keyword matching.
+// stem folds a word to what its inflections share: lower case, no
+// surrounding dots, a plural, tense or adverb ending and a final e or
+// doubled consonant off. Crude, and only to catch a paraphrase that repeats
+// its target.
+func stem(w string) string {
+	w = strings.Trim(strings.ToLower(w), ".")
+	for _, suffix := range []string{"ing", "ed", "es", "ly", "s"} {
+		if base, ok := strings.CutSuffix(w, suffix); ok && len(base) >= 3 {
+			w = base
+			break
+		}
+	}
+	w = strings.TrimSuffix(w, "e")
+	if n := len(w); n >= 4 && w[n-1] == w[n-2] {
+		w = w[:n-1]
+	}
+	return w
+}
+
+func TestStemJoinsInflections(t *testing.T) {
+	for _, group := range [][]string{
+		{"settle", "settles", "settled", "settling", "Settle."},
+		{"rent", "rents", "renting"},
+		{"stop", "stopped", "stopping"},
+		{"quiet", "quietly"},
+	} {
+		for _, w := range group[1:] {
+			if stem(w) != stem(group[0]) {
+				t.Errorf("stem(%q) = %q, stem(%q) = %q", w, stem(w), group[0], stem(group[0]))
+			}
+		}
+	}
+}
+
+// knownOverlaps are inflections a paraphrase query shares with its target.
+// Rewording one changes the text a recorded embedding was made from, so it
+// waits for the next recording. None matches by full text, which does not
+// stem.
+var knownOverlaps = map[string]string{
+	"para-payment-term":    "settle", // target: "settled"
+	"para-downtime-credit": "hosted", // target: "Hosting"
+}
+
+// A paraphrase query shares no content word, in any inflection, with the
+// object it asks for: otherwise the class tests keyword matching.
 func TestParaphraseQueriesShareNoWords(t *testing.T) {
 	docs, qs := mustLoad(t)
 	text := map[string]string{}
 	for _, d := range docs {
-		text[d.ID] = strings.ToLower(d.Text)
+		text[d.ID] = d.Text
 	}
 	for _, q := range qs {
 		if q.Class != Paraphrase {
 			continue
 		}
-		in := map[string]bool{}
+		in := map[string]string{}
 		for _, id := range q.Expected {
 			for _, w := range ftsq.Tokenize(text[id]) {
-				in[w] = true
+				in[stem(w)] = w
 			}
 		}
-		for _, w := range strings.Fields(search.DecomposeQuery(strings.ToLower(q.Text), 2)) {
-			if in[w] {
-				t.Errorf("query %s shares %q with its target", q.ID, w)
+		for _, w := range ftsq.Tokenize(doclang.ContentQuery(q.Text)) {
+			if hit, ok := in[stem(w)]; ok && knownOverlaps[q.ID] != w {
+				t.Errorf("query %s shares %q with its target (%q)", q.ID, w, hit)
+			}
+		}
+	}
+}
+
+// floor is what one class holds on one leg.
+type floor struct {
+	recall, mrr  float64
+	falseMatches int
+}
+
+// floors is the scorecard the retriever reaches today, per class and leg. A
+// change that falls below a row fails; one that improves a row raises it
+// here. Values are the printed two decimals.
+var floors = map[Class]map[Leg]floor{
+	Paraphrase:   {FTS: {0, 0, 0}, Vector: {0.80, 0.73, 0}, Hybrid: {0.80, 0.73, 0}},
+	Identifier:   {FTS: {1, 0.93, 1}, Vector: {0.86, 0.49, 8}, Hybrid: {1, 0.93, 1}},
+	TableCell:    {FTS: {1, 1, 0}, Vector: {1, 0.92, 1}, Hybrid: {1, 1, 0}},
+	MultiSection: {FTS: {1, 1, 0}, Vector: {1, 1, 0}, Hybrid: {1, 1, 0}},
+	LongDocument: {FTS: {1, 0.88, 1}, Vector: {0.50, 0.46, 2}, Hybrid: {0.75, 0.67, 1}},
+	Control:      {FTS: {1, 1, 0}, Vector: {1, 1, 0}, Hybrid: {1, 1, 0}},
+}
+
+func TestScorecardHoldsItsFloors(t *testing.T) {
+	card := Summarize(scorecard(t))
+	const rounding = 0.005
+	for _, class := range Classes {
+		for _, leg := range Legs {
+			want, ok := floors[class][leg]
+			if !ok {
+				t.Errorf("%s on %s: no floor", class, leg)
+				continue
+			}
+			got := card[class][leg]
+			if got.Recall < want.recall-rounding || got.MRR < want.mrr-rounding || got.FalseMatches > want.falseMatches || got.Ties > 0 {
+				t.Errorf("%s on %s: recall %.2f mrr %.2f false matches %d ties %d, want at least %.2f %.2f, at most %d and 0",
+					class, leg, got.Recall, got.MRR, got.FalseMatches, got.Ties, want.recall, want.mrr, want.falseMatches)
 			}
 		}
 	}

@@ -121,7 +121,8 @@ func (r *rig) Search(ctx context.Context, leg Leg, query string, limit int) ([]H
 	noFallback := false
 	res, err := r.svc.Find(sharing.WithViewer(ctx, sharing.Unrestricted), service.FindRequest{
 		Query: query, Mode: string(leg), Limit: limit,
-		Search: service.FindSearch{FallbackToFTS: &noFallback},
+		Search:  service.FindSearch{FallbackToFTS: &noFallback},
+		Explain: leg == Hybrid,
 	}, r.sem)
 	if err != nil {
 		return nil, err
@@ -134,8 +135,9 @@ func (r *rig) Search(ctx context.Context, leg Leg, query string, limit int) ([]H
 	hits := make([]Hit, len(res.Objects))
 	for i, o := range res.Objects {
 		hits[i] = Hit{ID: o.ID}
-		if sc, ok := o.Metadata["rrf_score"].(float64); ok && leg == Hybrid {
-			hits[i].Score, hits[i].Scored = sc, true
+		if leg == Hybrid {
+			b := res.Explain[i].Breakdown
+			hits[i] = Hit{ID: o.ID, Score: b.Total, FTS: b.FTS, Vector: b.Vector, Scored: true}
 		}
 	}
 	return hits, nil

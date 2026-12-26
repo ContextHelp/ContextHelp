@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 )
 
@@ -28,14 +29,20 @@ const (
 	Depth = 10
 )
 
-// Hit is one ranked object. Scored is set when the leg reports a fused
-// score (the hybrid leg does); equal scores are then a tie the ranking
-// breaks by object id, which says nothing about relevance.
+// Hit is one ranked object. Scored is set when the leg reports how it
+// ordered it (the hybrid leg does): the fused score, then the full-text and
+// vector contributions that break an equal score. Hits equal on all three
+// are a tie the ranking breaks by object id, which says nothing about
+// relevance.
 type Hit struct {
-	ID     string
-	Score  float64
-	Scored bool
+	ID          string
+	Score       float64
+	FTS, Vector float64
+	Scored      bool
 }
+
+// rankKey is what the ranking orders a scored hit by, before the object id.
+func (h Hit) rankKey() [3]float64 { return [3]float64{h.Score, h.FTS, h.Vector} }
 
 // Retriever ranks objects for a query on one leg, best first, at most
 // limit of them. An error means the leg could not run; a leg that finds
@@ -52,14 +59,14 @@ type Outcome struct {
 	// Recall is the share of expected objects in the first K.
 	Recall float64
 	// RR is 1/rank of the first expected object in Ranked, 0 when absent.
-	// Objects with exactly the expected object's fused score share their
+	// Objects with exactly the expected object's rank key share their
 	// ranks: the rank is the midpoint of the tie group.
 	RR float64
-	// FalseMatches counts must-not-outrank objects that score strictly
-	// better than the best expected object (ranked above it when the leg
+	// FalseMatches counts must-not-outrank objects that order strictly
+	// before the best expected object (ranked above it when the leg
 	// reports no scores), or sit in the first K when none was found.
 	FalseMatches int
-	// Ties counts must-not-outrank objects whose fused score equals the
+	// Ties counts must-not-outrank objects whose rank key equals the
 	// best expected object's. Neither credited nor blamed: the order of
 	// such objects is decided by id.
 	Ties int
@@ -95,39 +102,38 @@ func Score(q Query, leg Leg, hits []Hit) Outcome {
 		return o
 	}
 	best := hits[first]
-	better, tied := standing(hits, first)
+	better, tied := first, 0 // objects ranked above the best expected one
+	if best.Scored {
+		better, tied = 0, 0
+		for i, h := range hits {
+			switch {
+			case i == first:
+			case above(h, best):
+				better++
+			case h.rankKey() == best.rankKey():
+				tied++
+			}
+		}
+	}
 	o.RR = 1 / (float64(better) + 1 + float64(tied)/2)
 	for i, h := range hits {
 		if !decoy[h.ID] {
 			continue
 		}
 		switch {
-		case best.Scored && h.Score == best.Score:
+		case best.Scored && h.rankKey() == best.rankKey():
 			o.Ties++
-		case best.Scored && h.Score > best.Score, !best.Scored && i < first:
+		case best.Scored && above(h, best), !best.Scored && i < first:
 			o.FalseMatches++
 		}
 	}
 	return o
 }
 
-// standing counts the objects ranked above hits[first], the best expected
-// one, and those tied with it.
-func standing(hits []Hit, first int) (better, tied int) {
-	best := hits[first]
-	if !best.Scored {
-		return first, 0
-	}
-	for i, h := range hits {
-		switch {
-		case i == first:
-		case h.Score > best.Score:
-			better++
-		case h.Score == best.Score:
-			tied++
-		}
-	}
-	return better, tied
+// above reports whether the ranking orders a before b on relevance.
+func above(a, b Hit) bool {
+	ka, kb := a.rankKey(), b.rankKey()
+	return slices.Compare(ka[:], kb[:]) > 0
 }
 
 func set(ids []string) map[string]bool {
