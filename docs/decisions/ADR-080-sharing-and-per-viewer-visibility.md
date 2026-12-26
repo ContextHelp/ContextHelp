@@ -416,8 +416,9 @@ render layer (§5) renders.
 - A row with no recorded keys (written before the column, or changed
   since by an older binary) holds a key only in a shape the server wrote:
   a reference with the matching `metadata.blob_key`, an original's key
-  with its artifact node, a sealed capture's `metadata.blob_key`, or what
-  an expiry redaction left. Such a row cannot show who wrote it; see the
+  with its artifact node (the node alone once an expiry redacted the
+  metadata), a sealed capture's `metadata.blob_key`, or what an expiry
+  redaction left. Such a row cannot show who wrote it; see the
   [runbook](../operations/runbooks/stored-content-references.md).
 
 A full read of one very large object reads, masks and returns all of it,
