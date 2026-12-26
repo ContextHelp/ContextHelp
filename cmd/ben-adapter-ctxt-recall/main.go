@@ -16,7 +16,8 @@
 //	          "hybrid": full text fused with the vector leg. Needs a
 //	          running Ollama: the endpoint comes from input.embedding_endpoint
 //	          or the CTXT_RECALL_EMBEDDING_ENDPOINT environment variable
-//	          and has no default; input.embedding_model names the model and
+//	          and has no default; the candidate's model names the model
+//	          (input.embedding_model when it has none) and
 //	          input.embedding_dimension (default 1024) its vector size.
 //
 // Outputs: recall_at_k (mean recall@k), queries_total, queries_passing
@@ -155,7 +156,7 @@ func run(in io.Reader, out io.Writer) error {
 	}
 
 	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
-	rt, err := newRetriever(ctx, mode, req.Input, corpus)
+	rt, err := newRetriever(ctx, mode, req.Candidate.Model, req.Input, corpus)
 	if err != nil {
 		return err
 	}
@@ -242,7 +243,7 @@ func (r *retriever) search(ctx context.Context, query string, limit int) ([]stri
 	return ids, nil
 }
 
-func newRetriever(ctx context.Context, mode string, in map[string]any, corpus []corpusObject) (*retriever, error) {
+func newRetriever(ctx context.Context, mode, model string, in map[string]any, corpus []corpusObject) (*retriever, error) {
 	tmp, err := os.MkdirTemp("", "ctxt-recall-*")
 	if err != nil {
 		return nil, err
@@ -273,12 +274,14 @@ func newRetriever(ctx context.Context, mode string, in map[string]any, corpus []
 		if endpoint == "" {
 			endpoint = os.Getenv(endpointEnv)
 		}
-		model, _ := in["embedding_model"].(string)
+		if model == "" {
+			model, _ = in["embedding_model"].(string)
+		}
 		if endpoint == "" {
 			return nil, fmt.Errorf("hybrid mode needs an Ollama endpoint: set %s (or input.embedding_endpoint)", endpointEnv)
 		}
 		if model == "" {
-			return nil, fmt.Errorf("hybrid mode needs input.embedding_model")
+			return nil, fmt.Errorf("hybrid mode needs a candidate model or input.embedding_model")
 		}
 		dim := 1024
 		if d, ok := in["embedding_dimension"].(float64); ok {

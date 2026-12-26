@@ -15,12 +15,14 @@
 #   (no default); embedding_model below names the model. Not hermetic. The
 #   hermetic, cassette-backed per-class eval is `make eval-retrieval`.
 #
-# Candidates:
+# Candidates: each is scored with its own `model`.
 #   - `current` records recall under the default embedding model.
-#   - `candidate` points at the model a migration proposes; recall_at_k
-#     must equal or exceed current minus tolerance.
+#   - `candidate` names the model a migration proposes. Set it before the
+#     run; while it equals `current` the two results are the same by
+#     construction. Compare their recall_at_k in the run record: the floor
+#     below is the only thing enforced.
 #
-# Recall floor (enforced by scripts/ben-floor.sh):
+# Recall floor (enforced by scripts/ben-floor.sh, for every candidate):
 #   recall_at_k >= 0.40
 name: recall-vector
 description: ctxt embedding-recall benchmark — ADR-071 mandatory gate for ctxt embeddings migrate
@@ -42,7 +44,7 @@ candidates:
   - name: candidate
     adapter: ctxt-recall
     cmd: "{{input.mode}}"
-    model: snowflake-arctic-embed2  # placeholder: the migration swaps to the new embedding model
+    model: snowflake-arctic-embed2  # set to the proposed model
 
 metrics:
   - recall_at_k
