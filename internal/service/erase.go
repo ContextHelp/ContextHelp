@@ -126,23 +126,8 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 
-	// Delete in reverse BFS order (derived objects first, roots last) with Immediate: true.
-	for i := len(closureOrder) - 1; i >= 0; i-- {
-		id := closureOrder[i]
-		dctx, ev := s.announce(ctx, events.TopicObjectDeleted, "service.erase", id, events.ObjectDeletedPayload{ObjectID: id})
-		orphans, derr := blob.DeleteObjectWithOptions(dctx, drv, id, blob.DeleteOptions{Immediate: true})
-		if derr != nil {
-			if errors.Is(derr, storage.ErrNotFound) {
-				continue
-			}
-			return nil, fmt.Errorf("erase by source %q: delete %s: %w", sourceKey, id, derr)
-		}
-		logOrphans("erase object", id, orphans)
-		s.publish(ctx, ev)
-		res.DeletedIDs = append(res.DeletedIDs, id)
-		if !rootSet[id] {
-			res.DerivedDeletedIDs = append(res.DerivedDeletedIDs, id)
-		}
+	if err := s.deleteErased(ctx, drv, "service.erase", closureOrder, rootSet, res); err != nil {
+		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 
 	again, err := s.eraseNotesAfter(ctx, notes)
@@ -175,6 +160,31 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		slog.Warn("erase: audit append (non-fatal)", "source_key", sourceKey, "err", err)
 	}
 	return res, nil
+}
+
+// deleteErased deletes the objects of order in reverse: derived ones
+// first, the roots last, so an erasure cut short still finds the rest
+// through the roots. One already gone is skipped. It announces each
+// deletion as source and records it in res.
+func (s *Service) deleteErased(ctx context.Context, drv storage.StorageDriver, source string, order []string, roots map[string]bool, res *EraseResult) error {
+	for i := len(order) - 1; i >= 0; i-- {
+		id := order[i]
+		dctx, ev := s.announce(ctx, events.TopicObjectDeleted, source, id, events.ObjectDeletedPayload{ObjectID: id})
+		orphans, err := blob.DeleteObjectWithOptions(dctx, drv, id, blob.DeleteOptions{Immediate: true})
+		if errors.Is(err, storage.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("delete %s: %w", id, err)
+		}
+		logOrphans("erase object", id, orphans)
+		s.publish(ctx, ev)
+		res.DeletedIDs = append(res.DeletedIDs, id)
+		if !roots[id] {
+			res.DerivedDeletedIDs = append(res.DerivedDeletedIDs, id)
+		}
+	}
+	return nil
 }
 
 // scrubReferences takes the objects about to be erased out of the entity
