@@ -99,6 +99,23 @@ Details: [`search-graph.md`](./search-graph.md)
 
 Use structured filters to produce a bounded input set before running `ctxt compose`.
 
+## How full text reads your query
+
+You can type a question or a few keywords. Full-text results come in this order:
+
+1. Objects holding every word of the query.
+2. Objects holding every word that carries meaning: question and grammar words ("what", "the", "de", "le") are set aside, in the language of the query.
+3. Objects holding any of those words.
+
+Two things stay exact:
+
+- A code or reference written without spaces (`QX-7731-A`, `4.2(b)`, `refresh-token`) needs all of its parts. A code that exists nowhere finds nothing.
+- A query holding double quotes or `« »` needs every word. It is not a phrase search: the words may appear in any order.
+
+In the default hybrid mode, step 3 applies only when the semantic half can't run: semantic search already covers a question that shares some words with a document. Words are not stemmed, so "settle" does not match "settled".
+
+`ctxt content --query` selects what to generate from, so it always requires every word.
+
 ## Outputs to validate
 
 - Result relevance for top results
