@@ -190,10 +190,14 @@ func TestRunRejectsRemovedModes(t *testing.T) {
 }
 
 // Hybrid mode embeds the corpus and queries through the configured endpoint
-// (a loopback fake here) and runs both legs.
+// (a loopback fake here) and runs both legs: the query's word is in no
+// object, so only the vector leg can find one.
 func TestRunHybridMode(t *testing.T) {
 	srv, embeds := servicetest.FakeOllama(t)
-	in := writeFixtures(t, "queries:\n  - {id: q, query: oauth, expected_ids: [doc-auth]}\n")
+	in := writeFixtures(t, "queries:\n  - {id: q, query: kubernetes, expected_ids: [doc-auth]}\n")
+	if resp, err := runWith(t, in); err != nil || resp.Metrics["queries_passing"] != 0 {
+		t.Fatalf("full text finds the query: metrics=%v err=%v", resp.Metrics, err)
+	}
 	in["mode"] = "hybrid"
 	in["embedding_endpoint"] = srv.URL
 	in["embedding_model"] = "fixture-embed"
@@ -212,5 +216,35 @@ func TestRunHybridMode(t *testing.T) {
 	_, err = runWith(t, in)
 	if err == nil || !strings.Contains(err.Error(), endpointEnv) {
 		t.Errorf("hybrid without an endpoint: err = %v, want a message naming %s", err, endpointEnv)
+	}
+}
+
+// The candidate's model is the one that embeds, so two candidates of a
+// suite score two models; input.embedding_model is the default.
+func TestRunEmbedsWithCandidateModel(t *testing.T) {
+	srv, _, log := servicetest.FakeOllamaLog(t)
+	in := writeFixtures(t, "queries:\n  - {id: q, query: oauth, expected_ids: [doc-auth]}\n")
+	in["mode"] = "hybrid"
+	in["embedding_endpoint"] = srv.URL
+	in["embedding_model"] = "default-embed"
+	in["embedding_dimension"] = float64(len(servicetest.QueryVector))
+	for _, tc := range []struct{ candidate, want string }{
+		{"proposed-embed", "proposed-embed"},
+		{"", "default-embed"},
+	} {
+		before := len(log.Bodies())
+		data, _ := json.Marshal(request{Action: "run", Candidate: candidate{Model: tc.candidate}, Input: in})
+		if err := run(bytes.NewReader(data), &bytes.Buffer{}); err != nil {
+			t.Fatal(err)
+		}
+		bodies := log.Bodies()[before:]
+		if len(bodies) == 0 {
+			t.Fatal("no embed calls")
+		}
+		for _, b := range bodies {
+			if !strings.Contains(b, `"`+tc.want+`"`) {
+				t.Errorf("candidate %q embedded with %s, want model %s", tc.candidate, b, tc.want)
+			}
+		}
 	}
 }
