@@ -1,12 +1,20 @@
 package service_test
 
 import (
+	"context"
+	"fmt"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/jobs"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/service/servicetest"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
@@ -84,12 +92,13 @@ func TestFindFullTextQuestions(t *testing.T) {
 
 	t.Run("a question finds documents", func(t *testing.T) {
 		got := find(t, "How much is the monthly rent for this place?")
-		assert.ElementsMatch(t, []string{"rent", "both"}, got)
+		require.GreaterOrEqual(t, len(got), 2)
+		assert.ElementsMatch(t, []string{"rent", "both"}, got[:2], "the objects about the rent come first")
 	})
 	t.Run("all words, then all content words, then any", func(t *testing.T) {
 		got := find(t, "When is the deposit refunded?")
-		require.Len(t, got, 3)
-		assert.Equal(t, []string{"verbatim", "deposit", "both"}, got)
+		require.GreaterOrEqual(t, len(got), 3)
+		assert.Equal(t, []string{"verbatim", "deposit", "both"}, got[:3])
 	})
 	t.Run("French", func(t *testing.T) {
 		assert.Equal(t, []string{"delai"}, find(t, "Quel est le délai pour le paiement ?"))
@@ -105,4 +114,137 @@ func TestFindFullTextQuestions(t *testing.T) {
 	t.Run("keywords no object holds together", func(t *testing.T) {
 		assert.ElementsMatch(t, []string{"sku", "noise"}, find(t, "pallet lunch"))
 	})
+}
+
+// No word the user typed is lost from the search, whatever the query's
+// words look like in another language.
+func TestFindFullTextKeepsTypedWords(t *testing.T) {
+	drv := storageutil.NewTestDriver(t)
+	seedTexts(t, drv, map[string]string{
+		"ai":     "Our AI rules for staff.",
+		"leave":  "Leave policy for employees.",
+		"travel": "Travel policy for employees.",
+		"mit":    "The MIT terms.",
+		"apache": "Apache license terms and conditions, license text.",
+		"it":     "Hand the laptop back to it.",
+		"budget": "Budget for next year.",
+	})
+	fx := servicetest.NewHybridFixture(t, drv, false)
+	find := func(t *testing.T, q string) []string {
+		t.Helper()
+		return findIDs(t, fx, service.FindRequest{Query: q, Mode: service.FindModeFTS})
+	}
+	for _, q := range []string{"AI policy", "ai policy"} {
+		assert.Contains(t, find(t, q), "ai", q)
+	}
+	got := find(t, "MIT license terms")
+	assert.Less(t, slices.Index(got, "mit"), slices.Index(got, "apache"))
+	// "it" reads as grammar here, and is still searched last.
+	got = find(t, "it budget")
+	require.Len(t, got, 2)
+	assert.Equal(t, []string{"budget", "it"}, got)
+}
+
+// Partial matches never push the full-text leg past its limit, and the full
+// match stays on top.
+func TestFindFullTextLimit(t *testing.T) {
+	drv := storageutil.NewTestDriver(t)
+	ctx := sharing.WithViewer(t.Context(), sharing.Unrestricted)
+	seedTexts(t, drv, map[string]string{
+		// Holds every word, and ranks below the short partial matches.
+		"full": "Pallet wrap stock is counted by the shift lead at the end of every week and written in the log.",
+		"p1":   "Pallet pallet.",
+		"p2":   "Wrap wrap.",
+		"p3":   "Stock stock.",
+	})
+	// Hybrid without a vector leg: the leg's pool is its limit, and the
+	// candidate count shows how far it was filled.
+	pool := 2
+	fx := servicetest.NewHybridFixture(t, drv, false)
+	res, err := fx.Svc.Find(ctx, service.FindRequest{
+		Query: "pallet wrap stock", Search: service.FindSearch{FTSPool: &pool},
+	}, fx.Sem)
+	require.NoError(t, err)
+	assert.Equal(t, 2, res.Diagnostics.CandidateCount)
+	require.Len(t, res.Objects, 2)
+	assert.Equal(t, "full", res.Objects[0].ID)
+}
+
+// Beside a vector leg, full text still finds an object holding every
+// content word of a question.
+func TestFindHybridContentWords(t *testing.T) {
+	drv := storageutil.NewTestDriver(t)
+	ctx := sharing.WithViewer(t.Context(), sharing.Unrestricted)
+	seedTexts(t, drv, map[string]string{
+		"vec":  "Tenants may keep two cats.",
+		"text": "Monthly rent: 1850.",
+	})
+	fx := servicetest.NewHybridFixture(t, drv, true)
+	require.NoError(t, drv.Embeddings().Put(ctx, "vec", []storage.ObjectVector{{ModelID: servicetest.ModelID, Vector: servicetest.QueryVector}}))
+	got := findIDs(t, fx, service.FindRequest{Query: "What is the monthly rent?"})
+	assert.ElementsMatch(t, []string{"vec", "text"}, got)
+}
+
+// ftsCalls records the full-text reads of a driver.
+type ftsCalls struct {
+	storage.StorageDriver
+	mu    sync.Mutex
+	calls []string
+}
+
+func (d *ftsCalls) Objects() storage.ObjectStore {
+	return ftsCallsObjects{ObjectStore: d.StorageDriver.Objects(), d: d}
+}
+
+type ftsCallsObjects struct {
+	storage.ObjectStore
+	d *ftsCalls
+}
+
+func (o ftsCallsObjects) FTSSearch(ctx context.Context, q string, f storage.ObjectFilter) ([]*storage.KnowledgeObject, error) {
+	o.d.mu.Lock()
+	o.d.calls = append(o.d.calls, fmt.Sprintf("%q any=%v", q, f.FTSAny))
+	o.d.mu.Unlock()
+	return o.ObjectStore.FTSSearch(ctx, q, f)
+}
+
+// A hybrid search whose vector leg cannot run reads full text once per
+// reading of the query.
+func TestFindHybridReadsFullTextOnce(t *testing.T) {
+	base := storageutil.NewTestDriver(t)
+	drv := &ftsCalls{StorageDriver: base}
+	seedTexts(t, base, map[string]string{"rent": "Monthly rent is due."})
+	fx := servicetest.NewHybridFixture(t, base, false)
+	fx.Svc = service.New(drv, jobs.NewQueue(base.Jobs()), pipeline.DefaultRegistry(),
+		search.NewEngine(base), "", nil, config.Config{Search: config.DefaultSearchConfig()})
+	findIDs(t, fx, service.FindRequest{Query: "What is the monthly rent?"})
+	assert.Equal(t, []string{
+		`"What is the monthly rent?" any=false`,
+		`"monthly rent?" any=false`,
+		`"monthly rent?" any=true`,
+		`"What is the monthly rent?" any=true`,
+	}, drv.calls)
+}
+
+func seedTexts(t *testing.T, drv storage.StorageDriver, texts map[string]string) {
+	t.Helper()
+	ctx := sharing.WithViewer(t.Context(), sharing.Unrestricted)
+	now := time.Now().Truncate(time.Second)
+	for id, text := range texts {
+		require.NoError(t, drv.Objects().Create(ctx, &storage.KnowledgeObject{
+			ID: id, Type: "text", RawContent: text, TextContent: text, CreatedAt: now, UpdatedAt: now,
+		}))
+	}
+}
+
+func findIDs(t *testing.T, fx *servicetest.HybridFixture, req service.FindRequest) []string {
+	t.Helper()
+	ctx := sharing.WithViewer(t.Context(), sharing.Unrestricted)
+	res, err := fx.Svc.Find(ctx, req, fx.Sem)
+	require.NoError(t, err)
+	ids := []string{}
+	for _, o := range res.Objects {
+		ids = append(ids, o.ID)
+	}
+	return ids
 }
