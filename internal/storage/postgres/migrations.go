@@ -2312,6 +2312,8 @@ type ObjectStore struct {
 	// scope, when set, is the restricted viewer's visibility every read
 	// ANDs into its SQL (see scope.go); nil is the driver's own store.
 	scope *storage.Scope
+	// sealed remembers the blobs of sealed older rows (sealed_refs.go).
+	sealed *sealedRefs
 }
 type (
 	EntityStore struct {
