@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 46f107bd
+recorded_at: "2026-12-06T08:59:19Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Master Services Agreement - Northwind Logistics\n\n## Payment\nThe Customer shall pay each invoice within thirty (30) days of the invoice date. Amounts unpaid after the due date accrue interest at 1.5% per month until settled.\n\n## Governing law\nThis Agreement is governed by the laws of the State of Delaware.\n\n# Master Services Agreement - Northwind Logistics\nThe Customer shall pay each invoice within thirty (30) days of the invoice date. Amounts unpaid after the due date accrue interest at 1.5% per month until settled.\nThis Agreement is governed by the laws of the State of Delaware.","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

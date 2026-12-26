@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 085aace2
+recorded_at: "2026-12-06T08:59:21Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Residential lease - 9 Birch Lane\n\n## Rent\nMonthly rent is 1,420, payable by bank transfer on the first day of each month.\n\n# Residential lease - 9 Birch Lane\nMonthly rent is 1,420, payable by bank transfer on the first day of each month.","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 88ebf543
+recorded_at: "2026-12-06T08:59:22Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Stock note - protective equipment\n\nNitrile gloves, size M, 40 boxes on hand. Reorder point is 15 boxes.\n","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

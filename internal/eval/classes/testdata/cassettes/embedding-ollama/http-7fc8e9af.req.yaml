@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 7fc8e9af
+recorded_at: "2026-12-06T08:59:20Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Rack inspection log - north terminal\n\nNT racks 4 to 9 were inspected. The ERR column records errors found during picking. A gap of more than 3 cm between pallets must be reported to the shift lead.\n","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

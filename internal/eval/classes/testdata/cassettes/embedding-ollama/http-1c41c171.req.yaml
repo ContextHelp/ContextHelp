@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 1c41c171
+recorded_at: "2026-12-06T08:59:20Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Supply Agreement - Fenwick Fasteners\n\n## Termination\nSection 4.2(a) Either party may terminate this Agreement on 90 days written notice.\n\n## Notices\nSection 9.1 paragraph (b) Notices sent by email are valid once the recipient acknowledges them.\n\n# Supply Agreement - Fenwick Fasteners\nSection 4.2(a) Either party may terminate this Agreement on 90 days written notice.\nSection 9.1 paragraph (b) Notices sent by email are valid once the recipient acknowledges them.","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

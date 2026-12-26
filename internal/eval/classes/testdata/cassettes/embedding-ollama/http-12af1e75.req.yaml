@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 12af1e75
+recorded_at: "2026-12-06T08:59:21Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Residential lease - 31 Elm Street\n\n## Security deposit\nDeposits are held in a segregated account and refunded within 14 days of the final inspection.\n\n# Residential lease - 31 Elm Street\nDeposits are held in a segregated account and refunded within 14 days of the final inspection.","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

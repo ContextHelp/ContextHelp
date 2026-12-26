@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: "18057221"
+recorded_at: "2026-12-06T08:59:19Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Residential lease - 22 Cedar Row\n\n## Animals\nTenants may keep up to two cats or one dog weighing under 20 kg, subject to the written consent of the Landlord. A pet deposit of 300 is payable before the animal moves in.\n\n# Residential lease - 22 Cedar Row\nTenants may keep up to two cats or one dog weighing under 20 kg, subject to the written consent of the Landlord. A pet deposit of 300 is payable before the animal moves in.","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

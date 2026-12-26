@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: b25ef3df
+recorded_at: "2026-12-06T08:59:19Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Master Services Agreement - Northwind Logistics\n\n## Termination\nEither party may end this Agreement for material breach that stays uncured 45 days after written notice. On termination the Supplier returns all Customer property.\n\n# Master Services Agreement - Northwind Logistics\nEither party may end this Agreement for material breach that stays uncured 45 days after written notice. On termination the Supplier returns all Customer property.","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

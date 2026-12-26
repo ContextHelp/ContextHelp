@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: e81fa0bf
+recorded_at: "2026-12-06T08:59:22Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Finance policy\n\n## Ledgers\nGeneral ledgers and supplier statements are kept for 10 years.\n\n# Finance policy\nGeneral ledgers and supplier statements are kept for 10 years.","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

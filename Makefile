@@ -620,13 +620,12 @@ secret-scan-local: install-gitleaks
 	scripts/secret-scan-tree.sh
 	@echo "✓ No secrets detected"
 
-## ben: Run all hop.top/ben recall suites (text-short + vector)
+## ben: Run the hermetic hop.top/ben recall suite (text-short)
 ##
-## Gates pipeline-version + embedding-model PRs per ADR-070 §6 and
-## ADR-071 Phase 3. Set BEN=1 to opt in when the suite is part of an
-## aggregate test target; running this target directly always executes.
-ben: ben-text-short ben-vector
-	@echo "✓ All ben recall suites passed"
+## Gates pipeline-version PRs per ADR-070 §6. The vector suite needs a
+## running Ollama and is manual: run `make ben-vector` yourself.
+ben: ben-text-short
+	@echo "✓ ben recall suite passed"
 
 ## ben-install: Build hop.top/ben into bin/ from a local checkout.
 ##
@@ -666,7 +665,7 @@ ben-adapter: $(BEN_ADAPTER)
 $(BEN_ADAPTER):
 	@echo "Building ben-adapter-ctxt-recall..."
 	@mkdir -p $(BUILD_DIR)
-	go build -buildvcs=false -o $(BEN_ADAPTER) ./cmd/ben-adapter-ctxt-recall
+	go build $(BUILD_TAGS) -buildvcs=false -o $(BEN_ADAPTER) ./cmd/ben-adapter-ctxt-recall
 	@echo "✓ Built: $(BEN_ADAPTER)"
 
 ## ben-text-short: Run the text.short recall suite (ADR-070 §6)
@@ -684,7 +683,10 @@ ben-text-short: ben-install ben-adapter
 		--format json > $(BEN_RUN_DIR)/recall-text-short.json
 	@bash scripts/ben-floor.sh $(BEN_RUN_DIR)/recall-text-short.json $(BEN_TEXT_SHORT_FLOOR)
 
-## ben-vector: Run the vector-recall suite (ADR-071 Phase 3 gate)
+## ben-vector: Run the vector-recall suite (ADR-071 Phase 3 gate). MANUAL.
+##
+## Not part of `make ben`: it embeds the corpus through a live Ollama.
+## It needs an explicitly given embedding endpoint; there is no default.
 ##
 ## See suites/recall-vector.ben.yaml for the floor-rationale. The floor
 ## is intentionally low until the real candidate
@@ -697,6 +699,16 @@ ben-vector: ben-install ben-adapter
 		--suite suites/recall-vector.ben.yaml \
 		--format json > $(BEN_RUN_DIR)/recall-vector.json
 	@bash scripts/ben-floor.sh $(BEN_RUN_DIR)/recall-vector.json $(BEN_VECTOR_FLOOR)
+
+## eval-retrieval: Print the per-failure-class retrieval scorecard
+##
+## Runs the real find path (SQLite driver, full-text, vector and hybrid
+## legs) over the synthetic corpus in internal/eval/classes. Embeddings
+## replay committed cassettes: no network, no ben. EVAL_DETAIL=1 also
+## prints every query's ranked ids.
+.PHONY: eval-retrieval
+eval-retrieval:
+	go test $(BUILD_TAGS) -count=1 -v -run 'TestScorecard' ./internal/eval/classes/
 
 # ─── CI parity ───────────────────────────────────────────────────────────────
 #

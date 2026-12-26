@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 07ba76ce
+recorded_at: "2026-12-06T08:59:22Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"# Incident report 118\n\nA pallet of detergent split in aisle 6. The aisle was closed for one hour and cleaned by the shift team.\n","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

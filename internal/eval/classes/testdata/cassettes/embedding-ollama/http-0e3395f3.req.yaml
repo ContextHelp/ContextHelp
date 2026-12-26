@@ -1,0 +1,8 @@
+xrr: "1"
+adapter: http
+fingerprint: 0e3395f3
+recorded_at: "2026-12-06T08:59:24Z"
+payload:
+    method: POST
+    url: http://127.0.0.1:11434/api/embed
+    body: '{"model":"snowflake-arctic-embed2","input":"4.2(b)","truncate":false,"options":{"num_ctx":8192,"num_batch":8192}}'

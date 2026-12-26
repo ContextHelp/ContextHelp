@@ -1,0 +1,276 @@
+# Synthetic corpus for the retrieval failure-class eval. Contract-like and
+# inventory-like text; every name, code and figure is invented.
+#
+# Markers expanded by the loader (see corpus.go):
+#   {{pad:N}}         N characters of neutral filler paragraphs
+#   {{table:SEED:N}}  an N-row pipe table of per-zone rates
+docs:
+  # --- paraphrase targets and distractors -------------------------------
+  - id: msa-payment
+    text: |
+      # Master Services Agreement - Northwind Logistics
+
+      ## Payment
+      The Customer shall pay each invoice within thirty (30) days of the invoice date. Amounts unpaid after the due date accrue interest at 1.5% per month until settled.
+
+      ## Governing law
+      This Agreement is governed by the laws of the State of Delaware.
+  - id: msa-termination
+    text: |
+      # Master Services Agreement - Northwind Logistics
+
+      ## Termination
+      Either party may end this Agreement for material breach that stays uncured 45 days after written notice. On termination the Supplier returns all Customer property.
+  - id: lease-pets
+    text: |
+      # Residential lease - 22 Cedar Row
+
+      ## Animals
+      Tenants may keep up to two cats or one dog weighing under 20 kg, subject to the written consent of the Landlord. A pet deposit of 300 is payable before the animal moves in.
+  - id: lease-parking
+    text: |
+      # Residential lease - 22 Cedar Row
+
+      ## Parking
+      One covered parking space is included in the rent. Additional spaces cost 90 per month and are assigned in order of request.
+  - id: cold-chain-sop
+    text: |
+      # Cold storage procedure
+
+      ## Temperature excursions
+      If the temperature of a cold storage bay stays outside 2 to 6 degrees Celsius for more than 20 minutes, the shift lead places a quarantine hold on every pallet in that bay.
+
+      ## Bay allocation
+      Bay C holds vaccines and biologics. Bay D holds dairy and fresh produce.
+
+      ## Release approval
+      Only the quality manager may release a pallet after an excursion, and the release is logged with the reason.
+  - id: dock-schedule
+    text: |
+      # Loading dock schedule
+
+      ## Inbound trucks
+      Inbound trucks are received between 06:00 and 14:00. Drivers report to the gate office and wait for a door assignment.
+  - id: sla-credits
+    text: |
+      # Hosting Service Level Agreement
+
+      ## Availability
+      The Provider guarantees 99.9% monthly availability. For each 0.1% below that level the Customer receives a service credit of 10% of the monthly fee.
+  - id: sla-support
+    text: |
+      # Hosting Service Level Agreement
+
+      ## Support
+      Severity 1 incidents receive a first response within one hour, around the clock. Severity 2 incidents receive a first response within four business hours.
+  - id: nda-term
+    text: |
+      # Mutual Non-Disclosure Agreement
+
+      ## Duration
+      The obligations of confidentiality in this Agreement survive for five (5) years after the termination of the business relationship between the parties.
+  - id: nda-definitions
+    text: |
+      # Mutual Non-Disclosure Agreement
+
+      ## Definitions
+      Confidential Information means any non-public technical or commercial information disclosed in writing or orally and marked as confidential.
+
+  # --- exact identifiers: clause references ------------------------------
+  - id: cl-42b
+    text: |
+      # Supply Agreement - Harlow Tools
+
+      ## Suspension
+      Section 4.2(b) The Supplier may suspend deliveries if an undisputed invoice is more than 15 days overdue.
+  - id: cl-42a
+    text: |
+      # Supply Agreement - Fenwick Fasteners
+
+      ## Termination
+      Section 4.2(a) Either party may terminate this Agreement on 90 days written notice.
+
+      ## Notices
+      Section 9.1 paragraph (b) Notices sent by email are valid once the recipient acknowledges them.
+  - id: cl-42c
+    text: |
+      # Supply Agreement - Orsett Valves
+
+      ## Insolvency
+      Section 4.2(c) Either party may terminate immediately if the other becomes insolvent.
+
+      ## Audit
+      Section 8.2 item (b) The Customer may audit the Supplier once per calendar year.
+  - id: cl-41
+    text: |
+      # Supply Agreement - Quillon Bearings
+
+      ## Term
+      Section 4.1 The initial term is 24 months from the Effective Date and renews yearly.
+  - id: cl-stray-b
+    text: |
+      # Insurance schedule
+
+      ## Obligations
+      (b) the Customer shall maintain public liability insurance of at least 2 million for the duration of the Agreement.
+
+  # --- exact identifiers: SKU-like codes ---------------------------------
+  - id: sku-nt-err-gap
+    text: |
+      # Parts list - north terminal
+
+      NT-ERR-GAP expansion gap sealing kit, pack of 12, stock location B-14.
+  - id: sku-nt-err-map
+    text: |
+      # Parts list - north terminal
+
+      NT-ERR-MAP error mapping label sheet, pack of 50, stock location B-15.
+  - id: log-nt-rack
+    text: |
+      # Rack inspection log - north terminal
+
+      NT racks 4 to 9 were inspected. The ERR column records errors found during picking. A gap of more than 3 cm between pallets must be reported to the shift lead.
+  - id: sku-qx-7731-a
+    text: |
+      # Parts list - hydraulics
+
+      QX-7731-A hydraulic hose assembly, 2 m, rated 350 bar.
+  - id: sku-qx-7731-b
+    text: |
+      # Parts list - hydraulics
+
+      QX-7731-B hydraulic hose assembly, 3 m, rated 350 bar.
+  - id: note-qx-lot
+    text: |
+      # Stock count note
+
+      Lot 7731 arrived in two batches, A and B. Batch B was held for QX inspection and released on Friday.
+
+  # --- table cell --------------------------------------------------------
+  - id: rates-northline
+    text: |
+      # Freight rate card - Northline Carriers
+
+      ## Conditions
+      Rates apply to single pallets delivered to a depot. Fuel surcharges are billed separately.
+
+      ## Rates per pallet by zone
+
+      {{table:northline:40}}
+  - id: rates-southway
+    text: |
+      # Freight rate card - Southway Freight
+
+      ## Conditions
+      Rates apply to single pallets delivered to a depot. Fuel surcharges are billed separately.
+
+      ## Rates per pallet by zone
+
+      {{table:southway:40}}
+
+  # --- multi-section -----------------------------------------------------
+  - id: lease-both
+    text: |
+      # Residential lease - 14 Alder Court
+
+      ## Rent
+      Monthly rent is 1,850, due on the first day of each month.
+
+      ## Security deposit
+      The deposit equals two months of rent and is refunded within 30 days after the tenant returns the keys.
+  - id: lease-rent-only
+    text: |
+      # Residential lease - 9 Birch Lane
+
+      ## Rent
+      Monthly rent is 1,420, payable by bank transfer on the first day of each month.
+  - id: lease-deposit-only
+    text: |
+      # Residential lease - 31 Elm Street
+
+      ## Security deposit
+      Deposits are held in a segregated account and refunded within 14 days of the final inspection.
+  - id: supplier-notice
+    text: |
+      # Supplier Contract - Halden Steel
+
+      ## Termination
+      Either party ends the contract by giving 120 days written notice.
+  - id: forklift-warranty
+    text: |
+      # Equipment record - forklift FL-20
+
+      ## Warranty
+      The manufacturer warranty on the FL-20 runs 36 months or 4,000 operating hours, whichever comes first.
+  - id: forklift-service
+    text: |
+      # Equipment record - forklift FL-20
+
+      ## Service
+      The FL-20 is serviced every 500 operating hours. Hydraulic fluid is changed at every second service.
+
+  # --- long documents ----------------------------------------------------
+  - id: handbook-ops
+    text: |
+      # Operations handbook
+
+      ## Scope
+      This handbook sets out routine practice for the central warehouse.
+
+      {{pad:6400}}
+
+      ## Coupling maintenance
+      The Halvorsen coupling gasket must be tightened to 42 Nm after every refit.
+
+      {{pad:4600}}
+
+      ## Records
+      Sealed pallet manifests are filed under reference Tamarack-9 and kept for 7 years.
+
+      {{pad:600}}
+  - id: coupling-spec
+    text: |
+      # Datasheet - Halvorsen coupling HC-8
+
+      Bore 40 mm, maximum working pressure 16 bar, stainless body.
+  - id: ledger-policy
+    text: |
+      # Finance policy
+
+      ## Ledgers
+      General ledgers and supplier statements are kept for 10 years.
+
+  # --- noise -------------------------------------------------------------
+  - id: stock-gloves
+    text: |
+      # Stock note - protective equipment
+
+      Nitrile gloves, size M, 40 boxes on hand. Reorder point is 15 boxes.
+  - id: po-lumber
+    text: |
+      # Purchase order 5521
+
+      Pine battens, 2.4 m, 300 units, delivery to bay 3 on the 14th.
+  - id: meeting-ops
+    text: |
+      # Operations meeting
+
+      Agenda: rota changes for the holiday week, the new label printer, and the dock door repair.
+  - id: incident-spill
+    text: |
+      # Incident report 118
+
+      A pallet of detergent split in aisle 6. The aisle was closed for one hour and cleaned by the shift team.
+  - id: handbook-yard
+    text: |
+      # Yard handbook
+
+      ## Scope
+      This handbook sets out routine practice for the vehicle yard.
+
+      {{pad:3000}}
+
+      ## Gate checks
+      Every vehicle is logged at the yard gate with its registration and arrival time.
+
+      {{pad:1200}}
