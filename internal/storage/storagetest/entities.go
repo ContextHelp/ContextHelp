@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"sync"
 	"testing"
+	"time"
 
 	uri "hop.top/cite/scheme"
 
@@ -596,6 +597,7 @@ func SweepWhileWritingConformance(t *testing.T, drv storage.StorageDriver) {
 				t.Errorf("SweepOrphanPlaceholders: %v", err)
 				return
 			}
+			time.Sleep(time.Millisecond)
 		}
 	}()
 	for w := range writers {

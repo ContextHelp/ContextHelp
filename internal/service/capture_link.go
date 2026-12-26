@@ -257,7 +257,8 @@ func (s *Service) applyRepeat(ctx context.Context, req AnalyzeRequest, existing 
 		return err
 	}
 	if len(sub.Mentions) > 0 {
-		if _, err := s.Store(ctx).Edges().CreateMissing(ctx, storage.MentionEdges(row, sub.Mentions, false, now)); err != nil {
+		edges := storage.MentionEdges(row, sub.Mentions, false, now)
+		if _, err := storage.WriteMentionEdges(ctx, s.Store(ctx).Entities(), s.Store(ctx).Edges(), sub.Mentions, edges, now); err != nil {
 			return fmt.Errorf("mention edges: %w", err)
 		}
 	}

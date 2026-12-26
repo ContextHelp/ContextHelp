@@ -61,6 +61,12 @@ func (s *Service) FederationAccept(
 	edgeStore := s.Store(ctx).Edges()
 	entityStore := s.Store(ctx).Entities()
 
+	// Before a name is stored: the store refuses the object of an erased
+	// source only once it gets there.
+	entities, err := storage.WithoutErasedNames(ctx, s.store.Tombstones(), objects, edges, entities)
+	if err != nil {
+		return 0, fmt.Errorf("federation accept: %w", err)
+	}
 	if err := upsertThinEntities(ctx, entityStore, entities); err != nil {
 		return 0, err
 	}

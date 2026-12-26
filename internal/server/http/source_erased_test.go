@@ -1,12 +1,15 @@
 package http
 
 import (
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -44,4 +47,16 @@ func TestCaptureOfErasedSourceIs410(t *testing.T) {
 			assert.Zero(t, total, "nor an object, an item's list included")
 		})
 	}
+}
+
+// TestIncompleteErasureNamesWhatIsLeft: an erasure that left a page says
+// so, with the page's id, under a code of its own.
+func TestIncompleteErasureNamesWhatIsLeft(t *testing.T) {
+	w := httptest.NewRecorder()
+	eraseErrors.write(w, httptest.NewRequest(http.MethodDelete, "/api/v1/objects/by-source", nil),
+		fmt.Errorf("erase by source: %w", &service.ErasureIncompleteError{Pages: []string{"page-1"}, Reasons: []string{"entity page page-1: held for a private reason"}}))
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+	assert.Contains(t, w.Body.String(), `"erasure_incomplete"`)
+	assert.Contains(t, w.Body.String(), `"pages":["page-1"]`)
+	assert.NotContains(t, w.Body.String(), "private reason")
 }

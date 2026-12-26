@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -60,6 +61,75 @@ func WriteMentionEdges(ctx context.Context, entities EntityStore, store EdgeStor
 		return created, fmt.Errorf("ensure entities: %w", err)
 	}
 	return created, nil
+}
+
+// EntityMentionURI is the node ID a mention of the entity slug has with
+// no query or fragment (MentionTarget).
+func EntityMentionURI(slug string) string {
+	return MentionTarget(uri.URI{Scheme: mentionScheme, Namespace: mentionNamespace, ID: slug})
+}
+
+// UnnamedPlaceholders returns the slugs of the rows, given as slug to
+// title, that are still titled from their slug and that none of nodes,
+// the entity ends of the stored edges, names.
+func UnnamedPlaceholders(rows map[string]string, nodes []string) []string {
+	named := make(map[string]bool, len(nodes))
+	for _, n := range nodes {
+		named[n] = true
+		named[MentionTargetSlug(n)] = true
+	}
+	var out []string
+	for slug, title := range rows {
+		if title == MentionTitle(slug) && !named[slug] {
+			out = append(out, slug)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// WithoutErasedNames returns the entities of a pushed batch a store may
+// keep: when an object of the batch has a source key erased with a
+// tombstone, only the ones an edge of another object of it names. The
+// store refuses that object, and a name only it holds goes with it.
+func WithoutErasedNames(ctx context.Context, tombs TombstoneStore, objects []KnowledgeObject, edges []Edge, entities []Entity) ([]Entity, error) {
+	if tombs == nil || len(entities) == 0 {
+		return entities, nil
+	}
+	kept := make(map[string]bool, len(objects))
+	for i := range objects {
+		if key := objects[i].SourceKey; key != "" {
+			erased, err := tombs.Exists(ctx, key)
+			if err != nil {
+				return nil, fmt.Errorf("check erased source: %w", err)
+			}
+			if erased {
+				continue
+			}
+		}
+		kept[objects[i].ID] = true
+	}
+	if len(kept) == len(objects) {
+		return entities, nil
+	}
+	named := map[string]bool{}
+	name := func(node string) { named[node], named[MentionTargetSlug(node)] = true, true }
+	for i := range edges {
+		e := &edges[i]
+		if e.ToType == "entity" && kept[e.FromID] {
+			name(e.ToID)
+		}
+		if e.FromType == "entity" && kept[e.ToID] {
+			name(e.FromID)
+		}
+	}
+	var out []Entity
+	for i := range entities {
+		if named[entities[i].Slug] {
+			out = append(out, entities[i])
+		}
+	}
+	return out, nil
 }
 
 // RestoreEntities stores thin each of entities that has a slug and no

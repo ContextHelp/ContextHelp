@@ -263,6 +263,9 @@ func (p *LocalPusher) Push(
 
 	// Upsert entities first so mention edges (object→entity) have valid
 	// targets when ListFrom queries traverse them at the receiver.
+	if entities, err = storage.WithoutErasedNames(ctx, drv.Tombstones(), objects, edges, entities); err != nil {
+		return fmt.Errorf("federation local push: %w", err)
+	}
 	if err := upsertEntities(ctx, drv.Entities(), entities); err != nil {
 		return err
 	}

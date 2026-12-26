@@ -3,6 +3,7 @@ package http
 import (
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -71,12 +72,33 @@ const codeSourceErased = "source_erased"
 
 // eraseErrors is DELETE /objects/by-source's table: an erase refused
 // because a sealed set note cannot be named while the key is down
-// erased nothing (service.ErrSealedPageNoteUnerasable), then the object
-// answers.
+// erased nothing (service.ErrSealedPageNoteUnerasable), one that erased
+// the objects and left a page names it (service.ErrErasureIncomplete),
+// then the object answers.
 var eraseErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
 	{name: "ErrSealedPageNoteUnerasable", is: []error{service.ErrSealedPageNoteUnerasable}, status: http.StatusServiceUnavailable, code: "KEY_UNAVAILABLE",
 		message: "a sealed set note cannot be erased while the key is unavailable: nothing was erased"},
+	{name: "ErrErasureIncomplete", is: []error{service.ErrErasureIncomplete}, write: writeErasureIncomplete},
 }}.with(objectErrors.rules...)
+
+// writeErasureIncomplete answers an erasure that deleted the objects and
+// could not scrub something written about them meanwhile: 500 with the
+// ids of the entity pages left in details. The reasons go to the logs.
+func writeErasureIncomplete(w http.ResponseWriter, err error) {
+	slog.Error("erasure incomplete", "error", err)
+	pages := []string{}
+	var left *service.ErasureIncompleteError
+	if errors.As(err, &left) {
+		pages = append(pages, left.Pages...)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusInternalServerError)
+	// Past WriteHeader, a failed encode has no recipient (see WriteError).
+	_ = json.NewEncoder(w).Encode(ErrorEnvelope{Error: ErrorBody{
+		Code: "erasure_incomplete", Message: "the objects are erased, but text about them may remain in the entity pages named in details.pages",
+		Details: map[string]any{"pages": pages},
+	}})
+}
 
 // patchObjectErrors is PATCH /objects/{id}'s table: a stale If-Match is
 // matched first, since VersionMismatchError unwraps to

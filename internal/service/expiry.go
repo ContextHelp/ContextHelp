@@ -145,9 +145,7 @@ func (s *Service) eraseObject(ctx context.Context, id, reason string, sweep bool
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
 
-	if err := s.scrubLate(ctx, drv, closureOrder, closureSet, res); err != nil {
-		return nil, fmt.Errorf("erase object %s: %w", id, err)
-	}
+	late := s.scrubLate(ctx, drv, closureOrder, closureSet, res)
 
 	payload := map[string]any{
 		"reason":             reason,
@@ -157,6 +155,7 @@ func (s *Service) eraseObject(ctx context.Context, id, reason string, sweep bool
 		"deleted_pages":      res.DeletedPages,
 		"scrubbed_topic_ix":  res.ScrubbedTopicIndex,
 		"page_notes_deleted": res.PageNotesDeleted,
+		"incomplete":         late != nil,
 	}
 	if sweep {
 		if res.DeletedEntities, err = sweepPlaceholders(ctx, drv); err != nil {
@@ -173,6 +172,9 @@ func (s *Service) eraseObject(ctx context.Context, id, reason string, sweep bool
 			Payload:   payload,
 			CreatedAt: time.Now().UTC(),
 		})
+	}
+	if late != nil {
+		return res, fmt.Errorf("erase object %s: %w", id, late)
 	}
 	return res, nil
 }
@@ -234,7 +236,9 @@ func (s *Service) SweepExpired(ctx context.Context, now time.Time, limit int) (*
 					continue
 				}
 				slog.Warn("expiry sweep: erase failed", "object_id", obj.ID, "error", eerr)
-				continue
+				if !errors.Is(eerr, ErrErasureIncomplete) {
+					continue
+				}
 			}
 			out.DeletedIDs = append(out.DeletedIDs, res.DeletedIDs...)
 			out.DerivedDeletedIDs = append(out.DerivedDeletedIDs, res.DerivedDeletedIDs...)
@@ -253,7 +257,7 @@ func (s *Service) SweepExpired(ctx context.Context, now time.Time, limit int) (*
 		}
 		out.RedactedIDs = append(out.RedactedIDs, obj.ID)
 	}
-	if len(out.DeletedIDs) > 0 {
+	if len(expired) > 0 {
 		if _, err := sweepPlaceholders(ctx, drv); err != nil {
 			out.Errors++
 			slog.Warn("expiry sweep: placeholder entities left", "error", err)

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -184,26 +185,26 @@ const placeholderPredicate = `content_status = 'thin' AND COALESCE(description, 
 	AND COALESCE(aliases, '') IN ('', 'null', '[]') AND COALESCE(metadata, '') IN ('', 'null', '{}')
 	AND version_hash = '' AND registry_url = '' AND COALESCE(identity_key, '') = ''`
 
-// SweepOrphanPlaceholders implements storage.EntityStore.
+// SweepOrphanPlaceholders implements storage.EntityStore. It looks for
+// orphans without a lock and deletes them in short transactions, each
+// checking again: a capture may have named one since.
 func (s *EntityStore) SweepOrphanPlaceholders(ctx context.Context) (int, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return 0, fmt.Errorf("sweep placeholders: begin tx: %w", err)
-	}
-	defer tx.Rollback()
-
-	rows, err := tx.QueryContext(ctx, `SELECT slug FROM entities WHERE `+placeholderPredicate)
+	rows, err := s.db.QueryContext(ctx, `SELECT slug, title FROM entities WHERE `+placeholderPredicate)
 	if err != nil {
 		return 0, fmt.Errorf("sweep placeholders: %w", err)
 	}
-	slugs, err := rowscan.All(rows, scanNamespace)
+	found, err := rowscan.All(rows, func(r *sql.Rows) (e [2]string, err error) { return e, r.Scan(&e[0], &e[1]) })
 	if err != nil {
 		return 0, fmt.Errorf("sweep placeholders: %w", err)
 	}
-	if len(slugs) == 0 {
+	if len(found) == 0 {
 		return 0, nil
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT to_id FROM edges WHERE to_type = 'entity'
+	titles := make(map[string]string, len(found))
+	for _, e := range found {
+		titles[e[0]] = e[1]
+	}
+	rows, err = s.db.QueryContext(ctx, `SELECT to_id FROM edges WHERE to_type = 'entity'
 		UNION SELECT from_id FROM edges WHERE from_type = 'entity'`)
 	if err != nil {
 		return 0, fmt.Errorf("sweep placeholders: edges: %w", err)
@@ -212,30 +213,55 @@ func (s *EntityStore) SweepOrphanPlaceholders(ctx context.Context) (int, error) 
 	if err != nil {
 		return 0, fmt.Errorf("sweep placeholders: edges: %w", err)
 	}
-	named := make(map[string]bool, len(nodes))
-	for _, n := range nodes {
-		named[n] = true
-		named[storage.MentionTargetSlug(n)] = true
+	deleted := 0
+	for batch := range slices.Chunk(storage.UnnamedPlaceholders(titles, nodes), sweepBatch) {
+		n, err := s.deleteUnnamed(ctx, batch)
+		deleted += n
+		if err != nil {
+			return deleted, fmt.Errorf("sweep placeholders: %w", err)
+		}
 	}
+	return deleted, nil
+}
+
+// sweepBatch is how many placeholders one transaction of the sweep
+// deletes: the database's only writer meanwhile.
+const sweepBatch = 100
+
+// unnamedClause holds while no edge names the entity whose slug, mention
+// URI, and that URI's query and fragment ranges are bound to ?1 to ?6.
+const unnamedClause = `NOT EXISTS (SELECT 1 FROM edges WHERE to_type = 'entity'
+		AND (to_id IN (?1, ?2) OR (to_id >= ?3 AND to_id < ?4) OR (to_id >= ?5 AND to_id < ?6)))
+	AND NOT EXISTS (SELECT 1 FROM edges WHERE from_type = 'entity'
+		AND (from_id IN (?1, ?2) OR (from_id >= ?3 AND from_id < ?4) OR (from_id >= ?5 AND from_id < ?6)))`
+
+// deleteUnnamed deletes the slugs that are still placeholders no edge
+// names, in one transaction.
+func (s *EntityStore) deleteUnnamed(ctx context.Context, slugs []string) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return 0, fmt.Errorf("begin tx: %w", err)
+	}
+	defer tx.Rollback()
 	deleted := 0
 	for _, slug := range slugs {
-		if named[slug] {
-			continue
-		}
-		// #nosec G202 -- placeholderPredicate is a constant; values are bound.
-		res, err := tx.ExecContext(ctx, `DELETE FROM entities WHERE slug = ? AND title = ? AND `+placeholderPredicate,
-			slug, storage.MentionTitle(slug))
+		node := storage.EntityMentionURI(slug)
+		// The range of a prefix ends at its last byte plus one: @ follows ?
+		// and $ follows #.
+		// #nosec G202 -- both clauses are constants; values are bound.
+		res, err := tx.ExecContext(ctx, `DELETE FROM entities WHERE slug = ?1 AND title = ?7 AND `+placeholderPredicate+` AND `+unnamedClause,
+			slug, node, node+"?", node+"@", node+"#", node+"$", storage.MentionTitle(slug))
 		if err != nil {
-			return 0, fmt.Errorf("sweep placeholders: delete: %w", err)
+			return 0, fmt.Errorf("delete: %w", err)
 		}
 		n, err := res.RowsAffected()
 		if err != nil {
-			return 0, fmt.Errorf("sweep placeholders: delete: %w", err)
+			return 0, fmt.Errorf("delete: %w", err)
 		}
 		deleted += int(n)
 	}
 	if err := tx.Commit(); err != nil {
-		return 0, fmt.Errorf("sweep placeholders: commit: %w", err)
+		return 0, fmt.Errorf("commit: %w", err)
 	}
 	return deleted, nil
 }
