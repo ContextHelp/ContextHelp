@@ -503,8 +503,8 @@ func LateralEdgeUniquenessConformance(t *testing.T, drv storage.StorageDriver) {
 	}
 }
 
-// OrphanPlaceholderConformance pins DeleteOrphanPlaceholder: it deletes
-// the row a mention made once nothing names it, and nothing else.
+// OrphanPlaceholderConformance pins SweepOrphanPlaceholders: it deletes
+// the rows mentions made once nothing names them, and nothing else.
 func OrphanPlaceholderConformance(t *testing.T, drv storage.StorageDriver) {
 	t.Helper()
 	ctx := context.Background()
@@ -513,44 +513,60 @@ func OrphanPlaceholderConformance(t *testing.T, drv storage.StorageDriver) {
 	placeholder := func(slug string) *storage.Entity {
 		return &storage.Entity{Slug: slug, Title: storage.MentionTitle(slug), Namespace: "person", CreatedAt: now, UpdatedAt: now}
 	}
-	described, registered, titled := placeholder("person/described"), placeholder("person/registered"), placeholder("person/titled")
-	described.Aliases = []string{"dee"}
+	aliased, registered, titled := placeholder("person/aliased"), placeholder("person/registered"), placeholder("person/titled")
+	aliased.Aliases = []string{"dee"}
 	registered.RegistryURL = "https://registry.example/people"
 	titled.Title = "Someone Else"
 	for _, e := range []*storage.Entity{
-		placeholder("person/orphan-name"), placeholder("person/mentioned"), placeholder("person/mentioning"),
-		described, registered, titled,
+		placeholder("person/orphan-name"), placeholder("person/orphan_two"),
+		placeholder("person/mentioned"), placeholder("person/mentioning"), placeholder("person/with-query"), placeholder("person/with-fragment"),
+		aliased, registered, titled,
 	} {
 		if err := entities.UpsertThin(ctx, e); err != nil {
 			t.Fatalf("UpsertThin %s: %v", e.Slug, err)
 		}
 	}
-	full := placeholder("person/full")
+	described, full := placeholder("person/described"), placeholder("person/full")
+	described.ContentStatus, described.Description = storage.ContentStatusThin, "met in Lisbon"
 	full.ContentStatus = storage.ContentStatusFull
-	if err := entities.Upsert(ctx, full); err != nil {
-		t.Fatalf("Upsert: %v", err)
+	noted := placeholder("person/noted")
+	noted.ContentStatus, noted.Metadata = storage.ContentStatusThin, map[string]any{"role": "ops"}
+	for _, e := range []*storage.Entity{described, full, noted} {
+		if err := entities.Upsert(ctx, e); err != nil {
+			t.Fatalf("Upsert %s: %v", e.Slug, err)
+		}
 	}
-	for _, e := range []*storage.Edge{
-		{ID: "orphan-e1", FromType: "object", FromID: "obj-x", ToType: "entity", ToID: storage.MentionNode("person/mentioned"), EdgeType: storage.EdgeTypeMentions, CreatedAt: now},
-		{ID: "orphan-e2", FromType: "entity", FromID: storage.MentionNode("person/mentioning"), ToType: "object", ToID: "obj-x", EdgeType: storage.EdgeTypeMentionedIn, CreatedAt: now},
+	const node = "ctxt://entity/"
+	for id, to := range map[string]string{
+		"orphan-e1": "person/mentioned", "orphan-e2": "person/with-query?v=1", "orphan-e3": "person/with-fragment#bio",
 	} {
-		if err := drv.Edges().Create(ctx, e); err != nil {
+		if err := drv.Edges().Create(ctx, &storage.Edge{ID: id, FromType: "object", FromID: "obj-x",
+			ToType: "entity", ToID: node + to, EdgeType: storage.EdgeTypeMentions, CreatedAt: now}); err != nil {
 			t.Fatalf("Create edge: %v", err)
 		}
 	}
-	for slug, want := range map[string]bool{
-		"person/orphan-name": true, "person/mentioned": false, "person/mentioning": false,
-		"person/described": false, "person/registered": false, "person/titled": false, "person/full": false,
-	} {
-		got, err := entities.DeleteOrphanPlaceholder(ctx, slug)
-		if err != nil || got != want {
-			t.Errorf("DeleteOrphanPlaceholder(%s) = %v, %v; want %v", slug, got, err, want)
-		}
-		if _, err := entities.Get(ctx, slug); errors.Is(err, storage.ErrNotFound) != want {
-			t.Errorf("Get(%s) after: %v, want gone=%v", slug, err, want)
+	if err := drv.Edges().Create(ctx, &storage.Edge{ID: "orphan-e4", FromType: "entity", FromID: node + "person/mentioning",
+		ToType: "object", ToID: "obj-x", EdgeType: storage.EdgeTypeMentionedIn, CreatedAt: now}); err != nil {
+		t.Fatalf("Create edge: %v", err)
+	}
+
+	if n, err := entities.SweepOrphanPlaceholders(ctx); err != nil || n != 2 {
+		t.Errorf("SweepOrphanPlaceholders = %d, %v; want 2, nil", n, err)
+	}
+	for _, slug := range []string{"person/orphan-name", "person/orphan_two"} {
+		if _, err := entities.Get(ctx, slug); !errors.Is(err, storage.ErrNotFound) {
+			t.Errorf("Get(%s) after the sweep: %v, want ErrNotFound", slug, err)
 		}
 	}
-	if got, err := entities.DeleteOrphanPlaceholder(ctx, "person/none"); err != nil || got {
-		t.Errorf("DeleteOrphanPlaceholder of no entity = %v, %v; want false, nil", got, err)
+	for _, slug := range []string{
+		"person/mentioned", "person/mentioning", "person/with-query", "person/with-fragment",
+		"person/aliased", "person/registered", "person/titled", "person/described", "person/full", "person/noted",
+	} {
+		if _, err := entities.Get(ctx, slug); err != nil {
+			t.Errorf("Get(%s) after the sweep: %v, want it kept", slug, err)
+		}
+	}
+	if n, err := entities.SweepOrphanPlaceholders(ctx); err != nil || n != 0 {
+		t.Errorf("second SweepOrphanPlaceholders = %d, %v; want 0, nil", n, err)
 	}
 }

@@ -178,30 +178,66 @@ func (s *EntityStore) List(ctx context.Context, filter storage.EntityFilter) ([]
 	return rowscan.All(rows, scanEntityFromRows)
 }
 
-// DeleteOrphanPlaceholder implements storage.EntityStore.
-func (s *EntityStore) DeleteOrphanPlaceholder(ctx context.Context, slug string) (bool, error) {
-	entity, err := s.Get(ctx, slug)
-	if errors.Is(err, storage.ErrNotFound) {
-		return false, nil
-	}
+// placeholderPredicate selects rows nothing was added to since a mention
+// made them; the title is checked against the slug in Go.
+const placeholderPredicate = `content_status = 'thin' AND COALESCE(description, '') = ''
+	AND COALESCE(aliases, '') IN ('', 'null', '[]') AND COALESCE(metadata, '') IN ('', 'null', '{}')
+	AND version_hash = '' AND registry_url = '' AND COALESCE(identity_key, '') = ''`
+
+// SweepOrphanPlaceholders implements storage.EntityStore.
+func (s *EntityStore) SweepOrphanPlaceholders(ctx context.Context) (int, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return false, fmt.Errorf("delete orphan placeholder: %w", err)
+		return 0, fmt.Errorf("sweep placeholders: begin tx: %w", err)
 	}
-	if !storage.IsMentionPlaceholder(entity) {
-		return false, nil
-	}
-	node := storage.MentionNode(slug)
-	res, err := s.db.ExecContext(ctx, `DELETE FROM entities
-		WHERE slug = ? AND content_status = ? AND title = ?
-		AND COALESCE(registry_url, '') = '' AND COALESCE(identity_key, '') = ''
-		AND NOT EXISTS (SELECT 1 FROM edges WHERE to_type = 'entity' AND to_id = ?)
-		AND NOT EXISTS (SELECT 1 FROM edges WHERE from_type = 'entity' AND from_id = ?)`,
-		slug, string(storage.ContentStatusThin), entity.Title, node, node)
+	defer tx.Rollback()
+
+	rows, err := tx.QueryContext(ctx, `SELECT slug FROM entities WHERE `+placeholderPredicate)
 	if err != nil {
-		return false, fmt.Errorf("delete orphan placeholder %q: %w", slug, err)
+		return 0, fmt.Errorf("sweep placeholders: %w", err)
 	}
-	n, err := res.RowsAffected()
-	return n > 0, err
+	slugs, err := rowscan.All(rows, scanNamespace)
+	if err != nil {
+		return 0, fmt.Errorf("sweep placeholders: %w", err)
+	}
+	if len(slugs) == 0 {
+		return 0, nil
+	}
+	rows, err = tx.QueryContext(ctx, `SELECT to_id FROM edges WHERE to_type = 'entity'
+		UNION SELECT from_id FROM edges WHERE from_type = 'entity'`)
+	if err != nil {
+		return 0, fmt.Errorf("sweep placeholders: edges: %w", err)
+	}
+	nodes, err := rowscan.All(rows, scanNamespace)
+	if err != nil {
+		return 0, fmt.Errorf("sweep placeholders: edges: %w", err)
+	}
+	named := make(map[string]bool, len(nodes))
+	for _, n := range nodes {
+		named[n] = true
+		named[storage.MentionTargetSlug(n)] = true
+	}
+	deleted := 0
+	for _, slug := range slugs {
+		if named[slug] {
+			continue
+		}
+		// #nosec G202 -- placeholderPredicate is a constant; values are bound.
+		res, err := tx.ExecContext(ctx, `DELETE FROM entities WHERE slug = ? AND title = ? AND `+placeholderPredicate,
+			slug, storage.MentionTitle(slug))
+		if err != nil {
+			return 0, fmt.Errorf("sweep placeholders: delete: %w", err)
+		}
+		n, err := res.RowsAffected()
+		if err != nil {
+			return 0, fmt.Errorf("sweep placeholders: delete: %w", err)
+		}
+		deleted += int(n)
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, fmt.Errorf("sweep placeholders: commit: %w", err)
+	}
+	return deleted, nil
 }
 
 // Namespaces returns each distinct namespace of the stored entities

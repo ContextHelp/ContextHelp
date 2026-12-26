@@ -382,11 +382,11 @@ type EntityStore interface {
 	// Upsert and UpsertThin never write it. ErrAlreadyExists when the slug
 	// or the key is taken, with nothing written; an empty key is refused.
 	CreateWithIdentityKey(ctx context.Context, entity *Entity, key string) error
-	// DeleteOrphanPlaceholder deletes the entity slug when it is still the
-	// placeholder EnsureMentionEntity made (thin, titled from its slug,
-	// nothing added) and no edge names it, in one statement.
-	// deleted is false, without error, for any other entity or none.
-	DeleteOrphanPlaceholder(ctx context.Context, slug string) (deleted bool, err error)
+	// SweepOrphanPlaceholders deletes the entities that are still the
+	// placeholder EnsureMentionEntity made (thin, titled from the slug,
+	// nothing added) and that no edge names any more, whatever query or fragment the edge's
+	// URI carries. It returns how many it deleted.
+	SweepOrphanPlaceholders(ctx context.Context) (int, error)
 }
 
 // EdgeStore persists and retrieves edges between nodes (ADR-049).

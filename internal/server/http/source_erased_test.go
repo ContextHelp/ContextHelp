@@ -18,8 +18,12 @@ func TestCaptureOfErasedSourceIs410(t *testing.T) {
 		path string
 		body map[string]any
 	}{
-		"analyze":          {"/api/v1/analyze", map[string]any{"content": "private text", "source_key": key}},
-		"analyze raw":      {"/api/v1/analyze", map[string]any{"content": "private text", "source_key": key, "raw": true}},
+		"analyze":           {"/api/v1/analyze", map[string]any{"content": "private text", "source_key": key}},
+		"analyze raw":       {"/api/v1/analyze", map[string]any{"content": "private text", "source_key": key, "raw": true}},
+		"capture page":      {"/api/v1/capture/page", map[string]any{"url": key, "source_key": key, "content": "private text"}},
+		"capture selection": {"/api/v1/capture/selection", map[string]any{"url": key, "source_key": key, "selection": "private text"}},
+		"capture item": {"/api/v1/capture/item", map[string]any{"content": "private text", "source": key,
+			"list": map[string]any{"url": "https://example.com/search?q=private", "query": "private"}}},
 		"pipeline enqueue": {"/api/v1/pipelines/enqueue", map[string]any{"content": "private text", "source_key": key, "pipeline": "text.short"}},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -35,6 +39,9 @@ func TestCaptureOfErasedSourceIs410(t *testing.T) {
 			_, total, err := drv.Jobs().List(ownerCtx(), storage.JobFilter{})
 			require.NoError(t, err)
 			assert.Zero(t, total, "a refused capture leaves no job")
+			_, total, err = drv.Objects().List(ownerCtx(), storage.ObjectFilter{Status: storage.ObjectStatusAll})
+			require.NoError(t, err)
+			assert.Zero(t, total, "nor an object, an item's list included")
 		})
 	}
 }

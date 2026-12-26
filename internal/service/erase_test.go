@@ -231,7 +231,7 @@ func TestEraseBySourceKey_LeavesNoNames(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	const srcKey = "https://example.com/private/1"
 	mention := func(slug string) uri.URI {
-		u, err := uri.Parse(storage.MentionNode(slug))
+		u, err := uri.Parse("ctxt://entity/" + slug)
 		require.NoError(t, err)
 		return *u
 	}
@@ -256,14 +256,19 @@ func TestEraseBySourceKey_LeavesNoNames(t *testing.T) {
 		Topic: "ctxt.runtime.object.created", Source: "test", OccurredAt: now, ObjectID: "obj-secret",
 		Payload: map[string]any{"object_id": "obj-secret", "tags": []string{"only-here"}},
 	}))
-	_, err := drv.Entities().Get(ctx, "person/only-here")
+	// A name an earlier version of the text held: its edge is gone already.
+	_, _, err := storage.EnsureMentionEntity(ctx, drv.Entities(), mention("person/earlier-version"), now)
+	require.NoError(t, err)
+	_, err = drv.Entities().Get(ctx, "person/only-here")
 	require.NoError(t, err, "the name is there before the erasure")
 
 	res, err := svc.EraseBySourceKey(ctx, EraseBySourceOptions{SourceKey: srcKey, Tombstone: true})
 	require.NoError(t, err)
-	require.Equal(t, 1, res.DeletedEntities)
-	_, err = drv.Entities().Get(ctx, "person/only-here")
-	require.ErrorIs(t, err, storage.ErrNotFound)
+	require.Equal(t, 2, res.DeletedEntities)
+	for _, slug := range []string{"person/only-here", "person/earlier-version"} {
+		_, err = drv.Entities().Get(ctx, slug)
+		require.ErrorIs(t, err, storage.ErrNotFound, slug)
+	}
 	_, err = drv.Entities().Get(ctx, "person/shared-name")
 	require.NoError(t, err, "another object still mentions it")
 
@@ -279,4 +284,21 @@ func TestEraseBySourceKey_LeavesNoNames(t *testing.T) {
 	for _, e := range entries {
 		require.NotContains(t, fmt.Sprint(e.Payload), "only-here", e.EventType)
 	}
+}
+
+// TestEraseBySourceKey_RunAgainFinishes: an erasure cut short after the
+// objects went is finished by erasing the key again.
+func TestEraseBySourceKey_RunAgainFinishes(t *testing.T) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	svc, drv, _ := newEraseTestService(t)
+	u, err := uri.Parse("ctxt://entity/person/left-behind")
+	require.NoError(t, err)
+	_, _, err = storage.EnsureMentionEntity(ctx, drv.Entities(), *u, time.Now())
+	require.NoError(t, err)
+
+	res, err := svc.EraseBySourceKey(ctx, EraseBySourceOptions{SourceKey: "https://example.com/cut-short", Tombstone: true})
+	require.NoError(t, err)
+	require.Empty(t, res.DeletedIDs)
+	require.Equal(t, 1, res.DeletedEntities)
+	require.True(t, res.TombstoneWritten)
 }

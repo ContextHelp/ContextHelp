@@ -26,8 +26,8 @@ func newStubEntityStore(existing ...*storage.Entity) *stubEntityStore {
 	return s
 }
 
-func (*stubEntityStore) DeleteOrphanPlaceholder(context.Context, string) (bool, error) {
-	return false, nil
+func (*stubEntityStore) SweepOrphanPlaceholders(context.Context) (int, error) {
+	return 0, nil
 }
 
 func (s *stubEntityStore) Upsert(_ context.Context, e *storage.Entity) error {
