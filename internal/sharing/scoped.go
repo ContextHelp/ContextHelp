@@ -25,8 +25,10 @@ import (
 // applies the derived rule with. Each object renders through the grants
 // that cover it: after a read, one attribution query per page asks the
 // database which of the viewer's grants cover each row it released
-// (renderDriver.attribute); a viewer with one grant skips it.
-func Scoped(ctx context.Context, d storage.StorageDriver, prov Provenance) storage.StorageDriver {
+// (renderDriver.attribute); a viewer with one grant skips it. Content
+// stored outside a row is read before the row is rendered (content.go),
+// a preview of at most DefaultPreviewBytes unless opts says otherwise.
+func Scoped(ctx context.Context, d storage.StorageDriver, prov Provenance, opts ...ScopedOption) storage.StorageDriver {
 	v, ok := FromContext(ctx)
 	if !ok {
 		return storage.ScopedDriver(nil, d)
@@ -39,9 +41,29 @@ func Scoped(ctx context.Context, d storage.StorageDriver, prov Provenance) stora
 		l = NewLedger()
 	}
 	l.MarkScoped()
-	return renderDriver{
+	rd := renderDriver{
 		StorageDriver: storage.ScopedDriver(v, d), v: v, ledger: l, prov: prov,
 		preds: v.grantPredicates(search.DialectFor(d)),
+		// The rows the scoped reads release are the ones whose blobs are
+		// read, so the driver's own blob store reads them.
+		blobs: d.Blobs(), preview: DefaultPreviewBytes,
+	}
+	for _, opt := range opts {
+		opt(&rd)
+	}
+	return rd
+}
+
+// ScopedOption configures a restricted viewer's driver.
+type ScopedOption func(*renderDriver)
+
+// WithPreviewBytes caps the preview of stored content a list-style read
+// returns; n <= 0 leaves DefaultPreviewBytes.
+func WithPreviewBytes(n int64) ScopedOption {
+	return func(d *renderDriver) {
+		if n > 0 {
+			d.preview = n
+		}
 	}
 }
 
@@ -55,6 +77,10 @@ type renderDriver struct {
 	// preds are the viewer's grants' predicates in the driver's
 	// dialect, in plan order: what attribute runs.
 	preds []storage.SQLPredicate
+	// blobs holds the content stored outside the rows; preview caps what
+	// a list-style read takes of it.
+	blobs   storage.BlobStore
+	preview int64
 }
 
 func (d renderDriver) Objects() storage.ObjectStore {
@@ -87,7 +113,7 @@ func (d renderDriver) releaseObject(ctx context.Context, id string) {
 	if id == "" || d.ledger.HasObject(id) {
 		return
 	}
-	_, _ = d.Objects().Get(ctx, id)
+	_, _ = d.Objects().Get(withoutContent(ctx), id)
 }
 
 // releaseEntity is releaseObject for an entity slug or URI.
@@ -109,9 +135,12 @@ func (d renderDriver) releaseEndpoint(ctx context.Context, typ, id string) {
 	d.releaseObject(ctx, id)
 }
 
-// renderOne renders one object under its coverage and records it.
-func (d renderDriver) renderOne(obj *storage.KnowledgeObject, covering []bool) *storage.KnowledgeObject {
-	r := Render(d.v, obj, covering, d.prov)
+// renderOne loads the content an object's view shows, renders it under
+// its coverage and records it.
+func (d renderDriver) renderOne(ctx context.Context, obj *storage.KnowledgeObject, covering []bool) *storage.KnowledgeObject {
+	content := d.load(ctx, obj, d.v.ObjectPlan(covering))
+	r := Render(d.v, content.obj, covering, d.prov)
+	markContent(r.Object, content)
 	d.ledger.AddObject(r.Object.ID)
 	d.ledger.AddWithheld(r.Withheld)
 	return r.Object
@@ -126,7 +155,7 @@ func (d renderDriver) render(ctx context.Context, obj *storage.KnowledgeObject) 
 	if err != nil {
 		return nil, err
 	}
-	return d.renderOne(obj, a.of(obj.ID)), nil
+	return d.renderOne(ctx, obj, a.of(obj.ID)), nil
 }
 
 // renderAll attributes a page of objects in one query and renders each.
@@ -147,7 +176,7 @@ func (d renderDriver) renderAll(ctx context.Context, objs []*storage.KnowledgeOb
 	out := make([]*storage.KnowledgeObject, 0, len(objs))
 	for _, o := range objs {
 		if o != nil {
-			out = append(out, d.renderOne(o, a.of(o.ID)))
+			out = append(out, d.renderOne(ctx, o, a.of(o.ID)))
 		}
 	}
 	return out, nil
@@ -175,7 +204,7 @@ func (d renderDriver) renderNodeAware(ctx context.Context, res []*storage.NodeAw
 		if r == nil || r.Object == nil {
 			continue
 		}
-		obj := d.renderOne(r.Object, a.of(r.Object.ID))
+		obj := d.renderOne(ctx, r.Object, a.of(r.Object.ID))
 		nr := &storage.NodeAwareResult{Object: obj}
 		if r.DocumentView != nil {
 			dv := projection.ProjectDocument(obj)

@@ -110,6 +110,7 @@ func Render(v Viewer, obj *storage.KnowledgeObject, covering []bool, prov Proven
 		r.generic(out)
 	}
 	r.mask(out)
+	withoutStorageNames(out)
 	return Rendered{Object: out, Withheld: r.finish(out)}
 }
 

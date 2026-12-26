@@ -7,6 +7,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	psteps "github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
@@ -15,11 +16,11 @@ import (
 // MetaContentTruncated is the metadata flag a list-style read sets on an
 // object whose content it returned as a preview. GetObject returns the
 // whole content; metadata.blob_original_size is its length.
-const MetaContentTruncated = "content_truncated"
+const MetaContentTruncated = sharing.MetaContentTruncated
 
 // defaultPreviewBytes caps a list preview when storage.blob.threshold is
 // unset (it matches the config default).
-const defaultPreviewBytes = 65536
+const defaultPreviewBytes = sharing.DefaultPreviewBytes
 
 // Content above storage.blob.threshold is stored as a blob:// ref
 // (externalize_content). The service is the one place that turns refs
@@ -33,6 +34,10 @@ const defaultPreviewBytes = 65536
 // When it is the content, the externalizer keeps a threshold-sized prefix
 // of it inline, flagged psteps.MetaTextTruncated, and a single-object read
 // hands back the whole content as the text.
+//
+// This is the owner's side. A restricted viewer's objects come out of the
+// scoped driver with their content already read and masked (package
+// sharing) and carry no ref, so these leave them as they are.
 
 // resolveContent replaces obj's blob refs with the content they point to.
 func (s *Service) resolveContent(ctx context.Context, obj *storage.KnowledgeObject) error {
