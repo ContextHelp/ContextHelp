@@ -1,63 +1,66 @@
 // Command ben-adapter-ctxt-recall is a hop.top/ben binary plugin that
-// scores ctxt's recall on a fixed corpus + query list.
+// scores ctxt's recall on a fixed corpus + query list by running the
+// product's own retriever: objects are ingested through the sectioner (and,
+// in hybrid mode, the embedding step) into a SQLite driver, and each query
+// goes through Service.Find.
 //
 // It implements ben's binary adapter stdio JSON protocol (see
 // hop.top/ben/internal/adapter/binary.go): read one request JSON object
 // from stdin, write one response JSON object to stdout, all logs to stderr.
 //
-// Inputs (from spec.candidate.cmd / spec.input):
+// Inputs (from spec.input):
 //
-//	corpus  — path to a YAML file with a list of {id, text, tags} objects
-//	queries — path to a YAML file with a list of {id, query, expected_ids, k}
-//	         The expected_ids are the relevant document IDs for the query.
-//	         k defaults to 5 if omitted.
-//	mode    — "fts_baseline" (default) — token-overlap recall using the
-//	          same lexical-fix semantics as the text.short
-//	          pipeline (hyphen-tolerant, bullet-aware tokenization).
-//	          Future modes ("vector_baseline", "hybrid_rrf") may be added
-//	          when the embeddings code path lands (ADR-071 Phase 1).
+//	corpus  - path to a YAML file with {objects: [{id, text, tags}]}
+//	queries - path to a YAML file with {k, queries: [{id, query, expected_ids, k}]}
+//	mode    - "fts" (default): the full-text leg, no network.
+//	          "hybrid": full text fused with the vector leg. Needs a
+//	          running Ollama: the endpoint comes from input.embedding_endpoint
+//	          or the CTXT_RECALL_EMBEDDING_ENDPOINT environment variable
+//	          and has no default; input.embedding_model names the model and
+//	          input.embedding_dimension (default 1024) its vector size.
 //
-// Outputs (per ben binary-adapter response shape):
+// Outputs: recall_at_k (mean recall@k), queries_total, queries_passing
+// (any expected id found), queries_failing, and a human-readable summary.
+// A non-zero exit signals an infrastructure failure; a low score exits 0.
 //
-//	{
-//	  "metrics": {
-//	    "recall_at_k":      0.0..1.0,  // mean recall@k across all queries
-//	    "queries_total":    N,
-//	    "queries_passing":  N',        // queries where any expected_id was retrieved
-//	    "queries_failing":  N - N'
-//	  },
-//	  "output": "<human-readable summary>"
-//	}
-//
-// The plugin never returns recall outside [0, 1]. A non-zero exit code
-// signals an infrastructure failure (file not found, invalid YAML); a
-// failed-recall benchmark still exits 0 with a low score.
-//
-// This adapter exists because ctxt's pipeline-version gating (ADR-070)
-// and embedding-model gating (ADR-071) need a deterministic, side-effect-
-// free recall measurement that runs in CI without LLM credits or a live
-// dpkms instance. The fixture corpus + queries live under
-// test/integration/testdata/ben-fixtures/ so they ship with the repo and
-// can be edited by the same PR that changes a pipeline_version.
+// The per-failure-class scorecard lives in internal/eval/classes.
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
-	"math"
 	"os"
-	"sort"
+	"path/filepath"
 	"strings"
-	"unicode"
+	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/embeddings"
+	"github.com/ideacrafterslabs/ctxt/internal/embeddings/registry"
+	"github.com/ideacrafterslabs/ctxt/internal/jobs"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
+	"github.com/ideacrafterslabs/ctxt/internal/projection"
+	"github.com/ideacrafterslabs/ctxt/internal/retrieval"
+	"github.com/ideacrafterslabs/ctxt/internal/search"
+	"github.com/ideacrafterslabs/ctxt/internal/service"
+	"github.com/ideacrafterslabs/ctxt/internal/sharing"
+	"github.com/ideacrafterslabs/ctxt/internal/storage"
+	"github.com/ideacrafterslabs/ctxt/internal/storage/blob/local"
+	"github.com/ideacrafterslabs/ctxt/internal/storage/sqlite"
 )
 
-// Protocol shapes — mirror hop.top/ben/internal/adapter.binaryAdapter*.
-// Decoupled from ben's internal package on purpose: the adapter must
-// remain runnable even if ben's internal API drifts. The on-the-wire
-// JSON is a stable v1 contract.
+// endpointEnv names the environment variable holding the Ollama endpoint
+// of hybrid mode. There is no default: a suite never carries a live address.
+const endpointEnv = "CTXT_RECALL_EMBEDDING_ENDPOINT"
+
+// Protocol shapes mirror hop.top/ben/internal/adapter.binaryAdapter*, kept
+// local so the adapter runs even if ben's internal API drifts.
 
 type request struct {
 	Action    string         `json:"action"`
@@ -114,7 +117,6 @@ func run(in io.Reader, out io.Writer) error {
 	if len(data) == 0 {
 		return fmt.Errorf("empty request on stdin")
 	}
-
 	var req request
 	if err := json.Unmarshal(data, &req); err != nil {
 		return fmt.Errorf("decode request: %w", err)
@@ -124,13 +126,16 @@ func run(in io.Reader, out io.Writer) error {
 	queriesPath, _ := req.Input["queries"].(string)
 	mode, _ := req.Input["mode"].(string)
 	if mode == "" {
-		mode = "fts_baseline"
+		mode = "fts"
 	}
 	if corpusPath == "" {
 		return fmt.Errorf("input.corpus is required")
 	}
 	if queriesPath == "" {
 		return fmt.Errorf("input.queries is required")
+	}
+	if mode != "fts" && mode != "hybrid" {
+		return fmt.Errorf("unsupported mode %q (valid: fts, hybrid)", mode)
 	}
 
 	corpus, err := loadCorpus(corpusPath)
@@ -141,85 +146,210 @@ func run(in io.Reader, out io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("load queries: %w", err)
 	}
-
+	if len(qf.Queries) == 0 {
+		return fmt.Errorf("queries file %q is empty", queriesPath)
+	}
 	defaultK := qf.K
 	if defaultK == 0 {
 		defaultK = 5
 	}
 
-	switch mode {
-	case "fts_baseline", "vector_baseline":
-		// vector_baseline currently falls back to the lexical baseline; the
-		// suite shape exists per ADR-071 Phase 3 even though the candidate
-		// embedding-model code path lands later.
-	default:
-		return fmt.Errorf("unsupported mode %q (valid: fts_baseline, vector_baseline)", mode)
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	rt, err := newRetriever(ctx, mode, req.Input, corpus)
+	if err != nil {
+		return err
 	}
-
-	totalQueries := len(qf.Queries)
-	if totalQueries == 0 {
-		return fmt.Errorf("queries file %q is empty", queriesPath)
-	}
+	defer rt.close()
 
 	var sumRecall float64
 	passing := 0
-	perQueryLines := make([]string, 0, totalQueries)
+	lines := make([]string, 0, len(qf.Queries))
 	for _, q := range qf.Queries {
 		k := q.K
 		if k == 0 {
 			k = defaultK
 		}
-		ranked := scoreCorpus(corpus, q.Query, mode)
-		topK := ranked
-		if len(topK) > k {
-			topK = topK[:k]
+		ranked, err := rt.search(ctx, q.Query, k)
+		if err != nil {
+			return fmt.Errorf("query %s: %w", q.ID, err)
 		}
-		topIDs := make(map[string]struct{}, len(topK))
-		for _, r := range topK {
-			topIDs[r.id] = struct{}{}
+		top := make(map[string]struct{}, len(ranked))
+		for _, id := range ranked {
+			top[id] = struct{}{}
 		}
 		hits := 0
-		for _, expected := range q.ExpectedIDs {
-			if _, ok := topIDs[expected]; ok {
+		for _, want := range q.ExpectedIDs {
+			if _, ok := top[want]; ok {
 				hits++
 			}
 		}
-		var recall float64
-		if len(q.ExpectedIDs) > 0 {
-			recall = float64(hits) / float64(len(q.ExpectedIDs))
-		}
+		recall := float64(hits) / float64(len(q.ExpectedIDs))
 		sumRecall += recall
 		if hits > 0 {
 			passing++
 		}
-		perQueryLines = append(perQueryLines,
-			fmt.Sprintf("  %-24s  recall@%d=%0.3f  (%d/%d expected found)",
-				q.ID, k, recall, hits, len(q.ExpectedIDs)))
+		lines = append(lines, fmt.Sprintf("  %-24s  recall@%d=%0.3f  (%d/%d expected found)",
+			q.ID, k, recall, hits, len(q.ExpectedIDs)))
 	}
-
-	mean := sumRecall / float64(totalQueries)
-	if math.IsNaN(mean) {
-		mean = 0
-	}
-
+	total := len(qf.Queries)
+	mean := sumRecall / float64(total)
 	resp := response{
 		Metrics: map[string]float64{
 			"recall_at_k":     mean,
-			"queries_total":   float64(totalQueries),
+			"queries_total":   float64(total),
 			"queries_passing": float64(passing),
-			"queries_failing": float64(totalQueries - passing),
+			"queries_failing": float64(total - passing),
 		},
-		Output: fmt.Sprintf(
-			"ctxt recall harness — mode=%s corpus=%d objects queries=%d\n"+
-				"mean recall@k = %0.3f  passing=%d failing=%d\n%s",
-			mode, len(corpus), totalQueries, mean, passing,
-			totalQueries-passing, strings.Join(perQueryLines, "\n"),
-		),
+		Output: fmt.Sprintf("ctxt recall harness - mode=%s corpus=%d objects queries=%d\n"+
+			"mean recall@k = %0.3f  passing=%d failing=%d\n%s",
+			mode, len(corpus), total, mean, passing, total-passing, strings.Join(lines, "\n")),
+	}
+	return json.NewEncoder(out).Encode(resp)
+}
+
+// retriever is the product's find path over a scratch SQLite driver.
+type retriever struct {
+	svc   *service.Service
+	sem   retrieval.SemanticSource
+	mode  string
+	drv   *sqlite.Driver
+	tmp   string
+	embed bool
+	pipes pipeline.Registry
+}
+
+func (r *retriever) close() {
+	_ = r.drv.Close(context.Background())
+	_ = os.RemoveAll(r.tmp)
+}
+
+// search returns the ids Service.Find ranks for query, best first. Hybrid
+// mode never falls back to full text: a fallback would score the FTS leg as
+// the fused result.
+func (r *retriever) search(ctx context.Context, query string, limit int) ([]string, error) {
+	noFallback := false
+	res, err := r.svc.Find(ctx, service.FindRequest{
+		Query: query, Mode: r.mode, Limit: limit,
+		Search: service.FindSearch{FallbackToFTS: &noFallback},
+	}, r.sem)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, len(res.Objects))
+	for i, o := range res.Objects {
+		ids[i] = o.ID
+	}
+	return ids, nil
+}
+
+func newRetriever(ctx context.Context, mode string, in map[string]any, corpus []corpusObject) (*retriever, error) {
+	tmp, err := os.MkdirTemp("", "ctxt-recall-*")
+	if err != nil {
+		return nil, err
+	}
+	blobs, err := local.New(filepath.Join(tmp, "blobs"))
+	if err != nil {
+		return nil, err
+	}
+	drv, err := sqlite.New(filepath.Join(tmp, "recall.db"), blobs)
+	if err != nil {
+		return nil, err
+	}
+	if err := drv.Init(ctx); err != nil {
+		return nil, err
+	}
+	pipes, err := builtins.ConfiguredRegistryWithOpts(builtins.BuildOpts{})
+	if err != nil {
+		return nil, err
+	}
+	r := &retriever{mode: mode, drv: drv, tmp: tmp, embed: mode == "hybrid", pipes: pipes}
+	r.svc = service.New(drv, jobs.NewQueue(drv.Jobs()), pipes,
+		search.NewEngine(drv), "", nil, config.Config{Search: config.DefaultSearchConfig()})
+
+	var models *registry.Store
+	var pr embeddings.ProviderResolver
+	if r.embed {
+		endpoint, _ := in["embedding_endpoint"].(string)
+		if endpoint == "" {
+			endpoint = os.Getenv(endpointEnv)
+		}
+		model, _ := in["embedding_model"].(string)
+		if endpoint == "" {
+			return nil, fmt.Errorf("hybrid mode needs an Ollama endpoint: set %s (or input.embedding_endpoint)", endpointEnv)
+		}
+		if model == "" {
+			return nil, fmt.Errorf("hybrid mode needs input.embedding_model")
+		}
+		dim := 1024
+		if d, ok := in["embedding_dimension"].(float64); ok {
+			dim = int(d)
+		}
+		if models, err = registry.ForDriver(drv); err != nil {
+			return nil, err
+		}
+		pr = embeddings.NewProviderResolver(&embeddings.Resolver{})
+		m := registry.Model{
+			ModelID: model + "@recall", Provider: "ollama", Dimension: dim,
+			ConfigJSON: fmt.Sprintf(`{"backend":"ollama","model":%q,"endpoint":%q}`, model, endpoint),
+		}
+		if err := models.Register(ctx, m, true); err != nil {
+			return nil, err
+		}
+		if err := drv.Embeddings().EnsureIndex(ctx, embeddings.SpecFor(m)); err != nil {
+			return nil, err
+		}
+		r.sem = retrieval.SemanticSource{Models: models, Resolver: pr}
 	}
 
-	enc := json.NewEncoder(out)
-	enc.SetIndent("", "")
-	return enc.Encode(resp)
+	for _, o := range corpus {
+		if err := r.ingest(ctx, o, models, pr); err != nil {
+			return nil, fmt.Errorf("ingest %s: %w", o.ID, err)
+		}
+	}
+	return r, nil
+}
+
+// ingest runs the real sectioner (and embedding step in hybrid mode) over o
+// and stores the object, its tags and its vectors.
+func (r *retriever) ingest(ctx context.Context, o corpusObject, models *registry.Store, pr embeddings.ProviderResolver) error {
+	now := time.Now().Truncate(time.Second)
+	ko := &storage.KnowledgeObject{ID: o.ID, Type: "text", RawContent: o.Text, CreatedAt: now, UpdatedAt: now}
+	// The product picks the pipeline from the content: short unstructured
+	// text goes to text.short, which has no sectioner.
+	var stepList []pipeline.PipelineStep
+	if r.pipes.SelectPipeline("", o.Text) == pipeline.TextLong {
+		stepList = append(stepList, steps.NewSectioner())
+	}
+	if r.embed {
+		stepList = append(stepList, steps.NewEmbeddingGenerator(models, pr))
+	}
+	var err error
+	for _, s := range stepList {
+		if ko, err = s.Run(ctx, ko); err != nil {
+			return fmt.Errorf("step %s: %w", s.Name(), err)
+		}
+	}
+	if ko.Graph == nil && len(o.Tags) > 0 {
+		ko.Graph = &storage.ObjectGraph{}
+	}
+	for i, tag := range o.Tags {
+		ko.Graph.Nodes = append(ko.Graph.Nodes, storage.GraphNode{
+			ID: storage.NewNodeID(o.ID, storage.NodeTypeTag, i), NodeType: storage.NodeTypeTag,
+			Label: tag, Content: tag, Order: i,
+		})
+	}
+	ko.Sections = projection.ProjectDocument(ko).Sections
+	ko.Tags = projection.ProjectIndex(ko).Tags
+	if err := r.drv.Objects().Create(ctx, ko); err != nil {
+		return err
+	}
+	if r.embed {
+		if len(ko.Vectors) == 0 {
+			return fmt.Errorf("no vector produced; is the embedding endpoint up?")
+		}
+		return r.drv.Embeddings().Put(ctx, o.ID, ko.Vectors)
+	}
+	return nil
 }
 
 func loadCorpus(path string) ([]corpusObject, error) {
@@ -266,114 +396,4 @@ func loadQueries(path string) (*queriesFile, error) {
 		}
 	}
 	return &f, nil
-}
-
-type ranked struct {
-	id    string
-	score float64
-}
-
-// scoreCorpus returns a deterministic ranking of corpus objects for the
-// given query string. The current scorer is a token-overlap baseline that
-// mirrors the text.short FTS behaviour:
-//   - bullet markers (`-`, `*`) are treated as token separators (not part
-//     of any token), so bullet items are visible to the index;
-//   - hyphens inside words are preserved, which lets compound terms like
-//     "auth-flow" or "uri-scheme" match end-to-end;
-//   - tags are weighted higher than body tokens (matches the tagger step's
-//     contribution to the FTS column).
-//
-// This is intentionally NOT a re-implementation of the full hybrid-search
-// stack. The harness measures recall regressions in a deterministic,
-// CGo-free environment; a future mode = "vector_baseline" can plug in the
-// embedding-model output once the vector leg lands.
-func scoreCorpus(corpus []corpusObject, query string, _ string) []ranked {
-	qTokens := tokenize(query)
-	if len(qTokens) == 0 {
-		return nil
-	}
-	qSet := make(map[string]struct{}, len(qTokens))
-	for _, t := range qTokens {
-		qSet[t] = struct{}{}
-	}
-
-	out := make([]ranked, 0, len(corpus))
-	for _, o := range corpus {
-		bodyTokens := tokenize(o.Text)
-		bodyHits := 0
-		seen := make(map[string]struct{}, len(qTokens))
-		for _, t := range bodyTokens {
-			if _, ok := qSet[t]; ok {
-				if _, dup := seen[t]; !dup {
-					seen[t] = struct{}{}
-					bodyHits++
-				}
-			}
-		}
-		tagHits := 0
-		for _, tag := range o.Tags {
-			for _, t := range tokenize(tag) {
-				if _, ok := qSet[t]; ok {
-					tagHits++
-				}
-			}
-		}
-		// Tags weighted 3× — matches the structured_metadata + tagger boost
-		// that the text.short pipeline gives to tag tokens in the FTS column.
-		score := float64(bodyHits) + 3*float64(tagHits)
-		if score > 0 {
-			out = append(out, ranked{id: o.ID, score: score})
-		}
-	}
-	// Sort descending by score; tie-break by id for determinism.
-	sort.SliceStable(out, func(i, j int) bool {
-		if out[i].score != out[j].score {
-			return out[i].score > out[j].score
-		}
-		return out[i].id < out[j].id
-	})
-	return out
-}
-
-// tokenize splits s into lowercased word tokens. Mirrors the bullet+hyphen
-// behaviour added to the text.short pipeline: bullet markers are
-// separators (not tokens), hyphens inside words are preserved.
-func tokenize(s string) []string {
-	s = strings.ToLower(s)
-	var b strings.Builder
-	b.Grow(len(s))
-	for i, r := range s {
-		switch {
-		case unicode.IsLetter(r) || unicode.IsDigit(r):
-			b.WriteRune(r)
-		case r == '-' || r == '_':
-			// Keep word-internal hyphens/underscores as part of the token,
-			// but treat a leading hyphen (bullet) as a separator. We
-			// approximate "leading bullet" as: hyphen at start-of-line or
-			// preceded by whitespace.
-			if i == 0 {
-				b.WriteRune(' ')
-				continue
-			}
-			prev := s[i-1]
-			if prev == ' ' || prev == '\n' || prev == '\t' {
-				b.WriteRune(' ')
-				continue
-			}
-			b.WriteRune(r)
-		default:
-			b.WriteRune(' ')
-		}
-	}
-	raw := strings.Fields(b.String())
-	out := raw[:0]
-	for _, t := range raw {
-		// Strip stray leading/trailing hyphens left by tokenization.
-		t = strings.Trim(t, "-_")
-		if t == "" {
-			continue
-		}
-		out = append(out, t)
-	}
-	return out
 }
