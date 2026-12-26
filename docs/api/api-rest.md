@@ -2000,7 +2000,7 @@ Errors: 400 `INVALID_REQUEST` for an object that is not a candidate, one without
 
 Full-text, vector or hybrid search, with the diagnostics `ctxt find` prints and, on request, a per-result score breakdown and facet counts. Scope: `read:objects`. REST only; gRPC has no equivalent method.
 
-The full-text leg returns objects holding every word of the query first, then every word that carries meaning (question and grammar words set aside), then, when it is the only leg (`fts` mode, or a semantic leg that can't run), any of them. A word made of several parts (`QX-7731-A`, `4.2(b)`) requires all of them, and a query with quotation marks requires every word. Details: [How full text reads your query](../manual/workflows/search-retrieval.md#how-full-text-reads-your-query).
+The full-text leg returns objects holding every word of the query first, then every content word (question and grammar words of one language set aside), then, when it is the only leg (`fts` mode, or a semantic leg that can't run), any content word and then any typed word. A word made of several parts (`QX-7731-A`, `4.2(b)`) requires all of them, and a query with quotation marks requires every word. Details: [How full text reads your query](../manual/workflows/search-retrieval.md#how-full-text-reads-your-query).
 
 dpkms embeds the query itself, with the default embedding model's provider as configured on the dpkms host. The client doesn't embed anything. The caller resolves its profile and search strategy and sends the resulting values (ADR-077 §6).
 

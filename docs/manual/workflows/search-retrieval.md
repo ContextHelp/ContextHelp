@@ -104,17 +104,28 @@ Use structured filters to produce a bounded input set before running `ctxt compo
 You can type a question or a few keywords. Full-text results come in this order:
 
 1. Objects holding every word of the query.
-2. Objects holding every word that carries meaning: question and grammar words ("what", "the", "de", "le") are set aside, in the language of the query.
-3. Objects holding any of those words.
+2. Objects holding every content word: question and grammar words ("what", "the", "de", "le") are set aside.
+3. Objects holding any content word.
+4. Objects holding any word you typed, including the ones set aside.
+
+Which words count as grammar:
+
+- One language's words only: the one the query is clearly written in, English when unsure.
+- Words typed in capitals (`IT`, `MIT`, the `D` in `vitamin D`) and a letter in brackets (`(a)`) are content. `I` and `A` alone are not.
 
 Two things stay exact:
 
-- A code or reference written without spaces (`QX-7731-A`, `4.2(b)`, `refresh-token`) needs all of its parts. A code that exists nowhere finds nothing.
+- A code or reference written without spaces (`QX-7731-A`, `4.2(b)`, `refresh-token`) needs all of its parts.
 - A query holding double quotes or `« »` needs every word. It is not a phrase search: the words may appear in any order.
 
-In the default hybrid mode, step 3 applies only when the semantic half can't run: semantic search already covers a question that shares some words with a document. Words are not stemmed, so "settle" does not match "settled".
+In the default hybrid mode, steps 3 and 4 apply only when the semantic half can't run. When it runs, two things follow:
 
-`ctxt content --query` selects what to generate from, so it always requires every word.
+- A question that full text alone would answer through a few shared words can be missed, if semantic search ranks it low.
+- Objects not embedded yet (during an embedding backfill, for example) are found by full text only when they hold every content word of the query.
+
+Words are not stemmed, so "settle" does not match "settled".
+
+`ctxt content --query` selects what to generate from, so it reads step 1 only: every word.
 
 ## Outputs to validate
 
