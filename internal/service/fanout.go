@@ -81,7 +81,9 @@ func (s *Service) FanOut(ctx context.Context, objectID string) (*FanOutResult, e
 			Payload: map[string]any{
 				"edges_created": result.EdgesCreated,
 				"edges_skipped": result.EdgesSkipped,
-				"entity_slugs":  result.EntitySlugs,
+				// A count, not the slugs: this log is never rewritten, and a
+				// slug can be a name that only an object erased later held.
+				"entities": len(result.EntitySlugs),
 			},
 			CreatedAt: now,
 		}

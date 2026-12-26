@@ -76,6 +76,8 @@ var analyzeErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
 	// A raw re-submission whose body the stored object refuses (held,
 	// encrypted, a captured original).
 	{name: "ErrObjectHeld", is: []error{storage.ErrObjectHeld}, status: http.StatusConflict, code: "OBJECT_HELD"},
+	// Nothing was stored: the source was erased and stays erased.
+	sourceErasedRule,
 	{name: "ErrCannotReanalyze", is: []error{upgrade.ErrCannotReanalyze}, status: http.StatusConflict, code: "CONFLICT"},
 	// The object kept changing under the replacement: retry.
 	{name: "ErrObjectChanged", is: []error{storage.ErrObjectChanged}, status: http.StatusConflict, code: "CONFLICT"},

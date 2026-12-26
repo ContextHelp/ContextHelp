@@ -49,3 +49,8 @@ func TestConformance_LateralEdgeUniqueness(t *testing.T) {
 	drv, _ := freshIntegrationDriver(t)
 	storagetest.LateralEdgeUniquenessConformance(t, drv)
 }
+
+func TestConformance_OrphanPlaceholder(t *testing.T) {
+	drv, _ := freshIntegrationDriver(t)
+	storagetest.OrphanPlaceholderConformance(t, drv)
+}

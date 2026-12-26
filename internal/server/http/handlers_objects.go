@@ -60,8 +60,14 @@ func parseIfMatch(r *http.Request) (int64, error) {
 var objectErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
 	{name: "ErrNotFound", is: []error{storage.ErrNotFound}, status: http.StatusNotFound, code: CodeNotFound, message: "object not found"},
 	{name: "ErrObjectHeld", is: []error{storage.ErrObjectHeld}, status: http.StatusConflict, code: "hold_in_force"},
-	{name: "ErrSourceErased", is: []error{storage.ErrSourceErased}, status: http.StatusGone, code: "source_erased"},
+	sourceErasedRule,
 }}
+
+// sourceErasedRule answers a write whose source key was erased for good.
+var sourceErasedRule = errorRule{name: "ErrSourceErased", is: []error{storage.ErrSourceErased}, status: http.StatusGone, code: codeSourceErased}
+
+// codeSourceErased: the source key was erased and may not come back (410).
+const codeSourceErased = "source_erased"
 
 // eraseErrors is DELETE /objects/by-source's table: an erase refused
 // because a sealed set note cannot be named while the key is down

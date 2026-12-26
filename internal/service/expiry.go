@@ -108,6 +108,10 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
 
+	mentioned, err := mentionedSlugs(ctx, drv.Edges(), closureOrder)
+	if err != nil {
+		return nil, fmt.Errorf("erase object %s: %w", id, err)
+	}
 	for i := len(closureOrder) - 1; i >= 0; i-- {
 		cid := closureOrder[i]
 		dctx, ev := s.announce(ctx, events.TopicObjectDeleted, "service.expiry", cid, events.ObjectDeletedPayload{ObjectID: cid})
@@ -129,6 +133,9 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 	again, err := s.eraseNotesAfter(ctx, notes)
 	res.PageNotesDeleted += again
 	if err != nil {
+		return nil, fmt.Errorf("erase object %s: %w", id, err)
+	}
+	if res.DeletedEntities, err = s.eraseTraces(ctx, drv, closureOrder, mentioned); err != nil {
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
 
@@ -161,6 +168,7 @@ func (s *Service) EraseObject(ctx context.Context, id, reason string) (*EraseRes
 				"deleted_pages":      res.DeletedPages,
 				"scrubbed_topic_ix":  res.ScrubbedTopicIndex,
 				"page_notes_deleted": res.PageNotesDeleted,
+				"deleted_entities":   res.DeletedEntities,
 			},
 			CreatedAt: time.Now().UTC(),
 		})

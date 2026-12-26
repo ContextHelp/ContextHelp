@@ -19,6 +19,10 @@ type stubEntityStore struct {
 	thin []storage.Entity
 }
 
+func (*stubEntityStore) DeleteOrphanPlaceholder(context.Context, string) (bool, error) {
+	return false, nil
+}
+
 func (s *stubEntityStore) Upsert(_ context.Context, e *storage.Entity) error {
 	s.full = append(s.full, *e)
 	return nil

@@ -26,6 +26,10 @@ func newStubEntityStore(existing ...*storage.Entity) *stubEntityStore {
 	return s
 }
 
+func (*stubEntityStore) DeleteOrphanPlaceholder(context.Context, string) (bool, error) {
+	return false, nil
+}
+
 func (s *stubEntityStore) Upsert(_ context.Context, e *storage.Entity) error {
 	s.entities[e.Slug] = e
 	s.upserted = append(s.upserted, e)

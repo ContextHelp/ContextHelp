@@ -89,6 +89,10 @@ type OutboxStore interface {
 	// many. The newest row is always kept, so Head stays derivable and
 	// a cursor at the head is never expired.
 	Prune(ctx context.Context, cutoff time.Time) (int64, error)
+	// Redact reduces the payload of every row of the objects to their
+	// object_id, for an erasure: the rows, their order and topics stay,
+	// so no cursor moves.
+	Redact(ctx context.Context, objectIDs []string) error
 }
 
 type outboxCtxKey struct{}

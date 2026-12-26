@@ -2,12 +2,16 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/require"
 
+	uri "hop.top/cite/scheme"
+
+	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/ingest"
 	"github.com/ideacrafterslabs/ctxt/internal/sharing"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -216,3 +220,63 @@ type staticAdapter struct{ objs []ingest.Object }
 
 func (staticAdapter) Name() string                                     { return "test" }
 func (a staticAdapter) Fetch(context.Context) ([]ingest.Object, error) { return a.objs, nil }
+
+// TestEraseBySourceKey_LeavesNoNames: a name only the erased object held
+// goes with it, one another object holds stays, and the source cannot
+// put its text back through the job queue.
+func TestEraseBySourceKey_LeavesNoNames(t *testing.T) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	svc, drv, _ := newEraseTestService(t)
+	svc.Cfg.FanOut = config.FanOutConfig{Entities: true, AuditLog: true}
+	now := time.Now().UTC().Truncate(time.Second)
+	const srcKey = "https://example.com/private/1"
+	mention := func(slug string) uri.URI {
+		u, err := uri.Parse(storage.MentionNode(slug))
+		require.NoError(t, err)
+		return *u
+	}
+	for id, slugs := range map[string][]string{
+		"obj-secret": {"person/only-here", "person/shared-name"},
+		"obj-other":  {"person/shared-name"},
+	} {
+		o := &storage.KnowledgeObject{
+			ID: id, Type: "note", RawContent: id, TextContent: id, Status: storage.ObjectStatusActive, CreatedAt: now, UpdatedAt: now,
+		}
+		if id == "obj-secret" {
+			o.SourceKey = srcKey
+		}
+		for _, s := range slugs {
+			o.Mentions = append(o.Mentions, mention(s))
+		}
+		require.NoError(t, drv.Objects().Create(ctx, o))
+		_, err := svc.FanOut(ctx, id)
+		require.NoError(t, err)
+	}
+	require.NoError(t, drv.Outbox().Append(ctx, &storage.OutboxEvent{
+		Topic: "ctxt.runtime.object.created", Source: "test", OccurredAt: now, ObjectID: "obj-secret",
+		Payload: map[string]any{"object_id": "obj-secret", "tags": []string{"only-here"}},
+	}))
+	_, err := drv.Entities().Get(ctx, "person/only-here")
+	require.NoError(t, err, "the name is there before the erasure")
+
+	res, err := svc.EraseBySourceKey(ctx, EraseBySourceOptions{SourceKey: srcKey, Tombstone: true})
+	require.NoError(t, err)
+	require.Equal(t, 1, res.DeletedEntities)
+	_, err = drv.Entities().Get(ctx, "person/only-here")
+	require.ErrorIs(t, err, storage.ErrNotFound)
+	_, err = drv.Entities().Get(ctx, "person/shared-name")
+	require.NoError(t, err, "another object still mentions it")
+
+	rows, err := drv.Outbox().Since(ctx, 0, 0)
+	require.NoError(t, err)
+	require.NotEmpty(t, rows)
+	for _, r := range rows {
+		require.NotContains(t, string(r.Payload), "only-here")
+	}
+	entries, _, err := drv.AuditLog().List(ctx, storage.AuditFilter{})
+	require.NoError(t, err)
+	require.NotEmpty(t, entries)
+	for _, e := range entries {
+		require.NotContains(t, fmt.Sprint(e.Payload), "only-here", e.EventType)
+	}
+}

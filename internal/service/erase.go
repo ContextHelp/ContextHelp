@@ -45,6 +45,9 @@ type EraseResult struct {
 	// PageNotesDeleted counts the set note rows deleted with the pages
 	// the erased objects were highlights of (plain and sealed).
 	PageNotesDeleted int `json:"page_notes_deleted"`
+	// DeletedEntities counts the placeholder entities deleted because
+	// only the erased objects mentioned them.
+	DeletedEntities int `json:"deleted_entities"`
 }
 
 // EraseBySourceKey erases every object matching opts.SourceKey across all
@@ -109,6 +112,11 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 
+	mentioned, err := mentionedSlugs(ctx, drv.Edges(), closureOrder)
+	if err != nil {
+		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
+	}
+
 	// Delete in reverse BFS order (derived objects first, roots last) with Immediate: true.
 	for i := len(closureOrder) - 1; i >= 0; i-- {
 		id := closureOrder[i]
@@ -131,6 +139,9 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 	again, err := s.eraseNotesAfter(ctx, notes)
 	res.PageNotesDeleted += again
 	if err != nil {
+		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
+	}
+	if res.DeletedEntities, err = s.eraseTraces(ctx, drv, closureOrder, mentioned); err != nil {
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 
@@ -160,6 +171,57 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 
 	s.logErasureAudit(ctx, opts, res)
 	return res, nil
+}
+
+// mentionedSlugs lists, once each, the entities the objects mention. It
+// is read before the objects are deleted, and their edges with them.
+func mentionedSlugs(ctx context.Context, edges storage.EdgeStore, ids []string) ([]string, error) {
+	if edges == nil {
+		return nil, nil
+	}
+	seen := map[string]bool{}
+	var slugs []string
+	for _, id := range ids {
+		out, err := edges.ListFrom(ctx, "object", id)
+		if err != nil {
+			return nil, fmt.Errorf("list mentions of %s: %w", id, err)
+		}
+		for _, e := range out {
+			if e.EdgeType != storage.EdgeTypeMentions {
+				continue
+			}
+			if slug := storage.MentionTargetSlug(e.ToID); slug != "" && !seen[slug] {
+				seen[slug] = true
+				slugs = append(slugs, slug)
+			}
+		}
+	}
+	return slugs, nil
+}
+
+// eraseTraces removes what the deleted objects leave outside their own
+// rows: the placeholder entities only they mentioned, which carry names
+// from their text, and the content of their events still in the outbox.
+// It returns how many entities it deleted.
+func (s *Service) eraseTraces(ctx context.Context, drv storage.StorageDriver, ids, mentioned []string) (int, error) {
+	deleted := 0
+	if entities := drv.Entities(); entities != nil {
+		for _, slug := range mentioned {
+			gone, err := entities.DeleteOrphanPlaceholder(ctx, slug)
+			if err != nil {
+				return deleted, err
+			}
+			if gone {
+				deleted++
+			}
+		}
+	}
+	if outbox := s.Outbox(); outbox != nil {
+		if err := outbox.Redact(ctx, ids); err != nil {
+			return deleted, err
+		}
+	}
+	return deleted, nil
 }
 
 // erasePlan is what an erasure by source key would delete: the matched
@@ -565,6 +627,7 @@ func (s *Service) logErasureAudit(ctx context.Context, opts EraseBySourceOptions
 			"scrubbed_topic_index": res.ScrubbedTopicIndex,
 			"tombstone":            res.TombstoneWritten,
 			"page_notes_deleted":   res.PageNotesDeleted,
+			"deleted_entities":     res.DeletedEntities,
 			"obligation_id":        opts.ObligationID,
 		},
 		CreatedAt: time.Now().UTC(),

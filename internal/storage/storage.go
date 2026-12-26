@@ -382,6 +382,11 @@ type EntityStore interface {
 	// Upsert and UpsertThin never write it. ErrAlreadyExists when the slug
 	// or the key is taken, with nothing written; an empty key is refused.
 	CreateWithIdentityKey(ctx context.Context, entity *Entity, key string) error
+	// DeleteOrphanPlaceholder deletes the entity slug when it is still the
+	// placeholder EnsureMentionEntity made (thin, titled from its slug,
+	// nothing added) and no edge names it, in one statement.
+	// deleted is false, without error, for any other entity or none.
+	DeleteOrphanPlaceholder(ctx context.Context, slug string) (deleted bool, err error)
 }
 
 // EdgeStore persists and retrieves edges between nodes (ADR-049).
@@ -423,6 +428,8 @@ type EdgeMatch struct {
 
 // JobStore persists and retrieves jobs.
 type JobStore interface {
+	// Create stores job. A job whose UserSourceKey was erased and
+	// tombstoned is refused with ErrSourceErased and nothing is stored.
 	Create(ctx context.Context, job *Job) error
 	Get(ctx context.Context, id string) (*Job, error)
 	// GetByIdempotencyKey returns the job principal submitted with the

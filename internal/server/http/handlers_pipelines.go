@@ -256,4 +256,5 @@ var enqueueErrors = errorTable{code: "INTERNAL_ERROR", rules: []errorRule{
 	{name: "ErrPipelineNotFound", is: []error{service.ErrPipelineNotFound, jobs.ErrPipelineNotFound, service.ErrInvalidSubmission},
 		status: http.StatusBadRequest, code: "INVALID_REQUEST"},
 	{name: "ErrPipelineArchived", is: []error{service.ErrPipelineArchived}, status: http.StatusConflict, code: "CONFLICT"},
+	sourceErasedRule,
 }}

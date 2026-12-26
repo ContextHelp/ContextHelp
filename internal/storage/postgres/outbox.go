@@ -165,6 +165,20 @@ func (s *outboxStore) Oldest(ctx context.Context) (int64, error) {
 	return oldest.Int64, nil
 }
 
+// Redact implements storage.OutboxStore.
+func (s *outboxStore) Redact(ctx context.Context, objectIDs []string) error {
+	for _, id := range objectIDs {
+		if id == "" {
+			continue
+		}
+		if _, err := s.db.ExecContext(ctx,
+			`UPDATE event_outbox SET payload = json_build_object('object_id', object_id)::text WHERE object_id = $1`, id); err != nil {
+			return fmt.Errorf("event outbox: redact %s: %w", id, err)
+		}
+	}
+	return nil
+}
+
 // Prune implements storage.OutboxStore.
 func (s *outboxStore) Prune(ctx context.Context, cutoff time.Time) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
