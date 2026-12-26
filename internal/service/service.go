@@ -3123,17 +3123,7 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 		return nil, fmt.Errorf("hybrid search rerank: %w", err)
 	}
 
-	// Tier by tags matched: the tier decides order, ties keeping the
-	// relevance order. One slice feeds the results and the trace, so both
-	// agree on what is returned and what the limit cuts. MinScore reads
-	// relevance alone and is applied per result below.
-	// With no vector leg the reading that found an object comes before both.
-	slices.SortStableFunc(scored, func(a, b ranking.Result) int {
-		if c := cmp.Compare(matched[a.Object.ID], matched[b.Object.ID]); c != 0 || !filter.Tags.Ranks() {
-			return c
-		}
-		return b.TagsMatched - a.TagsMatched
-	})
+	orderResults(scored, matched, filter.Tags)
 	threshold := cfg.MinScore
 	cut := thresholdCut(scored, threshold, matched)
 	ranked, diagnostics := partitionByThreshold(scored, threshold, cut)
@@ -3197,6 +3187,20 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 		})
 	}
 	return envelope, nil
+}
+
+// orderResults tiers scored results in place: by the full-text reading that
+// found them (matched, empty when a vector leg answered), then by tags
+// matched, ties keeping the relevance order. One slice feeds the results and
+// the trace, so both agree on what is returned and what the limit cuts.
+// MinScore reads relevance alone and is applied to each result afterwards.
+func orderResults(scored []ranking.Result, matched map[string]storage.FTSMatch, tags tagfilter.Filter) {
+	slices.SortStableFunc(scored, func(a, b ranking.Result) int {
+		if c := cmp.Compare(matched[a.Object.ID], matched[b.Object.ID]); c != 0 || !tags.Ranks() {
+			return c
+		}
+		return b.TagsMatched - a.TagsMatched
+	})
 }
 
 // thresholdCut reports which results min_score drops: those scoring below

@@ -116,6 +116,14 @@ func Score(q Query, leg Leg, hits []Hit) Outcome {
 		}
 	}
 	o.RR = 1 / (float64(better) + 1 + float64(tied)/2)
+	o.countDecoys(hits, first, decoy)
+	return o
+}
+
+// countDecoys counts the decoys that order before hits[first], the best
+// expected object, and those tied with it.
+func (o *Outcome) countDecoys(hits []Hit, first int, decoy map[string]bool) {
+	best := hits[first]
 	for i, h := range hits {
 		if !decoy[h.ID] {
 			continue
@@ -127,7 +135,6 @@ func Score(q Query, leg Leg, hits []Hit) Outcome {
 			o.FalseMatches++
 		}
 	}
-	return o
 }
 
 // above reports whether the ranking orders a before b on relevance.

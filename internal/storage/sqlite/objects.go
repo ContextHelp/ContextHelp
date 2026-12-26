@@ -1297,6 +1297,14 @@ func isZeroVector(v []float32) bool {
 	return true
 }
 
+// ftsExpression is the MATCH expression of query read as match says.
+func ftsExpression(query string, match storage.FTSMatch) string {
+	if match == storage.FTSAllTokens {
+		return ftsq.ForSQLite(query)
+	}
+	return ftsq.ForSQLiteWords(query, match == storage.FTSAnyWord)
+}
+
 // FTSSearch queries the objects_fts FTS5 virtual table and returns matching objects
 // ranked by bm25 relevance score. bm25() returns negative values in SQLite FTS5;
 // ORDER BY score (ascending) gives best matches first.
@@ -1308,11 +1316,7 @@ func (s *ObjectStore) FTSSearch(ctx context.Context, query string, filter storag
 	// The driver owns its dialect's quoting: raw user text arrives here and
 	// FTS5 phrase-quoting is applied at the boundary, never by callers.
 	// Input with no usable tokens matches nothing rather than erroring.
-	if filter.FTSMatch == storage.FTSAllTokens {
-		query = ftsq.ForSQLite(query)
-	} else {
-		query = ftsq.ForSQLiteWords(query, filter.FTSMatch == storage.FTSAnyWord)
-	}
+	query = ftsExpression(query, filter.FTSMatch)
 	if query == "" {
 		return nil, nil
 	}
