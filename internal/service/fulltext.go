@@ -19,48 +19,55 @@ const quotes = `"“”«»`
 // ftsPass is one reading of a query by the full-text index.
 type ftsPass struct {
 	query string
-	any   bool
+	match storage.FTSMatch
+}
+
+// contentOf is what relaxed readings search for: the query without its
+// grammar words. A quoted query is never relaxed, and one made of grammar
+// words alone has nothing to relax to; both return "".
+func contentOf(query string) string {
+	if strings.ContainsAny(query, quotes) {
+		return ""
+	}
+	return doclang.ContentQuery(query)
 }
 
 // contentPass is the reading for the objects holding every content word of
-// query. A quoted query is never relaxed.
+// query.
 func contentPass(query string) []ftsPass {
-	if strings.ContainsAny(query, quotes) {
+	content := contentOf(query)
+	if content == "" || slices.Equal(ftsq.Tokenize(content), ftsq.Tokenize(query)) {
 		return nil
 	}
-	content := doclang.ContentQuery(query)
-	if slices.Equal(ftsq.Tokenize(content), ftsq.Tokenize(query)) {
-		return nil
-	}
-	return []ftsPass{{query: content}}
+	return []ftsPass{{query: content, match: storage.FTSAllWords}}
 }
 
-// anyWordPasses are the readings for the objects holding any word of query:
-// its content words first, then every word typed, so a word taken for
-// grammar is still searched. A quoted query is never relaxed.
-func anyWordPasses(query string) []ftsPass {
-	if strings.ContainsAny(query, quotes) {
+// anyWordPass is the reading for the objects holding any content word of
+// query. A grammar word alone never matches.
+func anyWordPass(query string) []ftsPass {
+	content := contentOf(query)
+	if len(strings.Fields(content)) < 2 {
 		return nil
 	}
-	content := doclang.ContentQuery(query)
-	var passes []ftsPass
-	if len(strings.Fields(content)) > 1 {
-		passes = append(passes, ftsPass{query: content, any: true})
-	}
-	if !slices.Equal(ftsq.Tokenize(content), ftsq.Tokenize(query)) {
-		passes = append(passes, ftsPass{query: query, any: true})
-	}
-	return passes
+	return []ftsPass{{query: content, match: storage.FTSAnyWord}}
+}
+
+// ftsHits are full-text results, fullest reading first, and for each object
+// the reading that found it. A partial match never goes above a fuller one,
+// so whatever reorders the results reorders them within a reading.
+type ftsHits struct {
+	objs  []*storage.KnowledgeObject
+	match map[string]storage.FTSMatch
 }
 
 // ftsAll is the full-text leg as the only leg: ftsStrict widened to the
-// objects holding any word.
-func (s *Service) ftsAll(ctx context.Context, query string, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, error) {
-	objs, err := s.ftsStrict(ctx, query, filter)
+// objects holding any content word.
+func (s *Service) ftsAll(ctx context.Context, query string, filter storage.ObjectFilter) (ftsHits, error) {
+	hits, err := s.ftsStrict(ctx, query, filter)
 	if err != nil {
-		return nil, err
+		return ftsHits{}, err
 	}
-	return s.ftsWiden(ctx, objs, anyWordPasses(query), filter)
+	return s.ftsWiden(ctx, hits, anyWordPass(query), filter)
 }
 
 // ftsStrict is up to filter.Limit objects: those holding every word of
@@ -68,42 +75,44 @@ func (s *Service) ftsAll(ctx context.Context, query string, filter storage.Objec
 // relevance order. It is the full-text leg beside a vector leg: rank fusion
 // would lift an object sharing one word of a question over the vector leg's
 // best hit, so partial matches wait for ftsAll.
-func (s *Service) ftsStrict(ctx context.Context, query string, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, error) {
+func (s *Service) ftsStrict(ctx context.Context, query string, filter storage.ObjectFilter) (ftsHits, error) {
 	objs, err := s.Store(ctx).Objects().FTSSearch(ctx, query, filter)
 	if err != nil {
-		return nil, err
+		return ftsHits{}, err
 	}
-	return s.ftsWiden(ctx, objs, contentPass(query), filter)
+	hits := ftsHits{objs: objs, match: map[string]storage.FTSMatch{}}
+	return s.ftsWiden(ctx, hits, contentPass(query), filter)
 }
 
-// ftsWiden appends to objs, up to the filter's limit, what each pass adds.
+// ftsWiden appends to hits, up to the filter's limit, what each pass adds.
 // Every pass goes through the caller's store, so a restricted viewer only
 // ever matches what it may see.
-func (s *Service) ftsWiden(ctx context.Context, objs []*storage.KnowledgeObject, passes []ftsPass, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, error) {
+func (s *Service) ftsWiden(ctx context.Context, hits ftsHits, passes []ftsPass, filter storage.ObjectFilter) (ftsHits, error) {
 	limit := filter.Limit
 	if limit <= 0 {
 		limit = defaultFTSLimit
 	}
-	seen := make(map[string]bool, len(objs))
-	for _, o := range objs {
+	seen := make(map[string]bool, len(hits.objs))
+	for _, o := range hits.objs {
 		seen[o.ID] = true
 	}
 	for _, p := range passes {
-		if len(objs) >= limit {
+		if len(hits.objs) >= limit {
 			break
 		}
 		f := filter
-		f.FTSAny = p.any
+		f.FTSMatch = p.match
 		more, err := s.Store(ctx).Objects().FTSSearch(ctx, p.query, f)
 		if err != nil {
-			return nil, err
+			return ftsHits{}, err
 		}
 		for _, o := range more {
-			if len(objs) < limit && !seen[o.ID] {
+			if len(hits.objs) < limit && !seen[o.ID] {
 				seen[o.ID] = true
-				objs = append(objs, o)
+				hits.match[o.ID] = p.match
+				hits.objs = append(hits.objs, o)
 			}
 		}
 	}
-	return objs, nil
+	return hits, nil
 }

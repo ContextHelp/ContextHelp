@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	uri "hop.top/cite/scheme"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
@@ -139,10 +140,6 @@ func TestFindFullTextKeepsTypedWords(t *testing.T) {
 	}
 	got := find(t, "MIT license terms")
 	assert.Less(t, slices.Index(got, "mit"), slices.Index(got, "apache"))
-	// "it" reads as grammar here, and is still searched last.
-	got = find(t, "it budget")
-	require.Len(t, got, 2)
-	assert.Equal(t, []string{"budget", "it"}, got)
 }
 
 // Partial matches never push the full-text leg past its limit, and the full
@@ -203,7 +200,7 @@ type ftsCallsObjects struct {
 
 func (o ftsCallsObjects) FTSSearch(ctx context.Context, q string, f storage.ObjectFilter) ([]*storage.KnowledgeObject, error) {
 	o.d.mu.Lock()
-	o.d.calls = append(o.d.calls, fmt.Sprintf("%q any=%v", q, f.FTSAny))
+	o.d.calls = append(o.d.calls, fmt.Sprintf("%q match=%d", q, f.FTSMatch))
 	o.d.mu.Unlock()
 	return o.ObjectStore.FTSSearch(ctx, q, f)
 }
@@ -219,10 +216,9 @@ func TestFindHybridReadsFullTextOnce(t *testing.T) {
 		search.NewEngine(base), "", nil, config.Config{Search: config.DefaultSearchConfig()})
 	findIDs(t, fx, service.FindRequest{Query: "What is the monthly rent?"})
 	assert.Equal(t, []string{
-		`"What is the monthly rent?" any=false`,
-		`"monthly rent?" any=false`,
-		`"monthly rent?" any=true`,
-		`"What is the monthly rent?" any=true`,
+		`"What is the monthly rent?" match=0`,
+		`"monthly rent?" match=1`,
+		`"monthly rent?" match=2`,
 	}, drv.calls)
 }
 
@@ -247,4 +243,126 @@ func findIDs(t *testing.T, fx *servicetest.HybridFixture, req service.FindReques
 		ids = append(ids, o.ID)
 	}
 	return ids
+}
+
+// An object is never returned for sharing only grammar words with the query,
+// and a code matches no other code.
+func TestFindFullTextGrammarWordsAloneMatchNothing(t *testing.T) {
+	drv := storageutil.NewTestDriver(t)
+	seedTexts(t, drv, map[string]string{
+		"menu":   "This is the lunch menu of the day.",
+		"plan":   "What is the plan for where we go?",
+		"part-a": "Where is part QX-7731-A? It is in the bay.",
+		"spread": "Where the QX line is: section C holds 7731 units.",
+		"lyon":   "Entrepôt de Lyon.",
+		"loose":  "Section C of the QX line holds 7731 units.",
+		"it":     "It is what it is.",
+	})
+	fx := servicetest.NewHybridFixture(t, drv, false)
+	for _, mode := range []string{service.FindModeFTS, service.FindModeHybrid} {
+		for _, q := range []string{
+			"where is the QX-7731-Z",
+			"what is the torque of the zzz999 flange",
+			"zzz999 de Dupont",
+		} {
+			assert.Empty(t, findIDs(t, fx, service.FindRequest{Query: q, Mode: mode}), "%s %q", mode, q)
+		}
+		assert.NotContains(t, findIDs(t, fx, service.FindRequest{Query: "where is the QX-7731-C", Mode: mode}), "loose", mode)
+		// The parts of a code are not matched apart from each other.
+		assert.Empty(t, findIDs(t, fx, service.FindRequest{Query: "find the QX-7731-C", Mode: mode}), mode)
+	}
+	// A query of grammar words only needs them all.
+	assert.Equal(t, []string{"it"}, findIDs(t, fx, service.FindRequest{Query: "what is it", Mode: service.FindModeFTS}))
+}
+
+// A partial match neither displaces nor outranks a fuller one, whatever the
+// tags, the limit or the reranker's boosts say.
+func TestFindFullTextFullerMatchFirst(t *testing.T) {
+	drv := storageutil.NewTestDriver(t)
+	ctx := sharing.WithViewer(t.Context(), sharing.Unrestricted)
+	now := time.Now().Truncate(time.Second)
+	for _, o := range []struct {
+		id, text string
+		tags     []string
+		mentions int
+	}{
+		{"full", "Torque of the Halvorsen gasket: what is it? 42 Nm.", []string{"a"}, 0},
+		{"p1", "Halvorsen catalog.", []string{"a", "b"}, 3},
+		{"p2", "Gasket catalog.", []string{"a", "b"}, 3},
+		{"p3", "Torque wrench catalog.", []string{"a", "b"}, 3},
+	} {
+		ko := &storage.KnowledgeObject{ID: o.id, Type: "text", RawContent: o.text, TextContent: o.text, CreatedAt: now, UpdatedAt: now}
+		for _, tg := range o.tags {
+			ko.Tags = append(ko.Tags, storage.Tag{Label: tg})
+		}
+		for i := range o.mentions {
+			ko.Mentions = append(ko.Mentions, uri.URI{Scheme: "ctxt", Namespace: "org", ID: fmt.Sprint("m", i)})
+		}
+		require.NoError(t, drv.Objects().Create(ctx, ko))
+	}
+	fx := servicetest.NewHybridFixture(t, drv, false)
+	for _, mode := range []string{service.FindModeFTS, service.FindModeHybrid, service.FindModeVector} {
+		for _, explain := range []bool{false, true} {
+			got := findIDs(t, fx, service.FindRequest{
+				Query: "what is the torque of the Halvorsen gasket", Mode: mode, Limit: 3, Explain: explain,
+				Filter: service.FindFilter{Tagged: "a,b"},
+			})
+			require.Len(t, got, 3, "%s explain=%v", mode, explain)
+			assert.Equal(t, "full", got[0], "%s explain=%v tagged", mode, explain)
+		}
+		got := findIDs(t, fx, service.FindRequest{Query: "what is the torque of the Halvorsen gasket", Mode: mode})
+		require.NotEmpty(t, got)
+		assert.Equal(t, "full", got[0], "%s untagged", mode)
+	}
+}
+
+// Short queries in other languages set their grammar words aside.
+func TestFindFullTextShortNonEnglish(t *testing.T) {
+	drv := storageutil.NewTestDriver(t)
+	seedTexts(t, drv, map[string]string{
+		"facture":  "Facture 42, Dupont SA.",
+		"bail":     "Contrat signé : bail commercial.",
+		"location": "Prix mensuel, location du local.",
+		"wohnung":  "Kündigung zum Monatsende, Wohnung 3.",
+		"delai":    "Délai : trois jours. Entrepôt nord.",
+		"lyon":     "Entrepôt de Lyon.",
+		"noise":    "Le menu de la semaine et des jours. Die Karte.",
+	})
+	fx := servicetest.NewHybridFixture(t, drv, false)
+	for q, want := range map[string]string{
+		"facture de Dupont":     "facture",
+		"contrat de bail":       "bail",
+		"prix de la location":   "location",
+		"Kündigung der Wohnung": "wohnung",
+		"die Kündigung":         "wohnung",
+		"délai d'entrepôt":      "delai",
+		"prix pour la location": "location",
+	} {
+		got := findIDs(t, fx, service.FindRequest{Query: q, Mode: service.FindModeFTS})
+		require.NotEmpty(t, got, q)
+		assert.Equal(t, want, got[0], q)
+		assert.NotContains(t, got, "noise", q)
+	}
+	// An elided article goes, and the word after it stays.
+	assert.Contains(t, findIDs(t, fx, service.FindRequest{Query: "horaires d'entrepôt", Mode: service.FindModeFTS}), "lyon")
+}
+
+// A lower-case word read as grammar still ranks the object holding both words
+// first.
+func TestFindFullTextAmbiguousLowerCaseWords(t *testing.T) {
+	drv := storageutil.NewTestDriver(t)
+	seedTexts(t, drv, map[string]string{
+		"it":     "IT policy: it applies to every laptop.",
+		"who":    "WHO guidelines, for who handles food.",
+		"may":    "The May report may be late.",
+		"policy": "Leave policy. Policy policy.",
+		"guide":  "Guidelines, guidelines.",
+		"report": "Report report.",
+	})
+	fx := servicetest.NewHybridFixture(t, drv, false)
+	for q, want := range map[string]string{"it policy": "it", "who guidelines": "who", "may report": "may"} {
+		got := findIDs(t, fx, service.FindRequest{Query: q, Mode: service.FindModeFTS})
+		require.NotEmpty(t, got, q)
+		assert.Equal(t, want, got[0], q)
+	}
 }

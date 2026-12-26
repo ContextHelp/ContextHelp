@@ -2,31 +2,41 @@ package ftsq
 
 import "testing"
 
-func TestForSQLiteAny(t *testing.T) {
-	cases := map[string]string{
-		"eiffel tower":       `"eiffel" OR "tower"`,
-		"QX-7731-C manifest": `("QX" AND "7731" AND "C") OR "manifest"`,
-		"4.2(b)":             `("4.2" AND "b")`,
-		"a or NOT near":      `"a" OR "or" OR "NOT" OR "near"`,
-		" -- ? ":             "",
+func TestForSQLiteWords(t *testing.T) {
+	cases := []struct {
+		in      string
+		anyWord bool
+		want    string
+	}{
+		{"eiffel tower", true, `"eiffel" OR "tower"`},
+		{"eiffel tower", false, `"eiffel" AND "tower"`},
+		{"QX-7731-C manifest", true, `"QX 7731 C" OR "manifest"`},
+		{"4.2(b)", false, `"4.2 b"`},
+		{"a or NOT near", true, `"a" OR "or" OR "NOT" OR "near"`},
+		{" -- ? ", true, ""},
 	}
-	for in, want := range cases {
-		if got := ForSQLiteAny(in); got != want {
-			t.Errorf("ForSQLiteAny(%q) = %q, want %q", in, got, want)
+	for _, c := range cases {
+		if got := ForSQLiteWords(c.in, c.anyWord); got != c.want {
+			t.Errorf("ForSQLiteWords(%q, %v) = %q, want %q", c.in, c.anyWord, got, c.want)
 		}
 	}
 }
 
-func TestForPostgresAny(t *testing.T) {
-	cases := map[string]string{
-		"eiffel tower":       "eiffel or tower",
-		"QX-7731-C manifest": "QX 7731 C or manifest",
-		"x OR y":             `x or "OR" or y`,
-		"":                   "",
+func TestForPostgresWords(t *testing.T) {
+	cases := []struct {
+		in      string
+		anyWord bool
+		want    string
+	}{
+		{"eiffel tower", true, `"eiffel" or "tower"`},
+		{"eiffel tower", false, `"eiffel" "tower"`},
+		{"QX-7731-C manifest", true, `"QX 7731 C" or "manifest"`},
+		{"x OR y", true, `"x" or "OR" or "y"`},
+		{"", true, ""},
 	}
-	for in, want := range cases {
-		if got := ForPostgresAny(in); got != want {
-			t.Errorf("ForPostgresAny(%q) = %q, want %q", in, got, want)
+	for _, c := range cases {
+		if got := ForPostgresWords(c.in, c.anyWord); got != c.want {
+			t.Errorf("ForPostgresWords(%q, %v) = %q, want %q", c.in, c.anyWord, got, c.want)
 		}
 	}
 }

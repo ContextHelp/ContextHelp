@@ -160,13 +160,13 @@ func TestTierByTags(t *testing.T) {
 	f, err := tagfilter.Parse([]string{"a,b,c"})
 	require.NoError(t, err)
 	objs := []*storage.KnowledgeObject{obj("x", "a"), obj("y", "a", "b"), obj("z", "a", "b", "c"), obj("w", "a", "c"), obj("v", "c")}
-	tierByTags(objs, f)
+	tierByTags(objs, f, nil)
 	assert.Equal(t, []string{"z", "y", "w", "x", "v"}, resultIDs(objs))
 
 	one, err := tagfilter.Parse([]string{"a"})
 	require.NoError(t, err)
 	objs = []*storage.KnowledgeObject{obj("x", "a"), obj("y", "a", "b")}
-	tierByTags(objs, one)
+	tierByTags(objs, one, nil)
 	assert.Equal(t, []string{"x", "y"}, resultIDs(objs), "one tag cannot differ: the order stands")
 }
 

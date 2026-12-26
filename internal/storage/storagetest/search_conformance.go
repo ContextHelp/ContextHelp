@@ -83,11 +83,11 @@ func RunSearchConformance(t *testing.T, drv storage.StorageDriver, caps SearchCa
 		searchFTSRankOrder(t, drv)
 	})
 
-	t.Run("FTSAnyWord", func(t *testing.T) {
+	t.Run("FTSWords", func(t *testing.T) {
 		if !caps.FTS {
 			t.Skip("driver declares no FTS")
 		}
-		searchFTSAnyWord(t, drv)
+		searchFTSWords(t, drv)
 	})
 	t.Run("FTSHostileInput", func(t *testing.T) {
 		if !caps.FTS {
@@ -220,14 +220,15 @@ func searchFTSRankOrder(t *testing.T, drv storage.StorageDriver) {
 	}
 }
 
-// searchFTSAnyWord checks FTSAny matches a document holding any one word of
-// the query, while the tokens of one word are all still required.
-func searchFTSAnyWord(t *testing.T, drv storage.StorageDriver) {
+// searchFTSWords checks the word readings: every word or any one of them,
+// with the tokens of one word together and in order.
+func searchFTSWords(t *testing.T, drv storage.StorageDriver) {
 	ctx := context.Background()
 	for id, text := range map[string]string{
 		"ftsa-tower":  "the eiffel tower was finished in 1889",
 		"ftsa-museum": "the louvre keeps the mona lisa",
 		"ftsa-part":   "pallet wrap NT-ERR-GAP",
+		"ftsa-spread": "a gap in the nt stock, see the err log",
 		"ftsa-either": "rent or deposit",
 		"ftsa-both":   "rent and deposit",
 	} {
@@ -235,29 +236,39 @@ func searchFTSAnyWord(t *testing.T, drv storage.StorageDriver) {
 			t.Fatalf("seed %s: %v", id, err)
 		}
 	}
+	const (
+		all     = storage.FTSAllTokens
+		words   = storage.FTSAllWords
+		anyWord = storage.FTSAnyWord
+	)
 	for _, tc := range []struct {
 		query string
-		any   bool
+		match storage.FTSMatch
 		want  []string
 	}{
-		{"eiffel louvre", false, nil},
-		{"eiffel louvre", true, []string{"ftsa-museum", "ftsa-tower"}},
+		{"eiffel louvre", all, nil},
+		{"eiffel louvre", words, nil},
+		{"eiffel louvre", anyWord, []string{"ftsa-museum", "ftsa-tower"}},
 		// "or" is a word on every driver, never an operator.
-		{"eiffel or louvre", false, nil},
-		{"rent or deposit", false, []string{"ftsa-either"}},
-		{"OR", false, []string{"ftsa-either"}},
-		{"eiffel or zqxjkv", true, []string{"ftsa-either", "ftsa-tower"}},
-		{"NT-ERR-MAP zqxjkv", true, nil},
-		{"NT-ERR-GAP zqxjkv", true, []string{"ftsa-part"}},
+		{"eiffel or louvre", all, nil},
+		{"rent or deposit", all, []string{"ftsa-either"}},
+		{"rent or deposit", words, []string{"ftsa-either"}},
+		{"OR", all, []string{"ftsa-either"}},
+		{"eiffel or zqxjkv", anyWord, []string{"ftsa-either", "ftsa-tower"}},
+		{"NT-ERR-GAP", all, []string{"ftsa-part", "ftsa-spread"}},
+		{"NT-ERR-GAP", words, []string{"ftsa-part"}},
+		{"NT-ERR-GAP zqxjkv", anyWord, []string{"ftsa-part"}},
+		{"NT-ERR-MAP zqxjkv", anyWord, nil},
+		{"NT-ERR-GAP wrap", words, []string{"ftsa-part"}},
 	} {
-		res, err := drv.Objects().FTSSearch(ctx, tc.query, storage.ObjectFilter{Limit: 10, FTSAny: tc.any})
+		res, err := drv.Objects().FTSSearch(ctx, tc.query, storage.ObjectFilter{Limit: 10, FTSMatch: tc.match})
 		if err != nil {
-			t.Fatalf("FTSSearch(%q, any=%v): %v", tc.query, tc.any, err)
+			t.Fatalf("FTSSearch(%q, match=%v): %v", tc.query, tc.match, err)
 		}
 		got := resultIDs(res)
 		slices.Sort(got)
 		if !slices.Equal(got, tc.want) {
-			t.Errorf("FTSSearch(%q, any=%v) = %v, want %v", tc.query, tc.any, got, tc.want)
+			t.Errorf("FTSSearch(%q, match=%v) = %v, want %v", tc.query, tc.match, got, tc.want)
 		}
 	}
 }

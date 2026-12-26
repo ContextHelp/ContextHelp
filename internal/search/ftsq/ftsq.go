@@ -88,34 +88,43 @@ func ForPostgres(q string) string {
 	return strings.Join(tokens, " ")
 }
 
-// ForSQLiteAny matches a document holding any one word of q, ranked by
-// bm25. A word is a run without white space; one made of several tokens
-// (QX-7731-A, 4.2(b), credit-eligible) requires all of them, so relaxing a
-// query never splits an identifier into alternatives. Every token is still
-// a quoted phrase, so operator words in the input stay text.
-func ForSQLiteAny(q string) string {
-	var groups []string
-	for _, word := range strings.Fields(q) {
-		g := ForSQLite(word)
-		if g == "" {
-			continue
+// words are the token groups of q's words, a word being a run without white
+// space. Keeping one word's tokens together keeps a code (QX-7731-A,
+// 4.2(b)) from matching another that shares parts of it.
+func words(q string) [][]string {
+	var out [][]string
+	for _, w := range strings.Fields(q) {
+		if t := Tokenize(w); len(t) > 0 {
+			out = append(out, t)
 		}
-		if len(Tokenize(word)) > 1 {
-			g = "(" + strings.ReplaceAll(g, `" "`, `" AND "`) + ")"
-		}
-		groups = append(groups, g)
 	}
-	return strings.Join(groups, " OR ")
+	return out
 }
 
-// ForPostgresAny is ForSQLiteAny in websearch syntax, where AND binds
-// tighter than "or".
-func ForPostgresAny(q string) string {
-	var groups []string
-	for _, word := range strings.Fields(q) {
-		if g := ForPostgres(word); g != "" {
-			groups = append(groups, g)
-		}
+// ForSQLiteWords matches a document holding every word of q, or any one of
+// them with anyWord, ranked by bm25. Each word is one quoted phrase: its
+// tokens adjacent and in order, and operator words in the input stay text.
+func ForSQLiteWords(q string, anyWord bool) string {
+	groups := words(q)
+	parts := make([]string, 0, len(groups))
+	for _, w := range groups {
+		parts = append(parts, `"`+strings.ReplaceAll(strings.Join(w, " "), `"`, `""`)+`"`)
 	}
-	return strings.Join(groups, " or ")
+	if anyWord {
+		return strings.Join(parts, " OR ")
+	}
+	return strings.Join(parts, " AND ")
+}
+
+// ForPostgresWords is ForSQLiteWords in websearch syntax.
+func ForPostgresWords(q string, anyWord bool) string {
+	groups := words(q)
+	parts := make([]string, 0, len(groups))
+	for _, w := range groups {
+		parts = append(parts, `"`+strings.Join(w, " ")+`"`)
+	}
+	if anyWord {
+		return strings.Join(parts, " or ")
+	}
+	return strings.Join(parts, " ")
 }
