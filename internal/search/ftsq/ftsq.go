@@ -78,19 +78,14 @@ func ForSQLite(q string) string {
 // Returns "" when the input has no usable tokens; callers treat that as
 // match-nothing.
 func ForPostgres(q string) string {
-	return strings.Join(postgresTokens(q), " ")
-}
-
-// postgresTokens is Tokenize without the token websearch_to_tsquery reads
-// as its OR operator.
-func postgresTokens(q string) []string {
-	var out []string
-	for _, t := range Tokenize(q) {
-		if !strings.EqualFold(t, "or") {
-			out = append(out, t)
+	tokens := Tokenize(q)
+	for i, t := range tokens {
+		// Bare, websearch reads "or" as its operator; quoted, as the word.
+		if strings.EqualFold(t, "or") {
+			tokens[i] = `"` + t + `"`
 		}
 	}
-	return out
+	return strings.Join(tokens, " ")
 }
 
 // ForSQLiteAny matches a document holding any one word of q, ranked by
