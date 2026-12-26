@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -694,4 +695,57 @@ func TestErase_LaterStepsFailing(t *testing.T) {
 		require.Zero(t, res.Checked)
 		gone(t, drv)
 	})
+}
+
+// TestErase_SetNoteStepFailingAfterTheDeletions: a set note that cannot
+// be deleted once the objects are gone does not stop the rest, and is
+// never reported as an erasure that did nothing.
+func TestErase_SetNoteStepFailingAfterTheDeletions(t *testing.T) {
+	const page = "https://example.com/records/late-note"
+	for name, erase := range map[string]func(*Service) (*EraseResult, error){
+		"by source key": func(s *Service) (*EraseResult, error) {
+			return s.EraseBySourceKey(ownerCtx(), EraseBySourceOptions{SourceKey: page + storage.SelectionKeyMark + "obj-erased", Tombstone: true})
+		},
+		"by id": func(s *Service) (*EraseResult, error) { return s.EraseObject(ownerCtx(), "obj-erased", "test") },
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := ownerCtx()
+			// The note's lock takes a connection of its own: a file, not :memory:.
+			bs, err := local.New(t.TempDir())
+			require.NoError(t, err)
+			drv, err := sqlite.New(filepath.Join(t.TempDir(), "notes.db"), bs)
+			require.NoError(t, err)
+			require.NoError(t, drv.Init(ctx))
+			t.Cleanup(func() { _ = drv.Close(ctx) })
+			svc := New(drv, nil, nil, nil, "", nil)
+			u, err := uri.Parse("ctxt://entity/person/after-note")
+			require.NoError(t, err)
+			o := noteHighlight(t, nil, page, "obj-erased", time.Now().UTC().Truncate(time.Second))
+			o.Mentions = []uri.URI{*u}
+			require.NoError(t, drv.Objects().Create(ctx, &o))
+			require.NoError(t, svc.PersistMentionEdges(ctx, &o))
+			_, err = svc.SetPageNote(ctx, page, "a note", 0)
+			require.NoError(t, err)
+			for _, q := range []string{
+				`CREATE TABLE late_notes AS SELECT * FROM page_notes`,
+				`CREATE TRIGGER late_note AFTER DELETE ON objects BEGIN INSERT OR REPLACE INTO page_notes SELECT * FROM late_notes; END`,
+				`CREATE TRIGGER note_stuck BEFORE DELETE ON page_notes WHEN NOT EXISTS (SELECT 1 FROM objects WHERE id = 'obj-erased')
+					BEGIN SELECT RAISE(ABORT, 'note stuck'); END`,
+			} {
+				_, err = drv.DB().ExecContext(ctx, q)
+				require.NoError(t, err)
+			}
+
+			res, err := erase(svc)
+			require.ErrorIs(t, err, ErrErasureIncomplete)
+			require.ErrorContains(t, err, "note stuck")
+			require.Equal(t, []string{"obj-erased"}, res.DeletedIDs)
+			_, err = drv.Entities().Get(ctx, "person/after-note")
+			require.ErrorIs(t, err, storage.ErrNotFound, "the names go all the same")
+			entries, _, err := drv.AuditLog().List(ctx, storage.AuditFilter{EventTypes: []string{"object.erased", "object.expired"}})
+			require.NoError(t, err)
+			require.Len(t, entries, 1)
+			require.Equal(t, true, entries[0].Payload["incomplete"])
+		})
+	}
 }

@@ -130,15 +130,14 @@ func (s *Service) EraseBySourceKey(ctx context.Context, opts EraseBySourceOption
 		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
 	}
 
-	again, err := s.eraseNotesAfter(ctx, notes)
-	res.PageNotesDeleted += again
-	if err != nil {
-		return nil, fmt.Errorf("erase by source %q: %w", sourceKey, err)
-	}
-
 	// The objects are gone: what fails from here on does not stop the
 	// rest, and is reported once the erasure is on record.
 	left := s.scrubLate(ctx, drv, closureOrder, closureSet, res)
+	again, err := s.eraseNotesAfter(ctx, notes)
+	res.PageNotesDeleted += again
+	if err != nil {
+		left.add(fmt.Errorf("set notes: %w", err))
+	}
 	if res.DeletedEntities, err = sweepPlaceholders(ctx, drv); err != nil {
 		left.add(err)
 	}

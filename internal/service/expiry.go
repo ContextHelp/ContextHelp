@@ -124,13 +124,12 @@ func (s *Service) eraseObject(ctx context.Context, id, reason string, sweep bool
 		return nil, fmt.Errorf("erase object %s: %w", id, err)
 	}
 
+	left := s.scrubLate(ctx, drv, closureOrder, closureSet, res)
 	again, err := s.eraseNotesAfter(ctx, notes)
 	res.PageNotesDeleted += again
 	if err != nil {
-		return nil, fmt.Errorf("erase object %s: %w", id, err)
+		left.add(fmt.Errorf("set notes: %w", err))
 	}
-
-	left := s.scrubLate(ctx, drv, closureOrder, closureSet, res)
 
 	payload := map[string]any{
 		"reason":             reason,
@@ -220,10 +219,13 @@ func (s *Service) SweepExpired(ctx context.Context, now time.Time, limit int) (*
 					slog.Debug("expiry sweep: object left until the key is available", "object_id", obj.ID)
 					continue
 				}
-				slog.Warn("expiry sweep: erase failed", "object_id", obj.ID, "error", eerr)
-				if !errors.Is(eerr, ErrErasureIncomplete) {
+				slog.Debug("expiry sweep: erase failed", "object_id", obj.ID, "error", eerr)
+				var left *ErasureIncompleteError
+				if !errors.As(eerr, &left) {
+					slog.Warn("expiry sweep: object not erased", "object_id", obj.ID)
 					continue
 				}
+				slog.Warn("expiry sweep: object erased, but text about it may remain", "object_id", obj.ID, "pages", left.Pages)
 			}
 			out.DeletedIDs = append(out.DeletedIDs, res.DeletedIDs...)
 			out.DerivedDeletedIDs = append(out.DerivedDeletedIDs, res.DerivedDeletedIDs...)
