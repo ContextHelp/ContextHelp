@@ -82,7 +82,7 @@ DELETE /api/v1/objects/{id}/expiry
 GET    /api/v1/holds
 POST   /api/v1/holds                 # {"object_id":"...","reason":"..."}
 DELETE /api/v1/holds/{hold_id}
-DELETE /api/v1/objects/by-source?source_key=<key>&tombstone=true
+DELETE /api/v1/objects/by-source?source_key=<key>&tombstone=true   # later captures of <key>: 410 source_erased
 ```
 
 ---

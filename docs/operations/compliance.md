@@ -152,6 +152,28 @@ Every hard delete (`DELETE /api/v1/objects/{id}`, which `ctxt delete` calls, and
 
 Deleting an object does not reach copies of the database. Each schema migration first copies a SQLite database into `backups/` beside it (the last 3 are kept; `storage.migrate_snapshot` turns this off), and `dpkms backup` writes archives wherever the operator points it. Both still hold deleted objects. Rotate or delete them to complete an erasure.
 
+### Erasure by source key
+
+`ctxt delete --source-key <key> --tombstone` erases every object captured under one source key, with everything derived from it, and keeps the source from coming back. Beyond the cascade above:
+
+| Affected store | Action |
+|----------------|--------|
+| Objects derived from or discovered by the erased ones | Erased with them |
+| Entity pages, topic index | Rewritten without the erased sources; a page with no source left is deleted |
+| Entities | Deleted when only the erased objects mentioned them and nothing was added to them (no alias, description, registry or promotion); others are kept |
+| Jobs of the source key | Pending ones deleted, the rest blanked |
+| Events still in the outbox (`server.events_retention`, 7 days by default) | Reduced to the object id; events already delivered are out of reach |
+| Tombstone | Records the source key, who erased it and when, never content |
+| `audit_log` | One content-free `object.erased` entry |
+
+With the tombstone, a later capture of the same source key is refused with `410 source_erased` before anything is stored. An erasure by object expiry does the same, without the tombstone.
+
+Three things can still hold erased text:
+
+- `fanout.completed` audit entries written by a version older than 2026-12-26 list the slugs of the mentioned entities. The audit log is never rewritten.
+- A failed job kept by such an older version for a capture refused after an erasure. Erase the same source key again: it blanks the job.
+- Free space inside the SQLite file and its backups, until the space is reused or the file is vacuumed.
+
 ### Verification
 
 After a deletion run, confirm with:
