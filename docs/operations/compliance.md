@@ -168,7 +168,7 @@ Deleting an object does not reach copies of the database. Each schema migration 
 
 With the tombstone, a later capture of the same source key is refused with `410 source_erased` before anything is stored. An erasure by object expiry does the same, without the tombstone. An erasure cut short while objects are being deleted is finished by running it again.
 
-An entity page rebuilt from an object while it is erased is scrubbed too. If that page was put on hold in the same moment, or is one the caller may not rewrite, the erasure finishes everything else and answers `500 erasure_incomplete` with the page id in `details.pages`. A second run cannot find that page: once the hold is released, delete it by its id.
+An entity page rebuilt from an object while it is erased is scrubbed too. If that page was put on hold in the same moment, or is one the caller may not rewrite, the erasure finishes everything else and answers `500 erasure_incomplete` with the page id in `details.pages`. Release the hold, then erase the same source key again to finish. An expired object has no second run: the log names the page, and you delete it by its id.
 
 These can still hold erased text:
 
