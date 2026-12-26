@@ -114,12 +114,27 @@ func legacyShapes(t *testing.T, drv storage.StorageDriver, db ProjectionDB) {
 			meta: func(k string) map[string]any { return with(redaction, "blob_key", k) }},
 		{name: "metadata redacted by expiry", owned: true,
 			meta: func(string) map[string]any { return with(redaction) }},
+		// A blob_key that is no string is read as absent.
+		{name: "redacted, blob_key a number", owned: true,
+			meta: func(string) map[string]any { return withBlobKey(redaction, 7) }},
+		{name: "redacted, blob_key a boolean", owned: true,
+			meta: func(string) map[string]any { return withBlobKey(redaction, false) }},
+		{name: "redacted, blob_key an object", owned: true,
+			meta: func(string) map[string]any { return withBlobKey(redaction, map[string]any{"a": "b"}) }},
+		{name: "redacted, blob_key null", owned: true,
+			meta: func(string) map[string]any { return withBlobKey(redaction, nil) }},
 		{name: "redaction time without its scope",
 			meta: func(string) map[string]any { return with(nil, "expiry_redacted_at", "2026-01-02T03:04:05Z") }},
 		{name: "original and its node", owned: true, raw: inlineBody, node: true,
 			meta: func(k string) map[string]any { return with(nil, "original_blob_key", k) }},
 		{name: "original key without its node", raw: inlineBody,
 			meta: func(k string) map[string]any { return with(nil, "original_blob_key", k) }},
+		// An expiry of the metadata dropped original_blob_key and left
+		// the graph.
+		{name: "original after its metadata was redacted", owned: true, raw: inlineBody, node: true,
+			meta: func(string) map[string]any { return with(redaction) }},
+		{name: "original node alone", raw: inlineBody, node: true,
+			meta: func(string) map[string]any { return nil }},
 	} {
 		id := "shape-" + strconv.Itoa(i)
 		key := bk("ownershipshape" + strconv.Itoa(i))
@@ -154,6 +169,13 @@ func legacyShapes(t *testing.T, drv storage.StorageDriver, db ProjectionDB) {
 }
 
 func inlineBody(string) string { return "inline body" }
+
+// withBlobKey is a copy of m with v as its blob_key.
+func withBlobKey(m map[string]any, v any) map[string]any {
+	out := maps.Clone(m)
+	out["blob_key"] = v
+	return out
+}
 
 // olderWriter: a binary from before the column updates a row without
 // naming blob_keys, so what it records is stale. The row is then read as

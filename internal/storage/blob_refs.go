@@ -107,7 +107,7 @@ func ServerBlobKeys(o *KnowledgeObject, stored []string) []string {
 //   - an expiry redaction of the text kept metadata.blob_key, naming the
 //     content as it was, beside the redacted text;
 //   - an expiry redaction of the metadata dropped blob_key and kept the
-//     ref.
+//     ref, and dropped original_blob_key and kept the original's node.
 //
 // Nothing in such a row tells a pair a caller wrote from one the server
 // did. Drivers' reference counts follow the same rules in SQL.
@@ -142,20 +142,38 @@ func expiryRedacted(o *KnowledgeObject) bool {
 	return at != "" && scope != ""
 }
 
-// legacyOriginalKey is metadata.original_blob_key when an artifact node
-// names it too, "" otherwise.
+// legacyOriginalKey is the key of o's original, "" without one:
+// metadata.original_blob_key when an artifact node names it too. An
+// expiry redaction of the metadata dropped that key and left the graph,
+// so the original's own node names it alone.
 func legacyOriginalKey(o *KnowledgeObject) string {
 	orig, _ := o.Metadata[OriginalBlobKeyMeta].(string)
-	if orig == "" || o.Graph == nil {
+	if o.Graph == nil {
 		return ""
 	}
+	ownNode := ""
+	if orig == "" {
+		if !expiryRedacted(o) {
+			return ""
+		}
+		ownNode = o.ID + originalNodeSuffix
+	}
 	for _, n := range o.Graph.Nodes {
-		if k, _ := n.Metadata[ArtifactMetaBlobKey].(string); n.NodeType == NodeTypeArtifact && k == orig {
-			return orig
+		if n.NodeType != NodeTypeArtifact {
+			continue
+		}
+		k, _ := n.Metadata[ArtifactMetaBlobKey].(string)
+		if (orig != "" && k == orig) || (orig == "" && n.ID == ownNode) {
+			return k
 		}
 	}
 	return ""
 }
+
+// originalNodeSuffix is what follows an object's id in the id of its
+// original's artifact node: NewNodeID(id, NodeTypeArtifact, 0), which
+// panics on the ids a row may hold.
+const originalNodeSuffix = "/" + NodeTypeArtifact + "/0"
 
 // blobKeysColumn is the blob_keys column of an object row. Write differs
 // on every write of the column: a write of content or metadata that
