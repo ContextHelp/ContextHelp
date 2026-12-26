@@ -307,3 +307,18 @@ func TestRerank_TagsMatchedIsReportedNotScored(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, got)
 }
+
+// Two objects ranked first and second in swapped order by the two legs tie
+// on the fused score. The full-text rank decides, not the id.
+func TestRerank_TieGoesToTheBetterFullTextRank(t *testing.T) {
+	r := ranking.New(&stubEdges{}, ranking.DefaultWeights())
+	first, second := 1.0/61, 1.0/62
+	results, err := r.Rerank(context.Background(), "", map[string]ranking.Candidate{
+		"a": {Object: makeObj("a"), FTSScore: second, VecScore: first},
+		"b": {Object: makeObj("b"), FTSScore: first, VecScore: second},
+	}, 0)
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+	assert.InDelta(t, results[0].Total, results[1].Total, 0, "the fused scores tie")
+	assert.Equal(t, "b", results[0].Object.ID)
+}
