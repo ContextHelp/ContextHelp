@@ -8,7 +8,6 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob/local"
-	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
 
 // A representation derives from the original: the edge runs from the
@@ -91,9 +90,9 @@ func TestOCRKeepsAttachedOriginal(t *testing.T) {
 	}
 }
 
-// Binary content is keyed by its bytes alone, so it shares one blob
-// with the original stored before the steps ran, whatever the source.
-func TestExternalizeBinaryKeyIsSHA256OfBytes(t *testing.T) {
+// Content is keyed by its bytes alone, so it shares one blob with the
+// original stored before the steps ran, whatever the source.
+func TestExternalizeKeyIsSHA256OfBytes(t *testing.T) {
 	store, err := local.New(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -108,7 +107,7 @@ func TestExternalizeBinaryKeyIsSHA256OfBytes(t *testing.T) {
 	if want := blob.OriginalKey(bin); got.Metadata["blob_key"] != want {
 		t.Fatalf("blob_key = %v, want %s", got.Metadata["blob_key"], want)
 	}
-	// Text over the threshold keeps the normalised, source-keyed hash.
+	// Text over the threshold is keyed the same way.
 	txt := strings.Repeat("Hello  World ", 10)
 	got, err = NewExternalizer(store, 16).Run(context.Background(), &storage.KnowledgeObject{
 		RawContent: txt, Source: "s",
@@ -116,7 +115,7 @@ func TestExternalizeBinaryKeyIsSHA256OfBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if want := storageutil.ContentHash(txt, "s"); got.Metadata["blob_key"] != want {
+	if want := blob.OriginalKey(txt); got.Metadata["blob_key"] != want {
 		t.Fatalf("text blob_key = %v, want %s", got.Metadata["blob_key"], want)
 	}
 }

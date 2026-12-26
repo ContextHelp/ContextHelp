@@ -60,20 +60,13 @@ func (e *Externalizer) Run(ctx context.Context, draft *storage.KnowledgeObject) 
 		return draft, nil
 	}
 
-	// Binary is an original: keyed by its exact bytes, so it shares a
-	// blob with the original stored before any step ran. Text keeps the
-	// normalised dedup hash. Both are keyed when the capture is to be
-	// sealed: the blob key and path, the raw_content that names them and
-	// metadata.blob_key must not be a plain hash of the plaintext.
-	sealKey := storageutil.SealHashKey(ctx)
-	hash := blob.OriginalKeyUnder(sealKey, draft.RawContent)
-	if !binary {
-		if sealKey != nil {
-			hash = storageutil.KeyedContentHash(sealKey, draft.RawContent, draft.Source)
-		} else {
-			hash = storageutil.ContentHash(draft.RawContent, draft.Source)
-		}
-	}
+	// Text and binary alike are keyed by their exact bytes, as an
+	// original is, so content shares a blob only with the same bytes and
+	// with the original stored before any step ran. The key is keyed when
+	// the capture is to be sealed: the blob key and path, the raw_content
+	// that names them and metadata.blob_key must not be a plain hash of
+	// the plaintext.
+	hash := blob.OriginalKeyUnder(storageutil.SealHashKey(ctx), draft.RawContent)
 
 	// The original stored before the steps ran is already in the store
 	// under this key, with its own content type: do not put it again
@@ -89,7 +82,7 @@ func (e *Externalizer) Run(ctx context.Context, draft *storage.KnowledgeObject) 
 	if isOrig {
 		contentType = orig.ContentType
 	} else {
-		err := e.store.Put(ctx, hash, strings.NewReader(draft.RawContent), storage.BlobMeta{
+		err := blob.Put(ctx, e.store, hash, draft.RawContent, storage.BlobMeta{
 			ContentType: contentType,
 			Size:        int64(len(draft.RawContent)),
 			ContentHash: hash,

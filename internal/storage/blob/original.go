@@ -9,7 +9,6 @@ import (
 	"hash"
 	"maps"
 	"slices"
-	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
@@ -99,7 +98,7 @@ func PutOriginal(ctx context.Context, store storage.BlobStore, hashKey []byte, c
 		return Original{}, ErrNoStore
 	}
 	o := DescribeOriginal(hashKey, content, contentType, fileName)
-	err := store.Put(ctx, o.Key, strings.NewReader(content), storage.BlobMeta{
+	err := Put(ctx, store, o.Key, content, storage.BlobMeta{
 		ContentType: contentType,
 		Size:        o.Size,
 		ContentHash: o.Key,
