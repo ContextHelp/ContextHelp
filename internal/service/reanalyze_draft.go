@@ -421,7 +421,9 @@ func (s *Service) storeVectors(ctx context.Context, draft, row *storage.Knowledg
 		slog.Warn("reanalyze: embeddings not stored", "object", draft.ID, "err", err)
 		return
 	}
-	now, err := s.Store(ctx).Objects().Get(ctx, draft.ID)
+	// The stored row, not the caller's view of it: a restricted viewer's
+	// copy is rendered and never equals the row.
+	now, err := s.rowDriver(ctx).Objects().Get(ctx, draft.ID)
 	if err != nil || now == nil || now.RawContent == row.RawContent {
 		return
 	}
