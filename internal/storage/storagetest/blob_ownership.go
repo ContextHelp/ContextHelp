@@ -20,7 +20,7 @@ func BlobOwnershipConformance(t *testing.T, drv storage.StorageDriver, db Projec
 	objs := drv.Objects()
 	key, other := bk("ownership"), bk("ownershipother")
 	row := func(id, raw string, meta map[string]any) *storage.KnowledgeObject {
-		return &storage.KnowledgeObject{ID: id, Type: "note", RawContent: raw, Metadata: meta,
+		return &storage.KnowledgeObject{ID: id, Type: restrictedVisibleType, RawContent: raw, Metadata: meta,
 			CreatedAt: fixtureTime(), UpdatedAt: fixtureTime()}
 	}
 	claims := func() map[string]any {
@@ -71,4 +71,41 @@ func BlobOwnershipConformance(t *testing.T, drv storage.StorageDriver, db Projec
 	assert.Empty(t, get(t, "legacy-text").BlobKeys, "a ref alone is a caller's text")
 	require.NoError(t, objs.Update(ctx, get(t, "legacy")))
 	assert.Equal(t, 1, count(t, key), "an update records the derived key")
+	t.Run("legacy rows the server left without the pair", func(t *testing.T) {
+		legacyWithoutPair(t, drv, db)
+	})
+}
+
+// legacyWithoutPair covers the rows written before the column in which
+// the server itself left no ref beside metadata.blob_key: a sealed
+// capture, whose ref is inside the sealed content, and an expiry
+// redaction of the metadata, which dropped the key and kept the ref.
+// Losing either key would delete a blob the row still stands on.
+func legacyWithoutPair(t *testing.T, drv storage.StorageDriver, db ProjectionDB) {
+	t.Helper()
+	ctx := context.Background()
+	objs := drv.Objects()
+	sealed, redacted := bk("ownershipsealed"), bk("ownershipredacted")
+	for _, o := range []*storage.KnowledgeObject{
+		{ID: "legacy-sealed", RawContent: "sealed content", Encrypted: true,
+			Metadata: map[string]any{storage.ArtifactMetaBlobKey: sealed}},
+		{ID: "legacy-redacted", RawContent: "blob://" + redacted,
+			Metadata: map[string]any{"expiry_redacted_at": "2026-01-02T03:04:05Z"}},
+	} {
+		o.Type, o.CreatedAt, o.UpdatedAt = restrictedVisibleType, fixtureTime(), fixtureTime()
+		require.NoError(t, objs.Create(ctx, o))
+		_, err := db.DB.ExecContext(ctx, `UPDATE objects SET blob_keys = NULL WHERE id LIKE 'legacy-%'`)
+		require.NoError(t, err)
+	}
+	for id, key := range map[string]string{"legacy-sealed": sealed, "legacy-redacted": redacted} {
+		for _, when := range []string{"as stored", "after an update"} {
+			n, err := objs.CountBlobRefs(ctx, key)
+			require.NoError(t, err)
+			assert.Equal(t, 1, n, "%s %s", id, when)
+			got, err := objs.Get(ctx, id)
+			require.NoError(t, err)
+			assert.True(t, got.OwnsBlob(key), "%s %s", id, when)
+			require.NoError(t, objs.Update(ctx, got))
+		}
+	}
 }

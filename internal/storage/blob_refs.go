@@ -18,6 +18,10 @@ import (
 // capture's original.
 const OriginalBlobKeyMeta = "original_blob_key"
 
+// ExpiryRedactedAtMeta is the object metadata key an expiry redaction
+// stamps with its time.
+const ExpiryRedactedAtMeta = "expiry_redacted_at"
+
 // OwnsBlob reports whether the server stored the blob key for o.
 func (o *KnowledgeObject) OwnsBlob(key string) bool {
 	return o != nil && key != "" && slices.Contains(o.BlobKeys, key)
@@ -89,23 +93,47 @@ func ServerBlobKeys(o *KnowledgeObject, stored []string) []string {
 // recorded them (the column is NULL). The server wrote a content ref
 // together with the same metadata.blob_key, and an original's key
 // together with the same key on an artifact node; a key named one way
-// only is a caller's text.
+// only is a caller's text, with two exceptions the server itself wrote:
+//
+//   - a sealed capture's ref is inside its sealed content, so
+//     metadata.blob_key stands alone;
+//   - an expiry redaction of the metadata dropped blob_key and kept the
+//     ref, stamping ExpiryRedactedAtMeta.
 func LegacyBlobKeys(o *KnowledgeObject) []string {
 	var keys []string
-	key, _ := o.Metadata[ArtifactMetaBlobKey].(string)
-	if ref := blobref.For(key); key != "" && (o.RawContent == ref || o.TextContent == ref) {
-		keys = append(keys, key)
+	add := func(key string) {
+		if key != "" && !slices.Contains(keys, key) {
+			keys = append(keys, key)
+		}
 	}
+	key, _ := o.Metadata[ArtifactMetaBlobKey].(string)
+	ref := blobref.For(key)
+	if o.Encrypted || o.RawContent == ref || o.TextContent == ref {
+		add(key)
+	}
+	if _, redacted := o.Metadata[ExpiryRedactedAtMeta]; redacted && key == "" {
+		for _, content := range []string{o.RawContent, o.TextContent} {
+			k, _ := blobref.Key(content)
+			add(k)
+		}
+	}
+	add(legacyOriginalKey(o))
+	return keys
+}
+
+// legacyOriginalKey is metadata.original_blob_key when an artifact node
+// names it too, "" otherwise.
+func legacyOriginalKey(o *KnowledgeObject) string {
 	orig, _ := o.Metadata[OriginalBlobKeyMeta].(string)
-	if orig == "" || orig == key && len(keys) > 0 || o.Graph == nil {
-		return keys
+	if orig == "" || o.Graph == nil {
+		return ""
 	}
 	for _, n := range o.Graph.Nodes {
 		if k, _ := n.Metadata[ArtifactMetaBlobKey].(string); n.NodeType == NodeTypeArtifact && k == orig {
-			return append(keys, orig)
+			return orig
 		}
 	}
-	return keys
+	return ""
 }
 
 // BlobKeysColumn is the value a driver stores in an object row's

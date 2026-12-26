@@ -1847,16 +1847,17 @@ func storedBlobKeys(ctx context.Context, tx *sql.Tx, id string) ([]string, error
 		graph          sql.NullString
 		keys           []byte
 		raw, textValue sql.NullString
+		encrypted      sql.NullBool
 	)
-	err := tx.QueryRowContext(ctx, `SELECT raw_content, text_content, metadata, graph_json, blob_keys FROM objects WHERE id = ?`, id).
-		Scan(&raw, &textValue, &meta, &graph, &keys)
+	err := tx.QueryRowContext(ctx, `SELECT raw_content, text_content, metadata, graph_json, blob_keys, encrypted FROM objects WHERE id = ?`, id).
+		Scan(&raw, &textValue, &meta, &graph, &keys, &encrypted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read stored blob keys: %w", err)
 	}
-	obj.RawContent, obj.TextContent = raw.String, textValue.String
+	obj.RawContent, obj.TextContent, obj.Encrypted = raw.String, textValue.String, encrypted.Bool
 	if keys == nil {
 		if err := decodeJSONColumn(meta.String, "metadata", &obj.Metadata); err != nil {
 			return nil, err

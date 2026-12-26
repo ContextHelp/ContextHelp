@@ -1715,16 +1715,17 @@ func (s *ObjectStore) storedBlobKeys(ctx context.Context, tx *sql.Tx, id string)
 	var (
 		raw, text               sql.NullString
 		meta, graph, keys, none []byte
+		encrypted               sql.NullBool
 	)
-	err := tx.QueryRowContext(ctx, `SELECT raw_content, text_content, metadata, graph_json, blob_keys FROM objects WHERE id = $1 FOR UPDATE`, id).
-		Scan(&raw, &text, &meta, &graph, &keys)
+	err := tx.QueryRowContext(ctx, `SELECT raw_content, text_content, metadata, graph_json, blob_keys, encrypted FROM objects WHERE id = $1 FOR UPDATE`, id).
+		Scan(&raw, &text, &meta, &graph, &keys, &encrypted)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("read stored blob keys: %w", err)
 	}
-	obj := storage.KnowledgeObject{RawContent: raw.String, TextContent: text.String}
+	obj := storage.KnowledgeObject{RawContent: raw.String, TextContent: text.String, Encrypted: encrypted.Bool}
 	if keys == nil {
 		if err := s.enc.decryptRawColumns(ctx, id, &obj.RawContent, &obj.TextContent, &meta, &none, &graph); err != nil {
 			return nil, err
