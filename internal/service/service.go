@@ -3040,7 +3040,7 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 
 	ftsCh := make(chan legResult, 1)
 	go func() {
-		res, err := s.ftsRanked(ctx, ftsQuery, ftsFilter, false)
+		res, err := s.ftsStrict(ctx, ftsQuery, ftsFilter)
 		ftsCh <- legResult{res, err}
 	}()
 
@@ -3066,7 +3066,7 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 	}
 	if !vecRes.report.OK() {
 		// Full text answers alone: read it as the fts mode does.
-		ftsRes.results, err = s.ftsAll(ctx, ftsQuery, ftsFilter)
+		ftsRes.results, err = s.ftsWiden(ctx, ftsRes.results, anyWordPasses(ftsQuery), ftsFilter)
 		if err != nil {
 			return nil, fmt.Errorf("hybrid search fts leg: %w", err)
 		}
