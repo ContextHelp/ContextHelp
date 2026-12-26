@@ -1,7 +1,9 @@
 # Retrieval eval baseline, 2026-12-06
 
 Baseline of the per-failure-class retrieval eval at `786f073f`.
-Re-run on 2026-12-26 at `194cc6900`: every row of the scorecard is unchanged.
+Re-run on 2026-12-26 at `194cc6900`: every row of the scorecard was unchanged.
+[After the search fixes](#after-the-search-fixes) gives the current numbers;
+the scorecard and findings below describe the retriever before them.
 
 ## What it measures
 
@@ -33,7 +35,8 @@ MRR is the mean of 1/rank of the first expected object (ranking depth 10).
 A false match is a must-not-outrank object that scores strictly better than
 the right object (ranks above it, on legs that report no score), or sits in
 the first 5 when the right object is missing. A tie is a must-not-outrank
-object with exactly the right object's fused score. Ties are neither credited
+object with exactly the right object's fused score and leg contributions (in
+the baseline below, fused score alone). Ties are neither credited
 nor blamed, and tied objects share the midpoint of their ranks in MRR. `empty`
 counts queries a leg answered with no results.
 
@@ -109,6 +112,57 @@ reads, not what search indexes.
    This eval is object-level: it does not show whether the right row or
    section surfaced.
 
+## After the search fixes
+
+2026-12-26, same corpus, queries and recorded embeddings. Three changes:
+
+- Full text reads a query three ways, in order: every word, every content
+  word, any content word. A word of several parts keeps all of them; a
+  quoted query is not relaxed. In hybrid mode the any-word reading runs only
+  when the vector leg cannot.
+- Equal hybrid scores go to the better full-text contribution, then the
+  vector one, then the id.
+- Content generation's scope query still requires every word.
+
+| class | leg | recall@5 before | after | MRR before | after | false matches before | after |
+|---|---|---|---|---|---|---|---|
+| paraphrase | fts | 0.00 | 0.00 | 0.00 | 0.00 | - | - |
+| paraphrase | vector | 0.80 | 0.80 | 0.73 | 0.73 | - | - |
+| paraphrase | hybrid | 0.80 | 0.80 | 0.73 | 0.73 | - | - |
+| identifier | fts | 1.00 | 1.00 | 0.93 | 0.93 | 1 | 1 |
+| identifier | vector | 0.86 | 0.86 | 0.49 | 0.49 | 8 | 8 |
+| identifier | hybrid | 1.00 | 1.00 | 0.79 | 0.93 | 1 | 1 |
+| table cell | fts | 0.83 | 1.00 | 0.83 | 1.00 | 0 | 0 |
+| table cell | vector | 1.00 | 1.00 | 0.92 | 0.92 | 1 | 1 |
+| table cell | hybrid | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 0 |
+| multi-section | fts | 0.00 | 1.00 | 0.00 | 1.00 | 0 | 0 |
+| multi-section | vector | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 0 |
+| multi-section | hybrid | 1.00 | 1.00 | 1.00 | 1.00 | 0 | 0 |
+| long document | fts | 0.50 | 1.00 | 0.50 | 0.88 | 0 | 1 |
+| long document | vector | 0.50 | 0.50 | 0.46 | 0.46 | 2 | 2 |
+| long document | hybrid | 0.75 | 0.75 | 0.67 | 0.67 | 1 | 1 |
+| control | all | 1.00 | 1.00 | 1.00 | 1.00 | - | - |
+
+Identifier hybrid has 0 ties (3 before). The long-document `fts` false match
+is new: the question about the Halvorsen gasket used to return nothing and
+now ranks the coupling datasheet above the handbook. The scorecard test holds
+these numbers as floors.
+
+The text-short ben suite (`make ben`) moves from recall@5 0.71 (6 of 23
+queries finding nothing) to 0.99, against its floor of 0.85.
+
+Still open:
+
+- Paraphrase queries share no content word with their targets, so full text
+  cannot answer them; stemming is absent, so "settle" misses "settled".
+- A question whose answer lies past the embedding cut is found in `fts` mode
+  but not by hybrid when the vector leg runs. Letting one-word and two-word
+  matches into the fused ranking lifts that and lowers paraphrase and other
+  natural-question rows, since rank fusion puts any object both legs return
+  above the vector leg's best hit.
+- The embedded query still drops short identifier parts (finding 2).
+- The sectioned-object double indexing below is unchanged.
+
 ## Observation: a sectioned object is indexed twice
 
 The sectioner writes a root summary node holding the whole raw text and one
@@ -144,7 +198,8 @@ counts in the FTS body.
 
 The eval is an ordinary `go test` under the `fts5` tag: it needs no ben, no
 network and no database server. `TestRealRetrieverPassesControls` fails when
-the retriever returns nothing. `.github/workflows/ben.yml` is unchanged; the
-ben suites still need ben. `make ben` now runs only the hermetic text-short
+the retriever returns nothing and `TestScorecardHoldsItsFloors` when a class
+and leg drops. In `.github/workflows/ben.yml` the vector suite runs only when
+an endpoint is configured; the ben suites still need ben. `make ben` now runs only the hermetic text-short
 suite; `make ben-vector` is manual and needs
 `CTXT_RECALL_EMBEDDING_ENDPOINT`.
