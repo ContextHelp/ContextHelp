@@ -366,3 +366,55 @@ func TestFindFullTextAmbiguousLowerCaseWords(t *testing.T) {
 		assert.Equal(t, want, got[0], q)
 	}
 }
+
+// English conjunctions and pronouns are grammar words.
+func TestFindFullTextPronounsAloneMatchNothing(t *testing.T) {
+	drv := storageutil.NewTestDriver(t)
+	seedTexts(t, drv, map[string]string{
+		"tea":     "Tea or coffee.",
+		"canteen": "Our canteen is where he and she keep his and her cups.",
+	})
+	fx := servicetest.NewHybridFixture(t, drv, false)
+	for _, q := range []string{"rent or zzz999", "where is our zzz999 report", "he zzz999 she", "his zzz999 her"} {
+		assert.Empty(t, findIDs(t, fx, service.FindRequest{Query: q, Mode: service.FindModeFTS}), q)
+	}
+}
+
+// min_score never drops a full match and keeps a partial one.
+func TestFindMinScoreKeepsNoPartialOverACutFullMatch(t *testing.T) {
+	drv := storageutil.NewTestDriver(t)
+	ctx := sharing.WithViewer(t.Context(), sharing.Unrestricted)
+	now := time.Now().Truncate(time.Second)
+	for _, o := range []struct {
+		id, text string
+		mentions int
+	}{
+		{"full", "Torque of the Halvorsen gasket: what is it? 42 Nm.", 0},
+		{"partial", "Gasket catalog.", 3},
+	} {
+		ko := &storage.KnowledgeObject{ID: o.id, Type: "text", RawContent: o.text, TextContent: o.text, CreatedAt: now, UpdatedAt: now}
+		for i := range o.mentions {
+			ko.Mentions = append(ko.Mentions, uri.URI{Scheme: "ctxt", Namespace: "org", ID: fmt.Sprint("m", i)})
+		}
+		require.NoError(t, drv.Objects().Create(ctx, ko))
+	}
+	fx := servicetest.NewHybridFixture(t, drv, false)
+	minScore := 0.05
+	req := service.FindRequest{
+		Query:  "what is the torque of the Halvorsen gasket",
+		Search: service.FindSearch{MinScore: &minScore}, Trace: true,
+	}
+	res, err := fx.Svc.Find(ctx, req, fx.Sem)
+	require.NoError(t, err)
+	assert.Empty(t, res.Objects)
+	assert.Equal(t, 2, res.Diagnostics.BelowThresholdCount)
+	assert.Less(t, res.Diagnostics.TopBelowThresholdScore, minScore)
+	require.NotNil(t, res.Trace)
+	assert.Equal(t, 2, res.Trace.Counts.CutThreshold)
+	assert.Zero(t, res.Trace.Counts.Returned)
+
+	// With the full match above the threshold, the partial one stays.
+	low := 0.001
+	req.Search.MinScore, req.Trace = &low, false
+	assert.Equal(t, []string{"full", "partial"}, findIDs(t, fx, req))
+}
