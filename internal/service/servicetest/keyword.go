@@ -57,7 +57,7 @@ func RunKeywordMatches(t *testing.T, drv storage.StorageDriver) {
 
 	t.Run("a number that is no code adds nothing", func(t *testing.T) {
 		for _, w := range notCodes {
-			q := "When is the " + w + " rent instalment due?"
+			q := "When is the " + w + " rent installment due?"
 			if got := f.found(ctx, t, q); !slices.Equal(got, []string{"vec"}) {
 				t.Errorf("%q found %v, want the vector hit alone", q, got)
 			}
