@@ -3072,14 +3072,20 @@ func (s *Service) hybridSearch(ctx context.Context, query string, filter storage
 	if vecRes.err != nil {
 		return nil, vecRes.err
 	}
-	// Full text answering alone reads as the fts mode does, and no boost
-	// lifts a partial match over a fuller one.
+	// Partial matches follow the full ones. Full text answering alone
+	// reads as the fts mode does; beside a vector leg only the closer
+	// readings are added (besideVectorPasses).
+	passes := besideVectorPasses
+	if !vecRes.report.OK() {
+		passes = anyWordPass
+	}
+	ftsRes.hits, err = s.ftsWiden(ctx, ftsRes.hits, passes(ftsQuery), ftsFilter)
+	if err != nil {
+		return nil, fmt.Errorf("hybrid search fts leg: %w", err)
+	}
+	// Alone, no boost lifts a partial match over a fuller one.
 	var matched map[string]storage.FTSMatch
 	if !vecRes.report.OK() {
-		ftsRes.hits, err = s.ftsWiden(ctx, ftsRes.hits, anyWordPass(ftsQuery), ftsFilter)
-		if err != nil {
-			return nil, fmt.Errorf("hybrid search fts leg: %w", err)
-		}
 		matched = ftsRes.hits.match
 	}
 

@@ -52,6 +52,24 @@ func anyWordPass(query string) []ftsPass {
 	return []ftsPass{{query: content, match: storage.FTSAnyWord}}
 }
 
+// besideVectorPasses are the partial readings of query that join the fused
+// ranking beside a vector leg: any code it names, then three content words
+// in four. Looser readings put objects sharing a name or a common word above
+// the vector leg's hits, most of all across languages, so they stay with
+// ftsAll.
+func besideVectorPasses(query string) []ftsPass {
+	content := contentOf(query)
+	var passes []ftsPass
+	if codes := ftsq.CodeWords(content); codes != "" {
+		passes = append(passes, ftsPass{query: codes, match: storage.FTSAnyWord})
+	}
+	// Under four words, most is all, which contentPass already read.
+	if len(strings.Fields(content)) >= 4 {
+		passes = append(passes, ftsPass{query: content, match: storage.FTSMostWords})
+	}
+	return passes
+}
+
 // ftsHits are full-text results, fullest reading first, and for each object
 // the reading that found it. A partial match never goes above a fuller one,
 // so whatever reorders the results reorders them within a reading.
@@ -72,9 +90,7 @@ func (s *Service) ftsAll(ctx context.Context, query string, filter storage.Objec
 
 // ftsStrict is up to filter.Limit objects: those holding every word of
 // query, then those holding every content word, each set in its own
-// relevance order. It is the full-text leg beside a vector leg: rank fusion
-// would lift an object sharing one word of a question over the vector leg's
-// best hit, so partial matches wait for ftsAll.
+// relevance order.
 func (s *Service) ftsStrict(ctx context.Context, query string, filter storage.ObjectFilter) (ftsHits, error) {
 	objs, err := s.Store(ctx).Objects().FTSSearch(ctx, query, filter)
 	if err != nil {

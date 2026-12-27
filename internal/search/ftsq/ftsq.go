@@ -128,3 +128,93 @@ func ForPostgresWords(q string, anyWord bool) string {
 	}
 	return strings.Join(parts, " ")
 }
+
+// How far "most words" goes: one word in four may be missing, never more
+// than maxMissingWords, and a query over maxMostWords words needs them all,
+// which keeps the alternatives few.
+const (
+	maxMissingWords = 2
+	maxMostWords    = 32
+)
+
+// mostWords are the alternatives of "most of q's words": every choice of the
+// words that may be missing, the others required.
+func mostWords(q string) [][][]string {
+	groups := words(q)
+	n := len(groups)
+	missing := min(n/4, maxMissingWords)
+	if n > maxMostWords {
+		missing = 0
+	}
+	switch {
+	case n == 0:
+		return nil
+	case missing == 0:
+		return [][][]string{groups}
+	}
+	var out [][][]string
+	without := func(a, b int) {
+		kept := make([][]string, 0, n-missing)
+		for i, g := range groups {
+			if i != a && i != b {
+				kept = append(kept, g)
+			}
+		}
+		out = append(out, kept)
+	}
+	for a := range n {
+		if missing == 1 {
+			without(a, a)
+			continue
+		}
+		for b := a + 1; b < n; b++ {
+			without(a, b)
+		}
+	}
+	return out
+}
+
+// ForSQLiteMostWords matches a document holding three words of q in four,
+// at most two missing, each word as ForSQLiteWords reads it. FTS5 binds AND
+// tighter than OR, so no grouping is needed.
+func ForSQLiteMostWords(q string) string {
+	alternatives := mostWords(q)
+	parts := make([]string, len(alternatives))
+	for i, groups := range alternatives {
+		phrases := make([]string, len(groups))
+		for j, w := range groups {
+			phrases[j] = `"` + strings.ReplaceAll(strings.Join(w, " "), `"`, `""`) + `"`
+		}
+		parts[i] = strings.Join(phrases, " AND ")
+	}
+	return strings.Join(parts, " OR ")
+}
+
+// ForPostgresMostWords is ForSQLiteMostWords in websearch syntax.
+func ForPostgresMostWords(q string) string {
+	alternatives := mostWords(q)
+	parts := make([]string, len(alternatives))
+	for i, groups := range alternatives {
+		phrases := make([]string, len(groups))
+		for j, w := range groups {
+			phrases[j] = `"` + strings.Join(w, " ") + `"`
+		}
+		parts[i] = strings.Join(phrases, " ")
+	}
+	return strings.Join(parts, " or ")
+}
+
+// CodeWords are the words of q that read as codes or references: a digit
+// together with a letter, or with . - / _ # inside (QX-7731-A, 4.2(b),
+// E4021, v2.14.3). A plain number is not one.
+func CodeWords(q string) string {
+	var out []string
+	for _, w := range strings.Fields(q) {
+		core := strings.TrimFunc(w, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+		if strings.ContainsFunc(core, unicode.IsDigit) &&
+			(strings.ContainsFunc(core, unicode.IsLetter) || strings.ContainsAny(core, ".-/_#")) {
+			out = append(out, w)
+		}
+	}
+	return strings.Join(out, " ")
+}

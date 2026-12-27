@@ -329,6 +329,9 @@ const (
 	// FTSAllWords requires every word, each one's tokens adjacent and in
 	// order.
 	FTSAllWords
+	// FTSMostWords requires three words in four, at most two missing, and
+	// every word of a query under four (ftsq.ForSQLiteMostWords).
+	FTSMostWords
 	// FTSAnyWord requires any one word, its tokens adjacent and in order.
 	FTSAnyWord
 )
