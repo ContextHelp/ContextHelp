@@ -94,7 +94,6 @@ var serviceLogWaiver = struct {
 	sites: map[waivedLogSite]bool{
 		{"duplicates.go", "dedup: audit append (non-fatal)"}:                           true,
 		{"erase.go", "erase: audit append (non-fatal)"}:                                true,
-		{"expiry.go", "expiry sweep: selective redaction failed"}:                      true,
 		{"expiry.go", "expiry sweeper: initial sweep failed"}:                          true,
 		{"expiry.go", "expiry sweeper: sweep failed"}:                                  true,
 		{"holds.go", "hold: audit append (non-fatal)"}:                                 true,
