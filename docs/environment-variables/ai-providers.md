@@ -513,9 +513,9 @@ Some models expect a short text in front of a question, and none in front of
 a document. For a model listed here ctxt embeds the whole question behind
 that text (`find` in vector and hybrid mode, and MCP `search`):
 
-| Model (any tag) | In front of each question |
+| Model | In front of each question |
 |---|---|
-| `qwen3-embedding` | `Instruct: Given a web search query, retrieve relevant passages that answer the query`, a newline, then `Query:` |
+| `qwen3-embedding`, any tag or registry path, also as `Qwen3-Embedding-0.6B`, `-4B`, `-8B` and their `-GGUF` files | `Instruct: Given a web search query, retrieve relevant passages that answer the query`, a newline, then `Query:` |
 
 Any other model is sent the question's content words: common English
 stopwords and tokens under three characters are left out. Stored content is
@@ -525,8 +525,10 @@ Drafts looked up by likeness (related content) are documents and get none.
 `nomic-embed-text` asks for one prefix on questions and another on documents.
 ctxt adds neither: stored vectors would have to be made again.
 
-Give a model a prefix, by its name with or without tag, where `dpkms serve`
-reads its config. A listed model is embedded the whole question:
+Give a model a prefix where `dpkms serve` reads its config. A listed model is
+embedded the whole question. Name it as you configure it, with or without tag
+and registry path (`hf.co/org/name:Q4`, `org/name`, `name`), in any case; the
+fullest name that matches wins:
 
 ```yaml
 providers:
