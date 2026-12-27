@@ -10,6 +10,7 @@
 package ftsq
 
 import (
+	"regexp"
 	"slices"
 	"strings"
 	"unicode"
@@ -233,17 +234,38 @@ func ForPostgresMostWords(q string) string {
 	return strings.Join(parts, " or ")
 }
 
-// CodeWords are the words of q that read as codes or references: a digit
-// together with a letter, or with . - / _ # inside (QX-7731-A, 4.2(b),
-// E4021, v2.14.3). A plain number is not one.
-func CodeWords(q string) string {
+// The shapes of a code or reference: a letter first and at least
+// minCodeDigits digits (E4021, SUP-4411, QX-7731-A, v2.14.3), or a numbered
+// clause with its letter (4.2(b)).
+const minCodeDigits = 3
+
+var clauseShape = regexp.MustCompile(`^\d+(\.\d+)*\([a-z]{1,2}\)$`)
+
+// CodeWords are the words of q that have the shape of a code or reference,
+// each once. A word with a digit is not one for that alone: ordinals,
+// decimals, ratios, quantities, quarters, dates and amounts name no record.
+func CodeWords(q string) []string {
 	var out []string
 	for _, w := range strings.Fields(q) {
-		core := strings.TrimFunc(w, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) })
-		if strings.ContainsFunc(core, unicode.IsDigit) &&
-			(strings.ContainsFunc(core, unicode.IsLetter) || strings.ContainsAny(core, ".-/_#")) {
-			out = append(out, w)
+		core := strings.TrimRight(strings.TrimLeftFunc(w, notLetterOrDigit), ".,;:!?\"'»”")
+		if !clauseShape.MatchString(core) {
+			core = strings.TrimRightFunc(core, notLetterOrDigit)
+			first, _ := utf8.DecodeRuneInString(core)
+			digits := 0
+			for _, r := range core {
+				if unicode.IsDigit(r) {
+					digits++
+				}
+			}
+			if !unicode.IsLetter(first) || digits < minCodeDigits {
+				continue
+			}
+		}
+		if !slices.Contains(out, core) {
+			out = append(out, core)
 		}
 	}
-	return strings.Join(out, " ")
+	return out
 }
+
+func notLetterOrDigit(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }
