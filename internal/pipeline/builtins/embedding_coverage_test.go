@@ -90,8 +90,8 @@ var embeddingPipelines = map[string]coverageCase{
 	"image.ocr":        {source: "whiteboard.png", file: "\x89PNG\r\n\x1a\nquokka"},
 	"image.analysis":   {source: "photo.jpg", file: "\xff\xd8\xff\xe0quokka"},
 	"audio.transcribe": {source: "interview.mp3", file: "ID3\x04\x00\x00\x00\x00\x00\x00\xff\xfbquokka"},
-	"video.audio_only": {source: "talk.mp4", file: "\x00\x00\x00\x18ftypmp42quokka"},
-	"video.full":       {source: "talk.mov", file: "\x00\x00\x00\x14ftypqtquokka"},
+	"video.audio_only": {source: "talk.mp4", file: "\x00\x00\x00\x12ftypmp42quokka"},
+	"video.full":       {source: "talk.mov", file: "\x00\x00\x00\x10ftypqtquokka"},
 	"url.generic":      {source: "https://example.com/numbats", raw: articleHTML, ctype: "text/html", fetched: true},
 	"url.authenticated": {
 		source: "https://intranet.example.com/numbats", ctype: "text/markdown", fetched: true,

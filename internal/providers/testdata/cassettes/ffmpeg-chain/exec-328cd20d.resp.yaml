@@ -1,7 +1,7 @@
 xrr: "1"
 adapter: exec
-fingerprint: 11c6ee9f
-recorded_at: "2026-11-22T18:26:15Z"
+fingerprint: 328cd20d
+recorded_at: "2026-12-27T00:30:47Z"
 payload:
     stdout: |
         {
@@ -18,6 +18,7 @@ payload:
                     "channels": 1,
                     "bits_per_sample": 16,
                     "initial_padding": 0,
+                    "seek_preroll": 0,
                     "r_frame_rate": "0/0",
                     "avg_frame_rate": "0/0",
                     "time_base": "1/16000",
@@ -48,7 +49,7 @@ payload:
                 }
             ],
             "format": {
-                "filename": "<tmp>/clip.mp4.audio.wav",
+                "filename": "file:<tmp>/clip.mp4.audio.wav",
                 "nb_streams": 1,
                 "nb_programs": 0,
                 "nb_stream_groups": 0,
@@ -57,9 +58,9 @@ payload:
                 "duration": "8.367000",
                 "size": "267822",
                 "bit_rate": "256074",
-                "probe_score": 99,
+                "probe_score": 0,
                 "tags": {
-                    "encoder": "Lavf63.1.102"
+                    "encoder": "Lavf63.16.100"
                 }
             }
         }

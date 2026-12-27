@@ -29,10 +29,6 @@ func (p *FFmpegFrameProvider) Name() string { return backendFFmpeg }
 
 var showinfoPTS = regexp.MustCompile(`pts_time:([0-9]+(?:\.[0-9]+)?)`)
 
-// ffmpegInput names a local file for -i or ffprobe: the file: prefix
-// keeps ffmpeg from reading a ':' in the name as a protocol or a URL.
-func ffmpegInput(path string) string { return "file:" + path }
-
 func (p *FFmpegFrameProvider) ExtractFrames(ctx context.Context, src MediaSource, opts FrameOptions, yield FrameYield) error {
 	if err := opts.Validate(); err != nil {
 		return err
@@ -54,6 +50,11 @@ func (p *FFmpegFrameProvider) ExtractFrames(ctx context.Context, src MediaSource
 	}
 	defer cleanup()
 
+	// Refuses what is no media container before any tool sees it.
+	input, err := ffmpegInputArgs(path)
+	if err != nil {
+		return err
+	}
 	durationMS, err := probeVideoDurationMS(ctx, path)
 	if err != nil {
 		return err
@@ -68,7 +69,8 @@ func (p *FFmpegFrameProvider) ExtractFrames(ctx context.Context, src MediaSource
 		}
 	}
 	return emitFrames(ctx, planFrameTimes(durationMS, cuts, opts), func(ms int64) ([]byte, error) {
-		args := []string{"-v", "error", "-ss", formatDuration(msToDuration(ms)), "-i", ffmpegInput(path), "-frames:v", "1"}
+		args := []string{"-v", "error", "-ss", formatDuration(msToDuration(ms))}
+		args = append(append(args, input...), "-frames:v", "1")
 		if n := opts.MaxDimension; n > 0 {
 			// Shrink only; keep the aspect ratio. Sides are not forced
 			// even, so a 1px source stays 1px.
@@ -88,9 +90,14 @@ func (p *FFmpegFrameProvider) ExtractFrames(ctx context.Context, src MediaSource
 // the stream has none. 0 means the file has no such stream. Durations that
 // are not finite or overflow are ErrUnusableMedia.
 func probeVideoDurationMS(ctx context.Context, path string) (int64, error) {
-	res, err := RunCommand(ctx, "ffprobe", "-v", "error", "-select_streams", "v",
+	input, err := ffmpegInputArgs(path)
+	if err != nil {
+		return 0, err
+	}
+	args := []string{"-v", "error", "-select_streams", "v",
 		"-show_entries", "stream=duration:stream_disposition=attached_pic:format=duration",
-		"-of", "json", ffmpegInput(path))
+		"-of", "json"}
+	res, err := RunCommand(ctx, "ffprobe", append(args, input...)...)
 	if err != nil {
 		return 0, fmt.Errorf("ffprobe: %w", err)
 	}
@@ -142,14 +149,17 @@ func sceneCutsMS(ctx context.Context, path string, threshold float64, durationMS
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, toolFFmpeg, // #nosec G204 -- fixed tool name, args built here
-		"-hide_banner", "-nostats",
-		"-t", fmt.Sprintf("%.3f", float64(durationMS)/1000),
-		"-i", ffmpegInput(path),
+	input, err := ffmpegInputArgs(path)
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"-hide_banner", "-nostats", "-t", fmt.Sprintf("%.3f", float64(durationMS)/1000)}
+	args = append(append(args, input...),
 		"-an",
 		"-vf", fmt.Sprintf("select='gt(scene,%g)',showinfo", threshold),
 		"-f", "null", "-",
 	)
+	cmd := exec.CommandContext(ctx, toolFFmpeg, args...) // #nosec G204 -- fixed tool name, args built here
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg scene detection: %w", err)

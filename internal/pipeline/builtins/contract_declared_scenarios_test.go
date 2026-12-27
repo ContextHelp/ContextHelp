@@ -75,7 +75,7 @@ func mediaBytes(contentType string) string {
 	case "audio/wav":
 		return "RIFF\x00\x00\x00\x00WAVEbytes"
 	case "video/mp4":
-		return "\x00\x00\x00\x18ftypmp42bytes"
+		return "\x00\x00\x00\x11ftypmp42bytes"
 	}
 	return "bytes"
 }

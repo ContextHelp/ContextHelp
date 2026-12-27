@@ -70,6 +70,9 @@ func fixtureTools(t testing.TB, scripts map[string]string) {
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
+// fakeVideo starts as an MP4 does; the fake tools read no further.
+const fakeVideo = "\x00\x00\x00\x0cftypisom"
+
 // fixtureFile writes content to a temp file and returns its path.
 func fixtureFile(t testing.TB, name string, content []byte) string {
 	t.Helper()
@@ -95,7 +98,7 @@ func TestContractFrames(t *testing.T) {
 		{Name: "ffmpeg", New: func(t testing.TB) (providers.FrameProvider, contracttest.FramesFixture) {
 			installFFmpegFixture(t, "")
 			return providers.NewFFmpegFrameProvider(), contracttest.FramesFixture{
-				Source:     providers.FileSource(fixtureFile(t, "v.mp4", []byte("video"))),
+				Source:     providers.FileSource(fixtureFile(t, "v.mp4", []byte(fakeVideo))),
 				DurationMS: 60_000,
 				// the script also reports 12.9s, too close to 12.5s
 				SceneCutsMS: []int64{12_500, 40_000},
@@ -133,7 +136,7 @@ func TestFFmpegFramesArgs(t *testing.T) {
 	logFile := filepath.Join(t.TempDir(), "args.log")
 	installFFmpegFixture(t, logFile)
 	t.Setenv("FIXTURE_THRESHOLD", "0.5")
-	src := providers.FileSource(fixtureFile(t, "v.mp4", []byte("video")))
+	src := providers.FileSource(fixtureFile(t, "v.mp4", []byte(fakeVideo)))
 	opts := providers.FrameOptions{MaxFPS: 1, SceneDetection: true, SceneThreshold: 0.5, MaxDimension: 640}
 	frames, err := providers.CollectFrames(context.Background(), providers.NewFFmpegFrameProvider(), src, opts)
 	if err != nil {
@@ -179,7 +182,7 @@ func TestFFmpegFramesNoVideoStream(t *testing.T) {
 		"ffprobe": `printf '{"streams":[],"format":{"duration":"60.5"}}'`,
 		"ffmpeg":  `exit 2`,
 	})
-	src := providers.FileSource(fixtureFile(t, "a.mp4", []byte("audio only")))
+	src := providers.FileSource(fixtureFile(t, "a.mp4", []byte(fakeVideo)))
 	frames, err := providers.CollectFrames(context.Background(), providers.NewFFmpegFrameProvider(), src, providers.FrameOptions{MaxFPS: 1})
 	if err != nil || len(frames) != 0 {
 		t.Fatalf("got %d frames, %v; want none and no error", len(frames), err)
@@ -194,7 +197,7 @@ func TestFFmpegFramesSkipsCoverArt(t *testing.T) {
 		"ffprobe": `printf '{"streams":[{"duration":"5.0","disposition":{"attached_pic":1}},{"duration":"30.0","disposition":{"attached_pic":0}}],"format":{}}'`,
 		"ffmpeg":  "cat " + png,
 	})
-	src := providers.FileSource(fixtureFile(t, "v.mp4", []byte("video")))
+	src := providers.FileSource(fixtureFile(t, "v.mp4", []byte(fakeVideo)))
 	frames, err := providers.CollectFrames(context.Background(), providers.NewFFmpegFrameProvider(), src, providers.FrameOptions{MaxFPS: 0.1})
 	if err != nil || len(frames) != 3 { // 0, 10s, 20s of a 30s video
 		t.Fatalf("got %d frames, %v; want 3", len(frames), err)
@@ -217,7 +220,7 @@ func TestFFmpegFramesLongRecordingIsSampledInFull(t *testing.T) {
 		"ffprobe": `printf '{"streams":[{"duration":"108000.0"}],"format":{}}'`,
 		"ffmpeg":  "cat " + png,
 	})
-	src := providers.FileSource(fixtureFile(t, "v.mp4", []byte("video")))
+	src := providers.FileSource(fixtureFile(t, "v.mp4", []byte(fakeVideo)))
 	frames, err := providers.CollectFrames(context.Background(), providers.NewFFmpegFrameProvider(), src, providers.FrameOptions{MinFPS: 0.001, MaxFrames: 50})
 	if err != nil || len(frames) == 0 || frames[len(frames)-1].TimestampMS < 90_000_000 {
 		t.Fatalf("30h recording: %d frames, err %v", len(frames), err)
@@ -229,7 +232,7 @@ func TestFFmpegFramesUnusableDurationIsPermanent(t *testing.T) {
 		"ffprobe": `printf '{"streams":[{"duration":"N/A"}],"format":{"duration":"N/A"}}'`,
 		"ffmpeg":  `exit 2`,
 	})
-	src := providers.FileSource(fixtureFile(t, "v.mp4", []byte("video")))
+	src := providers.FileSource(fixtureFile(t, "v.mp4", []byte(fakeVideo)))
 	_, err := providers.CollectFrames(context.Background(), providers.NewFFmpegFrameProvider(), src, providers.FrameOptions{MaxFPS: 1})
 	if !errors.Is(err, providers.ErrUnusableMedia) {
 		t.Fatalf("err = %v, want ErrUnusableMedia", err)
@@ -243,7 +246,7 @@ func TestFFmpegFramesStreamDurationWins(t *testing.T) {
 		"ffprobe": `printf '{"streams":[{"duration":"30.0"}],"format":{"duration":"1000000000000"}}'`,
 		"ffmpeg":  "cat " + png,
 	})
-	src := providers.FileSource(fixtureFile(t, "v.mp4", []byte("video")))
+	src := providers.FileSource(fixtureFile(t, "v.mp4", []byte(fakeVideo)))
 	frames, err := providers.CollectFrames(context.Background(), providers.NewFFmpegFrameProvider(), src, providers.FrameOptions{MaxFPS: 0.1})
 	if err != nil || len(frames) != 3 { // 0, 10s, 20s
 		t.Fatalf("got %d frames, %v; want 3", len(frames), err)
@@ -258,7 +261,7 @@ func TestFFmpegFramesRejectsAbsurdDuration(t *testing.T) {
 		"ffprobe": `printf '{"streams":[{"duration":"1000000000000"}],"format":{}}'`,
 		"ffmpeg":  "cat " + png,
 	})
-	src := providers.FileSource(fixtureFile(t, "v.mp4", []byte("video")))
+	src := providers.FileSource(fixtureFile(t, "v.mp4", []byte(fakeVideo)))
 	if _, err := providers.CollectFrames(context.Background(), providers.NewFFmpegFrameProvider(), src, providers.FrameOptions{MaxFPS: 1}); err == nil {
 		t.Fatal("want an error for an implausible duration")
 	}
@@ -271,7 +274,7 @@ func TestFFmpegFramesDropsTrailingEmptyFrames(t *testing.T) {
 		"ffprobe": `printf '{"streams":[{"duration":"60.0"}],"format":{}}'`,
 		"ffmpeg":  `case "$*" in *' -ss 00:00:0'*|*' -ss 00:00:1'*) cat ` + png + `;; esac`,
 	})
-	src := providers.FileSource(fixtureFile(t, "v.mp4", []byte("video")))
+	src := providers.FileSource(fixtureFile(t, "v.mp4", []byte(fakeVideo)))
 	frames, err := providers.CollectFrames(context.Background(), providers.NewFFmpegFrameProvider(), src, providers.FrameOptions{MaxFPS: 0.1})
 	if err != nil {
 		t.Fatal(err)
@@ -390,7 +393,7 @@ func TestContractVideo(t *testing.T) {
 			return providers.NewFFmpegVideoProvider()
 		}},
 	}
-	contracttest.Video(t, cases, filepath.Join(t.TempDir(), "v.mp4"))
+	contracttest.Video(t, cases, fixtureFile(t, "v.mp4", []byte(fakeVideo)))
 }
 
 func TestContractDocument(t *testing.T) {
@@ -418,7 +421,7 @@ func TestFFmpegVideoInputsUseTheFilePrefix(t *testing.T) {
 		"ffmpeg":  `echo "$*" >> ` + logFile + `; for a; do :; done; : > "$a"`,
 	})
 	p := providers.NewFFmpegVideoProvider()
-	video := filepath.Join(t.TempDir(), "v.mp4")
+	video := fixtureFile(t, "v.mp4", []byte(fakeVideo))
 	if _, err := p.ProbeMetadata(context.Background(), video); err != nil {
 		t.Fatal(err)
 	}

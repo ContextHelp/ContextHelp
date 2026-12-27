@@ -20,9 +20,11 @@ import (
 )
 
 // Fake media: the leading bytes of each container, then a tag.
-func fakeOgg(tag string) string  { return "OggS" + tag }
-func fakeWAV(tag string) string  { return "RIFF\x00\x00\x00\x00WAVEfmt " + tag }
-func fakeMP4(tag string) string  { return "\x00\x00\x00\x18ftypisom" + tag }
+func fakeOgg(tag string) string { return "OggS" + tag }
+func fakeWAV(tag string) string { return "RIFF\x00\x00\x00\x00WAVEfmt " + tag }
+func fakeMP4(tag string) string {
+	return string([]byte{0, 0, 0, byte(12 + len(tag))}) + "ftypisom" + tag
+}
 func fakePDF(tag string) string  { return "%PDF-1.4\n" + tag }
 func fakeDOCX(tag string) string { return "PK\x03\x04" + tag }
 

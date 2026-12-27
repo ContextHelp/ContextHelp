@@ -1,0 +1,25 @@
+xrr: "1"
+adapter: exec
+fingerprint: 1ebbe02e
+recorded_at: "2026-12-27T00:30:47Z"
+payload:
+    argv:
+        - ffprobe
+        - -v
+        - quiet
+        - -print_format
+        - json
+        - -show_format
+        - -show_streams
+        - -protocol_whitelist
+        - file
+        - -format_whitelist
+        - mov
+        - -f
+        - mov
+        - -enable_drefs
+        - "0"
+        - -use_absolute_path
+        - "0"
+        - -i
+        - <file:947d305e.mp4>
