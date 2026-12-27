@@ -12,6 +12,7 @@ func TestAudioTranscriberSetsTranscript(t *testing.T) {
 	draft := &storage.KnowledgeObject{
 		Source:      "/tmp/test.mp3",
 		ContentType: "audio/mpeg",
+		RawContent:  fakeWAV("a"),
 	}
 	got, err := step.Run(context.Background(), draft)
 	if err != nil {
@@ -31,6 +32,7 @@ func TestAudioTranscriberEmitsGraphNodes(t *testing.T) {
 		ID:          "obj-audio-001",
 		Source:      "/tmp/test.mp3",
 		ContentType: "audio/mpeg",
+		RawContent:  fakeWAV("a"),
 	}
 	got, err := step.Run(context.Background(), draft)
 	if err != nil {
@@ -61,6 +63,7 @@ func TestAudioTranscriberNoGraphWithoutID(t *testing.T) {
 	draft := &storage.KnowledgeObject{
 		Source:      "/tmp/test.mp3",
 		ContentType: "audio/mpeg",
+		RawContent:  fakeWAV("a"),
 	}
 	got, err := step.Run(context.Background(), draft)
 	if err != nil {

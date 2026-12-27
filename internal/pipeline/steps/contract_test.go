@@ -49,7 +49,7 @@ func TestTaggerContract(t *testing.T) {
 func TestFileReaderContract(t *testing.T) {
 	s := NewFileReader()
 	c := s.Contract()
-	assertRequires(t, "file_reader", c, []string{"Source"})
+	assertRequires(t, "file_reader", c, []string{"RawContent"})
 	assertProduces(t, "file_reader", c, []string{"RawContent", "Metadata"})
 	assertCapabilities(t, "file_reader", c, []string{"io"})
 }
@@ -81,7 +81,7 @@ func TestVisionAnalyzerContract(t *testing.T) {
 func TestAudioTranscriberContract(t *testing.T) {
 	s := NewAudioTranscriber()
 	c := s.Contract()
-	assertRequires(t, "audio_transcriber", c, []string{"Source", "ContentType"})
+	assertRequires(t, "audio_transcriber", c, []string{"RawContent", "ContentType"})
 	assertProduces(t, "audio_transcriber", c, []string{"RawContent", "Metadata", "Graph"})
 	assertCapabilities(t, "audio_transcriber", c, []string{"transcription"})
 }

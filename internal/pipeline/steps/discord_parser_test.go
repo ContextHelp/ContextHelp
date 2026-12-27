@@ -1,7 +1,6 @@
 package steps
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -58,7 +57,7 @@ func TestDiscordParserStep_Basic(t *testing.T) {
 
 	step := NewDiscordParser()
 	draft := discordJob(t, map[string]any{"discord_export_file": path})
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(importerRun(), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -103,7 +102,7 @@ func discordJob(t *testing.T, payload map[string]any) *storage.KnowledgeObject {
 }
 
 func TestDiscordParserStep_PayloadWithoutExportFile(t *testing.T) {
-	_, err := NewDiscordParser().Run(context.Background(), discordJob(t, map[string]any{}))
+	_, err := NewDiscordParser().Run(importerRun(), discordJob(t, map[string]any{}))
 	var perm *pipeline.PermanentError
 	if !errors.As(err, &perm) {
 		t.Fatalf("err = %v, want a permanent error", err)
@@ -113,7 +112,7 @@ func TestDiscordParserStep_PayloadWithoutExportFile(t *testing.T) {
 func TestDiscordParserStep_NoSource(t *testing.T) {
 	step := NewDiscordParser()
 	draft := &storage.KnowledgeObject{}
-	_, err := step.Run(context.Background(), draft)
+	_, err := step.Run(importerRun(), draft)
 	if err == nil {
 		t.Fatal("expected error for empty source")
 	}
@@ -128,7 +127,7 @@ func TestDiscordParserStep_SinceFilter(t *testing.T) {
 		"discord_export_file": path,
 		"discord_since":       time.Date(2024, 7, 1, 9, 0, 0, 0, time.UTC).Format(time.RFC3339),
 	})
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(importerRun(), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -147,7 +146,7 @@ func TestDiscordParserStep_MaxItems(t *testing.T) {
 
 	step := NewDiscordParser()
 	draft := discordJob(t, map[string]any{"discord_export_file": path, "discord_max_items": 1})
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(importerRun(), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -166,7 +165,7 @@ func TestDiscordParserStep_RenderedContent(t *testing.T) {
 
 	step := NewDiscordParser()
 	draft := discordJob(t, map[string]any{"discord_export_file": path})
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(importerRun(), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -204,7 +203,7 @@ func TestDiscordParserStep_MetadataKeys(t *testing.T) {
 
 	step := NewDiscordParser()
 	draft := discordJob(t, map[string]any{"discord_export_file": path})
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(importerRun(), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -231,7 +230,7 @@ func TestDiscordParserStep_Idempotency(t *testing.T) {
 
 	run := func() []string {
 		draft := discordJob(t, map[string]any{"discord_export_file": path})
-		got, err := step.Run(context.Background(), draft)
+		got, err := step.Run(importerRun(), draft)
 		if err != nil {
 			t.Fatalf("run: %v", err)
 		}

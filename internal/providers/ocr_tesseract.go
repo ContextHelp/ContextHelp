@@ -2,8 +2,10 @@ package providers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -23,6 +25,12 @@ func NewTesseractOCRProvider(language string) *TesseractOCRProvider {
 func (p *TesseractOCRProvider) Name() string { return backendTesseract }
 
 func (p *TesseractOCRProvider) Extract(ctx context.Context, imageData []byte, contentType string) (*OCRResult, error) {
+	// tesseract takes a file it does not recognise as an image for a list
+	// of image files to read: only images reach it.
+	if !isImage(imageData) {
+		return nil, fmt.Errorf("tesseract: %w", ErrNotAnImage)
+	}
+
 	// Write image data to a temp file.
 	ext := extensionForContentType(contentType)
 	tmpFile, err := os.CreateTemp("", "ctxt-ocr-*"+ext)
@@ -52,6 +60,29 @@ func (p *TesseractOCRProvider) Extract(ctx context.Context, imageData []byte, co
 		Text:       text,
 		Confidence: confidence,
 	}, nil
+}
+
+// ErrNotAnImage marks OCR input that is not an image.
+var ErrNotAnImage = errors.New("content is not a supported image")
+
+// isImage reports whether data starts as an image leptonica recognises.
+// The list is narrower than leptonica's on purpose: what it does not
+// recognise it reads as file names. It needs 12 bytes to recognise any.
+func isImage(data []byte) bool {
+	if len(data) < 12 {
+		return false
+	}
+	has := func(off int, magic ...string) bool {
+		return slices.ContainsFunc(magic, func(m string) bool {
+			return len(data) >= off+len(m) && string(data[off:off+len(m)]) == m
+		})
+	}
+	return has(0, "\x89PNG\r\n\x1a\n", "\xff\xd8\xff", "GIF87a", "GIF89a",
+		"II*\x00", "MM\x00*", "II+\x00", "MM\x00+") ||
+		has(0, "RIFF") && has(8, "WEBP") ||
+		// BMP: the two letters alone could start a file name, so the
+		// reserved bytes of its header must be zero too.
+		has(0, "BM") && has(6, "\x00\x00\x00\x00")
 }
 
 // estimateConfidence runs tesseract with tsv output to extract word confidences.

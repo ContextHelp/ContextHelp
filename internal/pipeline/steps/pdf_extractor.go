@@ -52,7 +52,13 @@ func (s *PDFExtractor) Run(ctx context.Context, draft *storage.KnowledgeObject) 
 		draft.Metadata = make(map[string]any)
 	}
 
-	result, err := s.provider.ExtractPDF(ctx, draft.Source)
+	path, remove, err := pdfFile(ctx, draft)
+	if err != nil {
+		return nil, fmt.Errorf("pdf_extractor: %w", err)
+	}
+	defer remove()
+
+	result, err := s.provider.ExtractPDF(ctx, path)
 	if err != nil {
 		return nil, fmt.Errorf("pdf_extractor: %w", err)
 	}

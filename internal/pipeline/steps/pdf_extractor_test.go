@@ -10,8 +10,9 @@ import (
 func TestPDFExtractorCreatesPageSections(t *testing.T) {
 	step := NewPDFExtractor()
 	draft := &storage.KnowledgeObject{
-		Source:  "/tmp/test.pdf",
-		Subtype: "pdf",
+		Source:     "/tmp/test.pdf",
+		RawContent: fakePDF("d"),
+		Subtype:    "pdf",
 	}
 	got, err := step.Run(context.Background(), draft)
 	if err != nil {
@@ -38,9 +39,10 @@ func TestPDFExtractorName(t *testing.T) {
 func TestPDFExtractorEmitsGraphNodes(t *testing.T) {
 	step := NewPDFExtractor()
 	draft := &storage.KnowledgeObject{
-		ID:      "obj-pdf-001",
-		Source:  "/tmp/test.pdf",
-		Subtype: "pdf",
+		ID:         "obj-pdf-001",
+		Source:     "/tmp/test.pdf",
+		RawContent: fakePDF("d"),
+		Subtype:    "pdf",
 	}
 	got, err := step.Run(context.Background(), draft)
 	if err != nil {
@@ -70,7 +72,8 @@ func TestPDFExtractorEmitsGraphNodes(t *testing.T) {
 
 func TestPDFExtractorNoGraphWithoutID(t *testing.T) {
 	step := NewPDFExtractor()
-	draft := &storage.KnowledgeObject{Source: "/tmp/test.pdf", Subtype: "pdf"}
+	draft := &storage.KnowledgeObject{Source: "/tmp/test.pdf",
+		RawContent: fakePDF("d"), Subtype: "pdf"}
 	got, err := step.Run(context.Background(), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)

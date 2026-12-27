@@ -177,6 +177,15 @@ func requireFanOut(t *testing.T, name string, tc fanOutJob) {
 	requireContainsItems(t, parent, items)
 }
 
+// containerJobType is the job type the server gives a container of name:
+// slack and discord runs are importer jobs, whose payload may name a path.
+func containerJobType(name string) string {
+	if kind, ok := strings.CutPrefix(name, "import."); ok && (kind == "slack" || kind == "discord") {
+		return "importer:" + kind
+	}
+	return "ingest:" + name
+}
+
 // runContainer registers the embedding models, enqueues the container job
 // and drains the queue through a real worker; every job must complete.
 func runContainer(t *testing.T, driver storage.StorageDriver, name string, tc fanOutJob) *storage.Job {
@@ -209,7 +218,7 @@ func runContainer(t *testing.T, driver storage.StorageDriver, name string, tc fa
 	now := time.Now().Truncate(time.Second)
 	payload, encoding := jobs.Payload(tc.payload)
 	container := &storage.Job{
-		ID: "container", Type: "ingest:" + name, Status: storage.JobPending,
+		ID: "container", Type: containerJobType(name), Status: storage.JobPending,
 		Payload: payload, PayloadEncoding: encoding, Pipeline: name, Source: tc.source,
 		MaxRetries: 1, CreatedAt: now, UpdatedAt: now,
 	}

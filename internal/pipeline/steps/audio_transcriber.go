@@ -20,7 +20,7 @@ func NewAudioTranscriber(opts ...func(*AudioTranscriber)) *AudioTranscriber {
 	a := &AudioTranscriber{
 		BaseContract: pipeline.NewBaseContract(pipeline.StepContract{
 			Binary:       true,
-			Requires:     []string{"Source", "ContentType"},
+			Requires:     []string{"RawContent", "ContentType"},
 			Produces:     []string{"RawContent", "Metadata", "Graph"},
 			Capabilities: []string{"transcription"},
 		}),
@@ -45,7 +45,13 @@ func (s *AudioTranscriber) Run(ctx context.Context, draft *storage.KnowledgeObje
 
 	lang, _ := draft.Metadata["language_hint"].(string)
 
-	result, err := s.provider.Transcribe(ctx, draft.Source, providers.TranscribeOptions{
+	path, remove, err := mediaFile(ctx, draft)
+	if err != nil {
+		return nil, fmt.Errorf("audio_transcriber: %w", err)
+	}
+	defer remove()
+
+	result, err := s.provider.Transcribe(ctx, path, providers.TranscribeOptions{
 		Language: lang,
 		Format:   draft.ContentType,
 	})

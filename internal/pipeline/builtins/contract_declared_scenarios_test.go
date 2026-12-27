@@ -64,9 +64,33 @@ func (publicResolver) LookupNetIP(context.Context, string, string) ([]netip.Addr
 // type, with the graph identity a stored object has.
 func mediaDraft(source, contentType string) *storage.KnowledgeObject {
 	return &storage.KnowledgeObject{
-		ID: "obj1", Type: "file", Source: source, RawContent: "bytes", ContentType: contentType,
+		ID: "obj1", Type: "file", Source: source, RawContent: mediaBytes(contentType), ContentType: contentType,
 		Metadata: map[string]any{"k": "v"},
 	}
+}
+
+// mediaBytes is content of the given type, as far as the steps look.
+func mediaBytes(contentType string) string {
+	switch contentType {
+	case "audio/wav":
+		return "RIFF\x00\x00\x00\x00WAVEbytes"
+	case "video/mp4":
+		return "\x00\x00\x00\x18ftypmp42bytes"
+	}
+	return "bytes"
+}
+
+// frameFiles writes two frames, as frame_sampler leaves them.
+func frameFiles(t *testing.T) []string {
+	t.Helper()
+	dir := t.TempDir()
+	paths := []string{filepath.Join(dir, "f0.png"), filepath.Join(dir, "f1.png")}
+	for _, p := range paths {
+		if err := os.WriteFile(p, []byte("frame"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return paths
 }
 
 // metaDraft is a draft carrying the metadata an earlier step left.
@@ -108,7 +132,7 @@ var scenarioSegments = []providers.TranscriptSegment{
 // result means the generic fixtures apply.
 func contractScenarios(t *testing.T, name string) []contractScenario {
 	t.Helper()
-	if s := mediaScenarios(name); s != nil {
+	if s := mediaScenarios(t, name); s != nil {
 		return s
 	}
 	if s := derivedScenarios(t, name); s != nil {
@@ -120,7 +144,8 @@ func contractScenarios(t *testing.T, name string) []contractScenario {
 	return fetchScenarios(t, name)
 }
 
-func mediaScenarios(name string) []contractScenario {
+func mediaScenarios(t *testing.T, name string) []contractScenario {
+	t.Helper()
 	switch name {
 	case "ocr_extractor":
 		return append(scenarios1(steps.NewOCRExtractor(), mediaDraft("pic.png", "image/png")),
@@ -147,7 +172,7 @@ func mediaScenarios(name string) []contractScenario {
 		return scenarios1(steps.NewFrameSampler(), mediaDraft("clip.mp4", "video/mp4"))
 	case "frame_ocr":
 		return scenarios1(steps.NewFrameOCR(), metaDraft(map[string]any{
-			"frame_paths": []string{"f0.png", "f1.png"}, "frame_ms": []int64{0, 1000},
+			"frame_paths": frameFiles(t), "frame_ms": []int64{0, 1000},
 		}))
 	}
 	return nil
@@ -157,6 +182,7 @@ func derivedScenarios(t *testing.T, name string) []contractScenario {
 	switch name {
 	case "timestamp_aligner":
 		withNodes := metaDraft(map[string]any{"_raw_segments": scenarioSegments})
+		withNodes.RawContent = mediaBytes("audio/wav")
 		transcribed, err := mustRun(steps.NewAudioTranscriber(), withNodes)
 		if err != nil {
 			t.Fatalf("audio_transcriber fixture: %v", err)
@@ -255,11 +281,7 @@ func fetchScenarios(t *testing.T, name string) []contractScenario {
 	case "github_repo_fetcher", "github_repo_mapper":
 		return githubScenarios(t, name)
 	case "filereader":
-		path := filepath.Join(t.TempDir(), "note.txt")
-		if err := os.WriteFile(path, []byte("file text"), 0o600); err != nil {
-			t.Fatal(err)
-		}
-		return scenarios1(steps.NewFileReader(), textDraft(path, ""))
+		return scenarios1(steps.NewFileReader(), textDraft("note.txt", "file text"))
 	case "externalize_content":
 		store := &memBlobs{blobs: map[string][]byte{}}
 		return scenarios1(steps.NewExternalizer(store, 8), textDraft("big.txt", strings.Repeat("long text ", 20)))

@@ -24,7 +24,7 @@ func TestFrameOCRWithFrames(t *testing.T) {
 	step := NewFrameOCR()
 	draft := &storage.KnowledgeObject{
 		Metadata: map[string]any{
-			"frame_paths": []string{"/tmp/frame0.png", "/tmp/frame1.png"},
+			"frame_paths": testFrames(t, 2),
 		},
 	}
 	got, err := step.Run(context.Background(), draft)

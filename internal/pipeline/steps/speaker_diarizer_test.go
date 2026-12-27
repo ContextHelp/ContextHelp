@@ -23,7 +23,7 @@ func TestSpeakerDiarizerDisabled(t *testing.T) {
 func TestSpeakerDiarizerEnabled(t *testing.T) {
 	step := NewSpeakerDiarizer(true)
 	draft := &storage.KnowledgeObject{
-		Source: "/tmp/test.mp3",
+		Source: "/tmp/test.mp3", RawContent: fakeOgg("a"),
 		Metadata: map[string]any{
 			"_raw_segments": []providers.TranscriptSegment{
 				{Text: "hello"},

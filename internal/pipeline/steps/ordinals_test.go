@@ -154,12 +154,12 @@ func TestRepresentationStepsCreateNoArtifactWithoutOriginal(t *testing.T) {
 		},
 		"transcriber": func() (*storage.KnowledgeObject, error) {
 			d := mk("n3")
-			d.Source = "/x.mp3"
+			d.Source, d.RawContent = "/x.mp3", fakeOgg("a")
 			return NewAudioTranscriber(WithTranscriptionProvider(fakeTranscriber{})).Run(context.Background(), d)
 		},
 		"frame_ocr": func() (*storage.KnowledgeObject, error) {
 			d := mk("n4")
-			d.Metadata = map[string]any{"frame_paths": []string{"/f.png"}}
+			d.Metadata = map[string]any{"frame_paths": testFrames(t, 1)}
 			return NewFrameOCR(WithFrameOCRProvider(fakeOCR{})).Run(context.Background(), d)
 		},
 		"pdf": func() (*storage.KnowledgeObject, error) {

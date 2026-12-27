@@ -52,9 +52,15 @@ func (s *OfficeExtractor) Run(ctx context.Context, draft *storage.KnowledgeObjec
 		draft.Metadata = make(map[string]any)
 	}
 
+	path, remove, err := officeFile(ctx, draft)
+	if err != nil {
+		return nil, fmt.Errorf("office_extractor: %w", err)
+	}
+	defer remove()
+
 	// A failed extraction fails the step: RawContent still holds the file
-	// bytes filereader read, and nothing downstream may index them.
-	result, err := s.provider.ExtractOffice(ctx, draft.Source)
+	// bytes, and nothing downstream may index them.
+	result, err := s.provider.ExtractOffice(ctx, path)
 	if err != nil {
 		return nil, fmt.Errorf("office_extractor: %w", err)
 	}
