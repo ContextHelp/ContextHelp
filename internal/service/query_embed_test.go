@@ -86,3 +86,17 @@ func TestRelatedToDraftEmbedsNoQuestionPrefix(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"Lease\n\nTerm of the lease"}, embedded(t, log))
 }
+
+// Stored content is embedded through the model's provider, which adds no
+// prefix whatever the model.
+func TestStoredContentTakesNoQueryPrefix(t *testing.T) {
+	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
+	f := servicetest.NewHybridFixture(t, storageutil.NewTestDriver(t), false)
+	log := useModel(t, ctx, f, "qwen3-embedding")
+
+	p := f.Sem.Embedder(ctx)
+	require.NotNil(t, p)
+	_, err := p.Embed(ctx, "The term of the lease.")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"The term of the lease."}, embedded(t, log))
+}
