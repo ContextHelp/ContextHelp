@@ -1568,6 +1568,18 @@ type EmbeddingProviderConfig struct {
 	APIKeyEnv string `mapstructure:"api_key_env,omitempty" yaml:"api_key_env,omitempty" secret:"false"`
 	// Dimension is the expected vector dimension; 0 means unknown.
 	Dimension int `mapstructure:"dimension,omitempty" yaml:"dimension,omitempty"`
+	// QueryPrefixes says, per model, that it is embedded the whole question
+	// behind a prefix. An entry replaces the built-in one of a known model;
+	// stored content is never prefixed.
+	QueryPrefixes []QueryPrefix `mapstructure:"query_prefixes,omitempty" yaml:"query_prefixes,omitempty"`
+}
+
+// QueryPrefix is one providers.embedding.query_prefixes entry.
+type QueryPrefix struct {
+	// Model is the provider-side model name, with or without its tag.
+	Model string `mapstructure:"model" yaml:"model"`
+	// Prefix is put in front of each question; it may be empty.
+	Prefix string `mapstructure:"prefix" yaml:"prefix"`
 }
 
 // ProviderBackendConfig selects which backend to use for a provider.

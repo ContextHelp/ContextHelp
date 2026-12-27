@@ -2907,7 +2907,7 @@ func (s *Service) SemanticSearchFiltered(ctx context.Context, query string, filt
 	if filter.Tags.Ranks() && filter.Limit > 0 {
 		searchFilter.Limit = max(filter.Limit, vectorPool(cfg))
 	}
-	objs, rep, err := sem.Search(ctx, s.Store(ctx), search.DecomposeQuery(query, 2), searchFilter)
+	objs, rep, err := sem.Search(ctx, s.Store(ctx), query, searchFilter)
 	if err != nil {
 		return nil, SearchDiagnostics{}, fmt.Errorf("semantic search: %w", err)
 	}
@@ -3254,7 +3254,7 @@ func partitionByThreshold(scored []ranking.Result, threshold float64, cut func(r
 func (s *Service) hybridVectorLeg(ctx context.Context, query string, filter storage.ObjectFilter, sem retrieval.SemanticSource, cfg config.SearchConfig) ([]*storage.KnowledgeObject, retrieval.SemanticReport, error) {
 	vecFilter := filter
 	vecFilter.Limit = vectorPool(cfg)
-	res, rep, err := sem.Search(ctx, s.Store(ctx), search.DecomposeQuery(query, 2), vecFilter)
+	res, rep, err := sem.Search(ctx, s.Store(ctx), query, vecFilter)
 	if err != nil {
 		return nil, rep, fmt.Errorf("hybrid search vector leg: %w", err)
 	}

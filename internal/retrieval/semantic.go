@@ -8,6 +8,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings"
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings/registry"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
+	"github.com/ideacrafterslabs/ctxt/internal/search"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -74,11 +75,36 @@ type SemanticSource struct {
 	Resolver embeddings.ProviderResolver
 }
 
-// Embed reads the default model, resolves its provider, embeds text and
-// checks the vector against the registry dimension. A non-ok report means
-// there is no usable query vector; the error is for failures to read the
-// registry itself.
-func (s SemanticSource) Embed(ctx context.Context, text string) (QueryVector, SemanticReport, error) {
+// Embed reads the default model, resolves its provider, embeds question,
+// behind the prefix the model asks for, and checks the vector against the
+// registry dimension. A non-ok report means there is no usable query
+// vector; the error is for failures to read the registry itself.
+func (s SemanticSource) Embed(ctx context.Context, question string) (QueryVector, SemanticReport, error) {
+	return s.embed(ctx, question, asQuestion)
+}
+
+// form turns a text into what the model is sent.
+type form func(p providers.EmbeddingProvider, text string) string
+
+// asQuestion puts the model's query prefix, if any, in front of text.
+func asQuestion(p providers.EmbeddingProvider, text string) string {
+	prefix, _ := providers.QueryPrefix(p)
+	return prefix + text
+}
+
+// asSearch is asQuestion for a model that is known to take a question
+// whole; any other is sent the question's content words.
+func asSearch(p providers.EmbeddingProvider, text string) string {
+	if _, ok := providers.QueryPrefix(p); ok {
+		return asQuestion(p, text)
+	}
+	return search.DecomposeQuery(text, 2)
+}
+
+// asStored sends text as stored content is embedded.
+func asStored(_ providers.EmbeddingProvider, text string) string { return text }
+
+func (s SemanticSource) embed(ctx context.Context, text string, as form) (QueryVector, SemanticReport, error) {
 	if s.Models == nil {
 		return QueryVector{}, semanticSkipped(SemanticNoDefaultModel, "", noDefaultDetail), nil
 	}
@@ -101,7 +127,7 @@ func (s SemanticSource) Embed(ctx context.Context, text string) (QueryVector, Se
 		return QueryVector{}, semanticSkipped(SemanticProviderError, m.ModelID,
 			fmt.Sprintf("model %s: %v", m.ModelID, err)), nil
 	}
-	vec, err := p.Embed(ctx, text)
+	vec, err := p.Embed(ctx, as(p, text))
 	if err != nil {
 		return QueryVector{}, semanticSkipped(SemanticProviderError, m.ModelID,
 			fmt.Sprintf("model %s: embed query: %v", m.ModelID, err)), nil
@@ -154,12 +180,25 @@ func noIndexDetail(modelID string) string {
 		"the 'embedding index skipped' warning says why", modelID)
 }
 
-// Search runs the semantic leg for text: Embed, then VectorSearch over the
-// default model's index with filter. A model whose index is missing or
-// holds no vectors yields a non-ok report and no hits; other storage
-// failures are errors.
-func (s SemanticSource) Search(ctx context.Context, drv storage.StorageDriver, text string, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, SemanticReport, error) {
-	qv, rep, err := s.Embed(ctx, text)
+// Search runs the semantic leg for a question: it is embedded as the default
+// model takes it (whole behind its prefix, or as its content words), then
+// searched for in that model's index with filter. A model whose index is
+// missing or holds no vectors yields a non-ok report and no hits; other
+// storage failures are errors.
+func (s SemanticSource) Search(ctx context.Context, drv storage.StorageDriver, question string, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, SemanticReport, error) {
+	qv, rep, err := s.embed(ctx, question, asSearch)
+	return nearest(ctx, drv, filter, qv, rep, err)
+}
+
+// Similar is Search for a document looked up by its likeness to what is
+// stored, not a question: text is embedded as given.
+func (s SemanticSource) Similar(ctx context.Context, drv storage.StorageDriver, text string, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, SemanticReport, error) {
+	qv, rep, err := s.embed(ctx, text, asStored)
+	return nearest(ctx, drv, filter, qv, rep, err)
+}
+
+// nearest reads qv's model index; an embed that failed passes through.
+func nearest(ctx context.Context, drv storage.StorageDriver, filter storage.ObjectFilter, qv QueryVector, rep SemanticReport, err error) ([]*storage.KnowledgeObject, SemanticReport, error) {
 	if err != nil || !rep.OK() {
 		return nil, rep, err
 	}
