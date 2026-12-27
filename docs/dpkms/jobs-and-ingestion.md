@@ -206,6 +206,31 @@ This ensures no zombie jobs or pipeline deadlocks.
 
 ---
 
+## Temporary files
+
+PDF, Office, audio, video and frame steps, and OCR, work on a private copy of
+the submitted content: readable by the daemon's user only, in a folder of its
+own. It is removed when the step ends, whether it succeeded, failed, panicked,
+or its run was canceled or timed out.
+
+The copy is **plain text even for a capture asked to be encrypted**:
+encryption applies when the object is stored. What can outlive a step is what
+a killed process (`kill -9`, power loss, out of memory) had not removed:
+
+- Under `ctxt/scratch` in the daemon user's cache folder (`$XDG_CACHE_HOME`
+  or `~/.cache` on Linux, `~/Library/Caches` on macOS): the step's input, and
+  extracted audio and frames. A worker pool removes folders older than 24
+  hours **when it starts**, and only then. A daemon restarted within 24 hours
+  of the kill keeps them until a later start; one that is not started again,
+  and a `dpkms worker run-draft` process, never removes them.
+- In the system temp folder: OCR input (`ctxt-ocr-*`). ctxt does not sweep
+  it; the operating system's own temp cleaning does.
+
+After a crash on a machine that handles encrypted captures, stop the daemon
+and delete those folders.
+
+---
+
 ## Retry Semantics
 
 Jobs have `max_retries`:
