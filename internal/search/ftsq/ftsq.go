@@ -10,8 +10,10 @@
 package ftsq
 
 import (
+	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // PostgresRegconfig is the text-search configuration for the Postgres
@@ -130,22 +132,49 @@ func ForPostgresWords(q string, anyWord bool) string {
 }
 
 // How far "most words" goes: one word in four may be missing, never more
-// than maxMissingWords, and a query over maxMostWords words needs them all,
-// which keeps the alternatives few.
+// than maxMissingWords, and of a longer query the maxMostWords longest words
+// are read. Both keep the expression small: its cost on a large store grows
+// with the number of phrases, here at most 660.
 const (
 	maxMissingWords = 2
-	maxMostWords    = 32
+	maxMostWords    = 12
 )
+
+// longestWords are q's distinct words, at most n of them: the longest, which
+// tend to say the most, in the query's order.
+func longestWords(q string, n int) [][]string {
+	var groups [][]string
+	seen := map[string]bool{}
+	for _, g := range words(q) {
+		if key := strings.ToLower(strings.Join(g, " ")); !seen[key] {
+			seen[key] = true
+			groups = append(groups, g)
+		}
+	}
+	if len(groups) <= n {
+		return groups
+	}
+	length := func(i int) int { return utf8.RuneCountInString(strings.Join(groups[i], " ")) }
+	order := make([]int, len(groups))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortStableFunc(order, func(a, b int) int { return length(b) - length(a) })
+	kept := order[:n]
+	slices.Sort(kept)
+	out := make([][]string, n)
+	for i, at := range kept {
+		out[i] = groups[at]
+	}
+	return out
+}
 
 // mostWords are the alternatives of "most of q's words": every choice of the
 // words that may be missing, the others required.
 func mostWords(q string) [][][]string {
-	groups := words(q)
+	groups := longestWords(q, maxMostWords)
 	n := len(groups)
 	missing := min(n/4, maxMissingWords)
-	if n > maxMostWords {
-		missing = 0
-	}
 	switch {
 	case n == 0:
 		return nil

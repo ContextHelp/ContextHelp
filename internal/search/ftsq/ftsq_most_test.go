@@ -25,8 +25,8 @@ func TestMostWords(t *testing.T) {
 	}
 }
 
-// The alternatives stay bounded: two words missing at most, and a very long
-// query needs every word.
+// The expression stays bounded however long the query: at most maxMostWords
+// words are read, two of them missing at most.
 func TestMostWordsIsBounded(t *testing.T) {
 	words := func(n int) string {
 		w := make([]string, n)
@@ -35,10 +35,32 @@ func TestMostWordsIsBounded(t *testing.T) {
 		}
 		return strings.Join(w, " ")
 	}
-	for n, alternatives := range map[int]int{4: 4, 8: 28, 16: 120, 32: 496, 33: 1, 200: 1} {
-		if got := strings.Count(ForSQLiteMostWords(words(n)), " OR ") + 1; got != alternatives {
-			t.Errorf("%d words: %d alternatives, want %d", n, got, alternatives)
+	for n, want := range map[int]struct{ alternatives, phrases int }{
+		4: {4, 12}, 8: {28, 168}, 12: {66, 660}, 16: {66, 660}, 64: {66, 660}, 500: {66, 660},
+	} {
+		got := ForSQLiteMostWords(words(n))
+		if a, p := strings.Count(got, " OR ")+1, strings.Count(got, `"`)/2; a != want.alternatives || p != want.phrases {
+			t.Errorf("%d words: %d alternatives of %d phrases, want %d of %d", n, a, p, want.alternatives, want.phrases)
 		}
+	}
+}
+
+// Past the bound the longest words are the ones read, in the query's order,
+// and a word counts once.
+func TestMostWordsReadsTheLongest(t *testing.T) {
+	long := []string{"alphabet", "boulevard", "carpenter", "dromedary", "envelopes", "fireplace", "gardening", "hairbrush", "islanders", "jellyfish", "kangaroos", "lampshade"}
+	q := "ox " + strings.Join(long[:6], " ") + " elk " + strings.Join(long[6:], " ") + " ox cat"
+	got := ForSQLiteMostWords(q)
+	for _, short := range []string{`"ox"`, `"elk"`, `"cat"`} {
+		if strings.Contains(got, short) {
+			t.Errorf("a short word is read past the bound: %s", short)
+		}
+	}
+	if first, _, _ := strings.Cut(got, " OR "); !strings.HasPrefix(first, `"carpenter" AND "dromedary"`) {
+		t.Errorf("first alternative %q does not keep the query's order", first)
+	}
+	if want := ForSQLiteMostWords("a b c d"); ForSQLiteMostWords("a b A c d b") != want {
+		t.Errorf("repeated words are counted again: %q", ForSQLiteMostWords("a b A c d b"))
 	}
 }
 
