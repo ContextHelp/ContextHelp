@@ -326,6 +326,7 @@ pipelines:
 |---|---|---|
 | `providers.embedding.backend` / `model` / `endpoint` / `api_key_env` | `ollama` / `nomic-embed-text` / `http://localhost:11434` / unset | `register`, and ingest and `find` queries on the dpkms host when no model is registered ([reference](https://github.com/ContextHelp/ContextHelp/blob/next/docs/environment-variables/ai-providers.md#embedding-provider)) |
 | `providers.embedding.dimension` | unset | Shown by `provider`; `register` checks it against the measured dimension |
+| `providers.embedding.query_prefixes` | built-in per model | `find` questions on the dpkms host ([question prefix](https://github.com/ContextHelp/ContextHelp/blob/next/docs/environment-variables/ai-providers.md#question-prefix)) |
 | `embeddings.min_coverage` | `0.99` | `set-default` |
 | `embeddings.grace_period` | `720h` | `purge` |
 | `duplicates.policy` / `check_exact` / `check_similar` / `similarity_threshold` | `warn` / `true` / `false` / `0.95` | Capture in dpkms |
