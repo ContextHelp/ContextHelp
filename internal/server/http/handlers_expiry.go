@@ -62,11 +62,15 @@ func SetObjectExpiry(svc *service.Service) http.HandlerFunc {
 			}
 			return
 		}
-		WriteJSON(w, http.StatusOK, map[string]any{
+		answer := map[string]any{
 			"id":           id,
 			"expires_at":   at.Format(time.RFC3339),
 			"expiry_scope": scope,
-		})
+		}
+		if warning := svc.ExpiryScopeWarning(r.Context(), id, scope); warning != "" {
+			answer["warning"] = warning
+		}
+		WriteJSON(w, http.StatusOK, answer)
 	}
 }
 

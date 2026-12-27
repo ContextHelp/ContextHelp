@@ -123,7 +123,7 @@ func init() {
 	watchCmd.AddCommand(watchDisableCmd)
 
 	watchStartCmd.Flags().String("ttl", "", "expire every watched capture after this duration (e.g. 24h, 7d)")
-	watchStartCmd.Flags().String("expires-scope", "", "optional natural-language description of what to expire on watched captures")
+	watchStartCmd.Flags().String("expires-scope", "", "optional natural-language description of what to expire on watched captures; redacting content or a summary also deletes the original file, irreversibly")
 	watchStartCmd.Flags().Bool("encrypt", false, "encrypt every watched capture at rest using the configured key provider")
 	watchStartCmd.Flags().String("encrypt-scope", "", "optional natural-language description of what to encrypt on watched captures; implies --encrypt")
 

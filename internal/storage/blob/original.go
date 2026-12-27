@@ -200,7 +200,8 @@ func WithoutOriginal(o storage.KnowledgeObject) storage.KnowledgeObject {
 		delete(o.Metadata, MetaOriginalBlobKey)
 	}
 	if o.Graph != nil && o.ID != "" {
-		id := storage.NewNodeID(o.ID, storage.NodeTypeArtifact, 0)
+		// Not NewNodeID, which panics on ids a row may hold.
+		id := o.ID + "/" + storage.NodeTypeArtifact + "/0"
 		if n := o.Graph.FindNode(id); n != nil {
 			if _, has := n.Metadata[MetaBlobKey]; has {
 				g := *o.Graph
