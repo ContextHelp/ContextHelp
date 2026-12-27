@@ -407,7 +407,7 @@ func TestExpiryRedaction_DropsElements(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			obj := &storage.KnowledgeObject{RawContent: "mail a@example.com", Metadata: map[string]any{"title": "T"}, InboxNote: "n"}
 			storage.ElementRefs{{Selector: "#mail", Heading: "Contact"}}.SetOn(&obj.Metadata)
-			_, err := applyExpiryRedaction(context.Background(), obj, "x", plan, nil)
+			_, _, err := applyExpiryRedaction(context.Background(), obj, "x", plan, nil)
 			require.NoError(t, err)
 			_, ok := storage.ElementsOf(obj.Metadata)
 			assert.False(t, ok, "metadata %v", obj.Metadata)

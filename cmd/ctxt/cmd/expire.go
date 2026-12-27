@@ -24,7 +24,9 @@ var expireSetCmd = &cobra.Command{
 By default the entire object (and its derived objects/blobs) is erased when the
 expiry timestamp passes, unless an active hold prevents deletion. Pass --scope
 with a natural-language description (e.g. "PII and phone numbers" or "raw
-content, keep summary") to selectively redact only that data in place.
+content, keep summary") to selectively redact only that data in place. A
+redaction that changes the content or a summary of a captured file also
+deletes the attached original file, which cannot be undone.
 
 Examples:
   ctxt expire set obj_123 7d
@@ -45,7 +47,7 @@ var expireClearCmd = &cobra.Command{
 func init() {
 	rootCmd.AddCommand(expireCmd)
 	expireCmd.AddCommand(expireSetCmd, expireClearCmd)
-	expireSetCmd.Flags().String("scope", "", "optional natural-language description of what to expire (default: entire object)")
+	expireSetCmd.Flags().String("scope", "", "optional natural-language description of what to expire (default: entire object); redacting content or a summary also deletes the original file")
 
 	cliconv.WithSideEffect(expireSetCmd, cliconv.SideEffectWrite)
 	cliconv.WithIdempotency(expireSetCmd, cliconv.IdempotencyYes)
@@ -82,8 +84,12 @@ func runExpireSet(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := client.SetObjectExpiry(cmdContext(cmd), id, at, strings.TrimSpace(scope)); err != nil {
+	warning, err := client.SetObjectExpiry(cmdContext(cmd), id, at, strings.TrimSpace(scope))
+	if err != nil {
 		return err
+	}
+	if warning != "" {
+		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s\n", warning)
 	}
 	if scope != "" {
 		fmt.Fprintf(cmd.OutOrStdout(), "Expiry set for %s at %s (scope: %s)\n", id, at.Format(time.RFC3339), scope)

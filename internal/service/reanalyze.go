@@ -102,6 +102,11 @@ func (s *Service) reanalyzeLoaded(ctx context.Context, obj *storage.KnowledgeObj
 	fetches := opts.AllowNetwork && slices.ContainsFunc(pipe.Steps, fetchesFromNetwork)
 	draft, held := reanalyzeDraft(obj, versionedName, produced, stepNames(pipe), fetches)
 
+	if opts.replaced == nil {
+		if err := refuseDroppedOriginal(obj, draft, pipe); err != nil {
+			return "", 0, err
+		}
+	}
 	if err := keepOriginal(draft, pipe, src, id); err != nil {
 		return "", 0, err
 	}
@@ -290,6 +295,26 @@ func (s *Service) registeredPipeline(subject, family string) (*pipeline.Pipeline
 		}
 	}
 	return pipe, versionedName, nil
+}
+
+// refuseDroppedOriginal refuses a pipeline that reads the media on an
+// object whose original was deleted or left behind: only its artifact
+// node is left, and its content is text.
+func refuseDroppedOriginal(obj, draft *storage.KnowledgeObject, pipe *pipeline.Pipeline) error {
+	if obj.Graph == nil || pipeline.HoldsBinary(draft) {
+		return nil
+	}
+	n := obj.Graph.FindNode(obj.ID + "/" + storage.NodeTypeArtifact + "/0")
+	if n == nil || n.Label != "original" || n.Metadata[storage.ArtifactMetaBlobKey] != nil {
+		return nil
+	}
+	for _, step := range pipe.Steps {
+		if pipeline.ReadsMediaBytes(step) {
+			return fmt.Errorf("reanalyze: %w: object %q no longer has its original and step %s reads the media",
+				upgrade.ErrCannotReanalyze, obj.ID, step.Name())
+		}
+	}
+	return nil
 }
 
 // keepOriginal records the object's original on the draft, whether or not

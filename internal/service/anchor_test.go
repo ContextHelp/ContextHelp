@@ -89,7 +89,7 @@ func TestExpiryRedaction_DropsAnchor(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			obj := &storage.KnowledgeObject{RawContent: "call 555-123-4567", Metadata: map[string]any{"title": "T"}, InboxNote: "n"}
 			testAnchor.SetOn(&obj.Metadata)
-			_, err := applyExpiryRedaction(context.Background(), obj, "x", plan, nil)
+			_, _, err := applyExpiryRedaction(context.Background(), obj, "x", plan, nil)
 			require.NoError(t, err)
 			_, ok := storage.AnchorOf(obj.Metadata)
 			assert.False(t, ok)

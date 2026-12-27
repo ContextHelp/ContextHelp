@@ -28,7 +28,10 @@ type ExpirySweepResult struct {
 	DeletedIDs        []string `json:"deleted_ids"`
 	DerivedDeletedIDs []string `json:"derived_deleted_ids,omitempty"`
 	RedactedIDs       []string `json:"redacted_ids,omitempty"`
-	SkippedHeld       int      `json:"skipped_held"`
+	// OriginalsDeleted counts the captured files removed from redacted
+	// objects (dropOriginals); one another object holds stays stored.
+	OriginalsDeleted int `json:"originals_deleted"`
+	SkippedHeld      int `json:"skipped_held"`
 	// KeyUnavailable counts the objects left because a sealed set note
 	// cannot be erased while the key is down; each counts in Errors too.
 	KeyUnavailable int `json:"key_unavailable"`
@@ -379,7 +382,9 @@ func (s *Service) expireObject(ctx context.Context, obj *storage.KnowledgeObject
 	}
 
 	scope := obj.ExpiryScope
-	if err := s.redactExpiredObject(ctx, obj, now); err != nil {
+	originals, err := s.redactExpiredObject(ctx, obj, now)
+	out.OriginalsDeleted += originals
+	if err != nil {
 		switch {
 		case errors.Is(err, storage.ErrNotFound):
 			return false
@@ -402,15 +407,17 @@ func (s *Service) expireObject(ctx context.Context, obj *storage.KnowledgeObject
 	return true
 }
 
-func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.KnowledgeObject, now time.Time) error {
+// redactExpiredObject redacts obj by its scope and reports how many
+// originals that deleted.
+func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.KnowledgeObject, now time.Time) (int, error) {
 	drv := s.Store(ctx)
 	if drv.Holds() != nil {
 		held, err := drv.Holds().IsHeld(ctx, obj.ID)
 		if err != nil {
-			return err
+			return 0, err
 		}
 		if held {
-			return fmt.Errorf("object %s: %w", obj.ID, storage.ErrObjectHeld)
+			return 0, fmt.Errorf("object %s: %w", obj.ID, storage.ErrObjectHeld)
 		}
 	}
 
@@ -422,24 +429,25 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 	// expiry set, and reported on every sweep.
 	examines := !plan.RawContent && (len(plan.Patterns) > 0 || plan.NeedsLLM)
 	if examines && obj.Encrypted {
-		return fmt.Errorf("object %s: %w", obj.ID, errExpirySealed)
+		return 0, fmt.Errorf("object %s: %w", obj.ID, errExpirySealed)
 	}
 	before := heldBlobsOf(obj)
+	originals := originalKeysOf(obj)
 
 	// Hydrate blob-backed RawContent before pattern redaction if needed.
 	hydrated := false
 	if _, ok := obj.ContentRef(obj.RawContent); ok && examines {
 		if err := s.hydrateForExpiry(ctx, obj); err != nil {
-			return fmt.Errorf("hydrate content for selective expiry: %w", err)
+			return 0, fmt.Errorf("hydrate content for selective expiry: %w", err)
 		}
 		hydrated = true
 	}
 	// Text that is the content stays it after redaction.
 	textIsContent := obj.TextContent == obj.RawContent
 
-	replacements, err := applyExpiryRedaction(ctx, obj, scope, plan, s.expiryLocator)
+	replacements, fromOriginal, err := applyExpiryRedaction(ctx, obj, scope, plan, s.expiryLocator)
 	if err != nil {
-		return err
+		return 0, err
 	}
 
 	obj.ExpiresAt = nil
@@ -455,7 +463,12 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 		touched: plan.RawContent || examines, hydrated: hydrated, textIsContent: textIsContent,
 	})
 	if err != nil {
-		return err
+		return 0, err
+	}
+
+	deleted := 0
+	if fromOriginal {
+		deleted = dropOriginals(row, originals)
 	}
 
 	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.expiry", obj.ID, events.ObjectUpdatedPayload{
@@ -466,7 +479,7 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 	// Only over the row as listed: one written since (an edit, a cancelled
 	// or moved expiry) is read again by a later sweep.
 	if err := drv.Objects().UpdateUnchanged(uctx, row, obj.ChangeSeq); err != nil {
-		return err
+		return 0, err
 	}
 	s.publish(ctx, ev)
 	// The row is written and its expiry cleared, so no later sweep comes
@@ -482,13 +495,14 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 			ObjectID:  obj.ID,
 			Actor:     "system:expiry",
 			Payload: map[string]any{
-				"scope":        scope,
-				"replacements": replacements,
+				"scope":             scope,
+				"replacements":      replacements,
+				"originals_deleted": deleted,
 			},
 			CreatedAt: now,
 		})
 	}
-	return ensureErr
+	return deleted, ensureErr
 }
 
 // errExpirySealed is why a selective expiry leaves an encrypted object.
@@ -580,17 +594,20 @@ func (s *Service) hydrateForExpiry(ctx context.Context, obj *storage.KnowledgeOb
 	return nil
 }
 
-func applyExpiryRedaction(ctx context.Context, obj *storage.KnowledgeObject, scope string, plan expiry.ScopePlan, loc expiry.SpanLocator) (int, error) {
-	replacements := 0
+func applyExpiryRedaction(ctx context.Context, obj *storage.KnowledgeObject, scope string, plan expiry.ScopePlan, loc expiry.SpanLocator) (replacements int, fromOriginal bool, err error) {
+	// fromOriginal: the redaction changed the content or a summary, text
+	// the original holds.
 	if plan.RawContent {
+		fromOriginal = obj.RawContent != "" || obj.TextContent != ""
 		obj.RawContent = ""
 		obj.TextContent = ""
 		replacements++
 	} else {
 		n, err := redactObjectTextFields(ctx, obj, scope, plan, loc)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
+		fromOriginal = n > 0
 		replacements += n
 	}
 	if plan.Metadata {
@@ -615,12 +632,12 @@ func applyExpiryRedaction(ctx context.Context, obj *storage.KnowledgeObject, sco
 	} else if !plan.RawContent && obj.InboxNote != "" {
 		out, n, err := expiry.RedactText(ctx, obj.InboxNote, scope, expiredRedactionPlaceholder, plan, loc)
 		if err != nil {
-			return 0, err
+			return 0, false, err
 		}
 		obj.InboxNote = out
 		replacements += n
 	}
-	return replacements, nil
+	return replacements, fromOriginal, nil
 }
 
 func redactObjectTextFields(ctx context.Context, obj *storage.KnowledgeObject, scope string, plan expiry.ScopePlan, loc expiry.SpanLocator) (int, error) {
