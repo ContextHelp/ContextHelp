@@ -184,6 +184,11 @@ the scope is only the note or the metadata, the object is held, a sealed
 object is left unredacted, the object was written since the sweep listed it,
 or the file is still the object's content byte for byte.
 
+The last case includes a binary capture that no step turned into text: its
+`raw_content` is the file, which a pattern cannot redact, so the file stays
+even when a summary or extracted text matched. To remove it, expire the raw
+content or the whole object.
+
 **What happens.**
 
 - The row is written first, with no `original_blob_key` and no `blob_key` or

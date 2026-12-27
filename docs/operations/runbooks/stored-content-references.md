@@ -42,7 +42,9 @@ object's original file, once no other object holds it
 ([ADR-076](../../decisions/ADR-076-media-text-representations.md)). There is
 no way back short of restoring a backup taken before the sweep.
 
-- The audit entry `object.expiry_redacted` carries `originals_deleted`.
+- The audit entry `object.expiry_redacted` carries `originals_deleted`: the
+  originals removed from the object. The file itself stays while another object
+  holds it, or when deleting it failed.
 - A file that could not be deleted is logged (`expiry: replaced blob left for
   the sweep`). On SQLite the next `dpkms housekeeping run` removes it. Postgres
   has no blob sweep: the file stays in the blob store.
