@@ -256,8 +256,8 @@ reader paths; those get no original.
     batch files);
   - needs the output of a fetch step that is not run (`url.github.repo`:
     it re-derives only when the fetch is allowed);
-  - reads its source file by path instead of the stored bytes: the PDF and
-    office extractors, and the audio and video steps;
+  - hands a file or media to a provider: the PDF and office extractors, and
+    the audio and video steps;
   - has an LLM or vision step that cannot run: left out when the pipeline
     was built, holding no provider, or holding the `stub` backend.
 

@@ -34,7 +34,7 @@ regardless of `--verbose`).
 
 | Capability | Step(s) that require it | What satisfies it |
 |---|---|---|
-| `io` | `filereader` | Always true — filesystem access is assumed available |
+| `io` | `filereader` | Always true. The step checks that content was submitted; it opens no file |
 | `ocr` | `ocr_extractor`, `frame_ocr` | `tesseract` binary on PATH |
 | `transcription` | `audio_transcriber` | `whisper-cli` (or `whisper-cpp`) binary on PATH **and** `providers.transcription.model` naming a whisper.cpp model file |
 | `video` | `audio_extractor` | `ffmpeg` and `ffprobe` on PATH |
