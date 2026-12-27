@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -89,19 +90,16 @@ func settled(t *testing.T, env *testEnv, jobID string) *storage.Job {
 // file's text.
 func assertNoCanary(t *testing.T, env *testEnv, job *storage.Job) {
 	t.Helper()
-	// Fan-out items are jobs of their own: give them time to land.
-	require.Never(t, func() bool {
-		objs, _, err := env.driver.Objects().List(ownerCtx(), storage.ObjectFilter{Limit: 100})
+	// Fan-out items are jobs of their own: give them time to land. One
+	// read after the wait, so none is still running when the store closes.
+	time.Sleep(500 * time.Millisecond)
+	objs, _, err := env.driver.Objects().List(ownerCtx(), storage.ObjectFilter{Limit: 100})
+	require.NoError(t, err)
+	for _, o := range objs {
+		b, err := json.Marshal(o)
 		require.NoError(t, err)
-		for _, o := range objs {
-			b, err := json.Marshal(o)
-			require.NoError(t, err)
-			if bytes.Contains(bytes.ToLower(b), []byte(canary)) {
-				return true
-			}
-		}
-		return false
-	}, 500*time.Millisecond, 50*time.Millisecond, "the server file's text was stored")
+		assert.NotContains(t, strings.ToLower(string(b)), canary, "the server file's text was stored")
+	}
 	assert.NotContains(t, job.Error, canary)
 }
 
