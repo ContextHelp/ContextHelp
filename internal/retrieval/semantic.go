@@ -190,8 +190,8 @@ func (s SemanticSource) Search(ctx context.Context, drv storage.StorageDriver, q
 	return nearest(ctx, drv, filter, qv, rep, err)
 }
 
-// Similar is Search for a document looked up by its likeness to what is
-// stored, not a question: text is embedded as given.
+// Similar is Search with text embedded as given: for a document looked up
+// by its likeness to what is stored, or a caller that words its own query.
 func (s SemanticSource) Similar(ctx context.Context, drv storage.StorageDriver, text string, filter storage.ObjectFilter) ([]*storage.KnowledgeObject, SemanticReport, error) {
 	qv, rep, err := s.embed(ctx, text, asStored)
 	return nearest(ctx, drv, filter, qv, rep, err)

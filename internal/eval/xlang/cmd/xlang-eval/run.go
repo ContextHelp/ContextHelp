@@ -114,7 +114,9 @@ func (ix *index) vec(ctx context.Context, c config, q string) ([]string, error) 
 	if err := waitUp(c); err != nil {
 		return nil, err
 	}
-	objs, rep, err := ix.sem.Search(ctx, ix.drv, q, storage.ObjectFilter{Limit: legPool})
+	// The query as typed, not as a search would embed it: the measurement
+	// compares query forms itself.
+	objs, rep, err := ix.sem.Similar(ctx, ix.drv, q, storage.ObjectFilter{Limit: legPool})
 	if err != nil {
 		return nil, err
 	}
