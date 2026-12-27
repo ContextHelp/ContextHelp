@@ -44,13 +44,12 @@ func (p *FFmpegVideoProvider) ProbeMetadata(ctx context.Context, videoPath strin
 	if err := requireAbsMediaPath(videoPath); err != nil {
 		return nil, err
 	}
-	result, err := RunCommand(ctx, "ffprobe",
-		"-v", "quiet",
-		"-print_format", "json",
-		"-show_format",
-		"-show_streams",
-		ffmpegInput(videoPath),
-	)
+	input, err := ffmpegInputArgs(videoPath)
+	if err != nil {
+		return nil, err
+	}
+	args := []string{"-v", "quiet", "-print_format", "json", "-show_format", "-show_streams"}
+	result, err := RunCommand(ctx, "ffprobe", append(args, input...)...)
 	if err != nil {
 		return nil, fmt.Errorf("ffprobe: %w", err)
 	}
@@ -91,15 +90,18 @@ func (p *FFmpegVideoProvider) ExtractAudio(ctx context.Context, videoPath, outDi
 		return nil, err
 	}
 	outPath := filepath.Join(outDir, filepath.Base(videoPath)+".audio.wav")
-	_, err := RunCommand(ctx, toolFFmpeg,
-		"-i", ffmpegInput(videoPath),
+	input, err := ffmpegInputArgs(videoPath)
+	if err != nil {
+		return nil, err
+	}
+	_, err = RunCommand(ctx, toolFFmpeg, append(input,
 		"-vn",
 		"-acodec", "pcm_s16le",
 		"-ar", "16000",
 		"-ac", "1",
 		"-y",
 		outPath,
-	)
+	)...)
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg extract audio: %w", err)
 	}

@@ -1,7 +1,7 @@
 xrr: "1"
 adapter: exec
-fingerprint: 6cfa3e78
-recorded_at: "2026-11-22T18:26:15Z"
+fingerprint: 1ebbe02e
+recorded_at: "2026-12-27T00:30:47Z"
 payload:
     stdout: |
         {
@@ -11,6 +11,7 @@ payload:
                     "codec_name": "h264",
                     "codec_long_name": "H.264 / AVC / MPEG-4 AVC / MPEG-4 part 10",
                     "profile": "High",
+                    "level": 21,
                     "codec_type": "video",
                     "codec_tag_string": "avc1",
                     "codec_tag": "0x31637661",
@@ -21,7 +22,6 @@ payload:
                     "coded_height": 180,
                     "has_b_frames": 2,
                     "pix_fmt": "yuv420p",
-                    "level": 21,
                     "chroma_location": "left",
                     "field_order": "progressive",
                     "is_avc": "true",
@@ -80,6 +80,7 @@ payload:
                     "channel_layout": "mono",
                     "bits_per_sample": 0,
                     "initial_padding": 1024,
+                    "seek_preroll": 1024,
                     "id": "0x2",
                     "r_frame_rate": "0/0",
                     "avg_frame_rate": "0/0",
@@ -119,7 +120,7 @@ payload:
                 }
             ],
             "format": {
-                "filename": "<tmp>/clip.mp4",
+                "filename": "file:<tmp>/clip.mp4",
                 "nb_streams": 2,
                 "nb_programs": 0,
                 "nb_stream_groups": 0,
@@ -129,7 +130,7 @@ payload:
                 "duration": "8.367000",
                 "size": "44042",
                 "bit_rate": "42110",
-                "probe_score": 100,
+                "probe_score": 0,
                 "tags": {
                     "major_brand": "isom",
                     "minor_version": "512",

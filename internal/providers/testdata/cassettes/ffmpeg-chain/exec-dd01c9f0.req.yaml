@@ -1,10 +1,20 @@
 xrr: "1"
 adapter: exec
-fingerprint: 55d0c7c8
-recorded_at: "2026-11-22T18:26:15Z"
+fingerprint: dd01c9f0
+recorded_at: "2026-12-27T00:30:47Z"
 payload:
     argv:
         - ffmpeg
+        - -protocol_whitelist
+        - file
+        - -format_whitelist
+        - mov
+        - -f
+        - mov
+        - -enable_drefs
+        - "0"
+        - -use_absolute_path
+        - "0"
         - -i
         - <file:947d305e.mp4>
         - -vn

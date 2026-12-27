@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
+	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -87,58 +88,6 @@ func submittedFile(ctx context.Context, content, ext string) (string, func(), er
 // mediaExt is the extension of the audio or video container data starts
 // as, "" when it is none.
 func mediaExt(data string) string {
-	at := func(off int, magic string) bool {
-		return len(data) >= off+len(magic) && data[off:off+len(magic)] == magic
-	}
-	switch {
-	case at(0, "RIFF") && at(8, "WAVE"):
-		return ".wav"
-	case at(0, "RIFF") && at(8, "AVI "):
-		return ".avi"
-	case at(0, "OggS"):
-		return ".ogg"
-	case at(0, "fLaC"):
-		return ".flac"
-	case at(0, "\x1a\x45\xdf\xa3"):
-		return ".mkv" // Matroska and WebM
-	case slices.ContainsFunc([]string{"ftyp", "moov", "mdat", "wide", "free", "skip"},
-		func(box string) bool { return at(4, box) }):
-		return ".mp4" // MP4, M4A, QuickTime
-	case at(0, "ID3"):
-		// The tag is skipped when the format is probed: what follows it
-		// decides.
-		rest := afterID3(data)
-		if strings.HasPrefix(rest, "fLaC") {
-			return ".flac"
-		}
-		if isMPEGFrame(rest) {
-			return ".mp3"
-		}
-	case isMPEGFrame(data):
-		return ".mp3"
-	}
-	return ""
-}
-
-// isMPEGFrame reports whether data starts with an MPEG audio (or ADTS)
-// frame sync.
-func isMPEGFrame(data string) bool {
-	return len(data) >= 4 && data[0] == 0xff && data[1]&0xe0 == 0xe0
-}
-
-// afterID3 is data past its ID3v2 tag and any padding, "" when the tag
-// runs past the end.
-func afterID3(data string) string {
-	const header = 10
-	if len(data) < header {
-		return ""
-	}
-	size := 0
-	for _, b := range []byte(data[6:header]) {
-		size = size<<7 | int(b&0x7f)
-	}
-	if size > len(data)-header {
-		return ""
-	}
-	return strings.TrimLeft(data[header+size:], "\x00")
+	c, _ := providers.SniffMedia(strings.NewReader(data), int64(len(data)))
+	return c.Ext
 }
