@@ -30,7 +30,7 @@ func TestForPostgresWords(t *testing.T) {
 	}{
 		{"eiffel tower", true, `"eiffel" or "tower"`},
 		{"eiffel tower", false, `"eiffel" "tower"`},
-		{"QX-7731-C manifest", true, `"QX 7731 C" or "manifest"`},
+		{"QX-7731-C manifest", true, `"QX 7731 C" or "QX-7731-C" or "manifest"`},
 		{"x OR y", true, `"x" or "OR" or "y"`},
 		{"", true, ""},
 	}

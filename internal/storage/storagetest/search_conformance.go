@@ -231,6 +231,9 @@ func searchFTSWords(t *testing.T, drv storage.StorageDriver) {
 		"ftsa-spread": "a gap in the nt stock, see the err log",
 		"ftsa-either": "rent or deposit",
 		"ftsa-both":   "rent and deposit",
+		// A hyphen before digits, which Postgres reads as a minus sign.
+		"ftsa-code":   "ticket SUP-7001 closed",
+		"ftsa-spaced": "ticket SUP 7002 closed",
 	} {
 		if err := drv.Objects().Create(ctx, searchFixtureObject(id, "note", text)); err != nil {
 			t.Fatalf("seed %s: %v", id, err)
@@ -261,6 +264,8 @@ func searchFTSWords(t *testing.T, drv storage.StorageDriver) {
 		{"NT-ERR-GAP zqxjkv", anyWord, []string{"ftsa-part"}},
 		{"NT-ERR-MAP zqxjkv", anyWord, nil},
 		{"NT-ERR-GAP wrap", words, []string{"ftsa-part"}},
+		{"SUP-7001", anyWord, []string{"ftsa-code"}},
+		{"SUP-7002", anyWord, []string{"ftsa-spaced"}},
 		// Three words of four; two of four are not most, and under four
 		// words every one is needed.
 		{"the eiffel zqxjkv 1889", most, []string{"ftsa-tower"}},
