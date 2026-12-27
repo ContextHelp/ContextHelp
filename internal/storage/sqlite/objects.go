@@ -1312,11 +1312,8 @@ func isZeroVector(v []float32) bool {
 
 // ftsExpression is the MATCH expression of query read as match says.
 func ftsExpression(query string, match storage.FTSMatch) string {
-	switch match {
-	case storage.FTSAllTokens:
+	if match == storage.FTSAllTokens {
 		return ftsq.ForSQLite(query)
-	case storage.FTSMostWords:
-		return ftsq.ForSQLiteMostWords(query)
 	}
 	return ftsq.ForSQLiteWords(query, match == storage.FTSAnyWord)
 }

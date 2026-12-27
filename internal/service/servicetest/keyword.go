@@ -91,8 +91,6 @@ func RunKeywordMatchesRestricted(t *testing.T, drv storage.StorageDriver) {
 	f := NewHybridFixture(t, drv, true)
 	f.Seed(t, "seen-vec", "note", "", "Tenants may keep two cats.", QueryVector)
 	f.Seed(t, "hidden-vec", "contact", "", "Cats again.", QueryVector)
-	f.Seed(t, "seen-most", "note", "", "The boiler warranty ends in June.", nil)
-	f.Seed(t, "hidden-most", "contact", "", "The boiler warranty ends in June.", nil)
 	f.Seed(t, "seen-code", "note", "", "Ticket SUP-7001 was closed.", nil)
 	f.Seed(t, "hidden-code", "contact", "", "Ticket SUP-7001 was closed.", nil)
 	// Held by one object the viewer sees and many it does not.
@@ -111,7 +109,6 @@ func RunKeywordMatchesRestricted(t *testing.T, drv storage.StorageDriver) {
 	restricted := sharing.WithViewer(context.Background(), v)
 
 	for q, want := range map[string][]string{
-		"Does the boiler warranty end in June?": {"seen-most", "seen-vec"},
 		"Who is handling SUP-7001 right now?":   {"seen-code", "seen-vec"},
 		"Who is handling SUP-7002 right now?":   {"seen-shared", "seen-vec"},
 	} {

@@ -64,20 +64,15 @@ func anyWordPass(query string) []ftsPass {
 }
 
 // besideVectorPasses are the partial readings of query that join the fused
-// ranking beside a vector leg: any code it names, then three content words
-// in four. Looser readings put objects sharing a name or a common word above
+// ranking beside a vector leg: the codes it names, each when few objects
+// hold it. Looser readings put objects sharing a name or a common word above
 // the vector leg's hits, most of all across languages, so they stay with
 // ftsAll.
 func besideVectorPasses(query string) []ftsPass {
-	content := contentOf(query)
 	var passes []ftsPass
-	codes := ftsq.CodeWords(content)
+	codes := ftsq.CodeWords(contentOf(query))
 	for _, code := range codes[:min(len(codes), maxCodeReads)] {
 		passes = append(passes, ftsPass{query: code, match: storage.FTSAnyWord, few: maxCodeHolders})
-	}
-	// Under four words, most is all, which contentPass already read.
-	if len(strings.Fields(content)) >= 4 {
-		passes = append(passes, ftsPass{query: content, match: storage.FTSMostWords})
 	}
 	return passes
 }

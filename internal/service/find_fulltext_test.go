@@ -218,7 +218,7 @@ func TestFindHybridReadsFullTextOnce(t *testing.T) {
 	assert.Equal(t, []string{
 		`"What is the monthly rent?" match=0`,
 		`"monthly rent?" match=1`,
-		`"monthly rent?" match=3`,
+		`"monthly rent?" match=2`,
 	}, drv.calls)
 }
 
