@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -279,16 +280,26 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 	scope := strings.TrimSpace(obj.ExpiryScope)
 	plan := expiry.ClassifyScope(scope)
 
+	// A scope that redacts within the content has to read it. Sealed
+	// content is not read here, so such an object is left as it is, its
+	// expiry set, and reported on every sweep.
+	examines := !plan.RawContent && (len(plan.Patterns) > 0 || plan.NeedsLLM)
+	if examines && obj.Encrypted {
+		return fmt.Errorf("object %s: %w", obj.ID, errExpirySealed)
+	}
+	// The blobs the row holds as it is, those only metadata names
+	// included: what it no longer holds once written is released.
+	held := blob.Keys(obj)
+	blobKey, _ := obj.Metadata[storage.ArtifactMetaBlobKey].(string)
+	blobType, hasBlobType := obj.Metadata["blob_content_type"]
+
 	// Hydrate blob-backed RawContent before pattern redaction if needed.
-	oldBlobKey, hydrated := "", false
-	if ref, ok := obj.ContentRef(obj.RawContent); ok {
-		oldBlobKey = ref
-		if !plan.RawContent && (len(plan.Patterns) > 0 || plan.NeedsLLM) {
-			if err := s.hydrateForExpiry(ctx, obj); err != nil {
-				return fmt.Errorf("hydrate content for selective expiry: %w", err)
-			}
-			hydrated = true
+	hydrated := false
+	if _, ok := obj.ContentRef(obj.RawContent); ok && examines {
+		if err := s.hydrateForExpiry(ctx, obj); err != nil {
+			return fmt.Errorf("hydrate content for selective expiry: %w", err)
 		}
+		hydrated = true
 	}
 	// Text that is the content stays it after redaction.
 	textIsContent := obj.TextContent == obj.RawContent
@@ -311,7 +322,8 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 	// content gets the key of its own bytes, and content the scope left
 	// as it was gets the same one back.
 	row := obj
-	if oldBlobKey != "" && (hydrated || plan.RawContent) {
+	switch {
+	case plan.RawContent || examines:
 		for _, k := range []string{storage.ArtifactMetaBlobKey, "blob_original_size", "blob_content_type", pipesteps.MetaTextTruncated} {
 			delete(obj.Metadata, k)
 		}
@@ -322,6 +334,13 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 			if row, err = s.storable(ctx, obj); err != nil {
 				return err
 			}
+		}
+	case obj.Encrypted && obj.OwnsBlob(blobKey):
+		// The ref is inside the sealed content, so metadata.blob_key
+		// alone names the content's blob: it stays with the content.
+		obj.Metadata[storage.ArtifactMetaBlobKey] = blobKey
+		if hasBlobType {
+			obj.Metadata["blob_content_type"] = blobType
 		}
 	}
 
@@ -334,14 +353,19 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 		return err
 	}
 	s.publish(ctx, ev)
-	if err := blob.Ensure(ctx, drv.Blobs(), row); err != nil {
-		return err
-	}
-
-	// Immediately remove replaced raw blob if no longer referenced.
-	if oldBlobKey != "" && drv.Blobs() != nil {
-		if err := blob.Release(ctx, drv, oldBlobKey); err != nil {
-			slog.Warn("expiry: replaced blob left for the sweep", "object_id", obj.ID, "error", err)
+	// The row is written and its expiry cleared, so no later sweep comes
+	// back to it: a failure here skips neither the release nor the audit.
+	// A blob the release leaves behind is the orphan sweep's.
+	ensureErr := blob.Ensure(ctx, drv.Blobs(), row)
+	if drv.Blobs() != nil {
+		kept := blob.Keys(row)
+		for _, key := range held {
+			if slices.Contains(kept, key) {
+				continue
+			}
+			if err := blob.Release(ctx, drv, key); err != nil {
+				slog.Warn("expiry: replaced blob left for the sweep", "object_id", obj.ID, "error", err)
+			}
 		}
 	}
 
@@ -358,8 +382,11 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 			CreatedAt: now,
 		})
 	}
-	return nil
+	return ensureErr
 }
+
+// errExpirySealed is why a selective expiry leaves an encrypted object.
+var errExpirySealed = errors.New("encrypted content cannot be redacted selectively: the object keeps its expiry")
 
 // hydrateForExpiry is resolveContent for a redaction that writes the row
 // back: binary content has no text, and none is made of its bytes.
