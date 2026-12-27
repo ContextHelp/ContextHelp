@@ -142,7 +142,7 @@ func ffmpegUse(fn *ast.FuncDecl) (runs, inputs, dashI bool) {
 			switch name {
 			case "ffmpegInputArgs":
 				inputs = true
-			case "RunCommand", "RunCommandRaw", "Command", "CommandContext":
+			case "RunCommand", "RunCommandRaw", "command", "Command", "CommandContext":
 				runs = runs || slices.ContainsFunc(v.Args, isTool)
 			}
 		}

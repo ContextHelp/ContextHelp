@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -31,30 +32,33 @@ func (p *TesseractOCRProvider) Extract(ctx context.Context, imageData []byte, co
 		return nil, fmt.Errorf("tesseract: %w", ErrNotAnImage)
 	}
 
-	// Write image data to a temp file.
-	ext := extensionForContentType(contentType)
-	tmpFile, err := os.CreateTemp("", "ctxt-ocr-*"+ext)
+	// A folder of its own, holding only the input, and tesseract runs in
+	// it: a broken image with a valid header still sends it into list mode,
+	// where the names it reads are relative to the working folder.
+	dir, err := os.MkdirTemp("", "ctxt-ocr-*")
 	if err != nil {
-		return nil, fmt.Errorf("tesseract: create temp file: %w", err)
+		return nil, fmt.Errorf("tesseract: create temp dir: %w", err)
 	}
-	defer os.Remove(tmpFile.Name())
-
-	if _, err := tmpFile.Write(imageData); err != nil {
-		tmpFile.Close()
-		return nil, fmt.Errorf("tesseract: write temp file: %w", err)
+	defer func() { _ = os.RemoveAll(dir) }()
+	input, err := filepath.Abs(filepath.Join(dir, "input"+extensionForContentType(contentType)))
+	if err == nil {
+		err = os.WriteFile(input, imageData, 0o600)
 	}
-	tmpFile.Close()
+	if err != nil {
+		return nil, fmt.Errorf("tesseract: write temp file: %w", pathless(err, dir))
+	}
+	ctx = inInputDir(ctx, input)
 
 	// Run tesseract to get plain text.
-	result, err := RunCommand(ctx, toolTesseract, tmpFile.Name(), "stdout", "-l", p.language)
+	result, err := RunCommand(ctx, toolTesseract, input, "stdout", "-l", p.language)
 	if err != nil {
-		return nil, fmt.Errorf("tesseract: %w", err)
+		return nil, fmt.Errorf("tesseract: %w", pathless(err, dir))
 	}
 
 	text := strings.TrimSpace(result.Stdout)
 
 	// Run tesseract with HOCR to get confidence.
-	confidence := estimateConfidence(ctx, tmpFile.Name(), p.language)
+	confidence := estimateConfidence(ctx, input, p.language)
 
 	return &OCRResult{
 		Text:       text,
