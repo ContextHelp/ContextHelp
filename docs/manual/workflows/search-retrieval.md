@@ -122,10 +122,15 @@ Two things stay exact:
 - A code or reference written without spaces (`QX-7731-A`, `4.2(b)`, `refresh-token`) keeps its parts together in steps 2 and 3. In step 1, as typed, the parts may be anywhere in the object.
 - A query holding double quotes or `« »` needs every word. It is not a phrase search: the words may appear in any order.
 
-In the default hybrid mode, step 3 applies only when the semantic half can't run. When it runs, two things follow:
+In the default hybrid mode, step 3 applies only when the semantic half can't run. When it runs, full text adds two narrower steps after step 2 instead:
 
-- A question that full text alone would answer through some of its words can be missed, if semantic search ranks it low.
-- Objects not embedded yet (during an embedding backfill, for example) are found by full text only when they hold every content word of the query.
+- objects holding any code or reference your query names (`SUP-4411`, `4.2(b)`, `E4021`);
+- objects holding most content words: three in four, at most two missing. A query of fewer than four content words needs all of them, and one of more than 32 gets no such step.
+
+Two things follow:
+
+- A question that full text alone would answer through a smaller share of its words can be missed, if semantic search ranks it low. A looser step would put objects sharing only a name or a common word above the semantic hits, most of all when your query and your objects are in different languages.
+- Objects not embedded yet (during an embedding backfill, for example) are found by full text only when they hold every content word of the query, a code it names, or most of its content words.
 
 Words are not stemmed, so "settle" does not match "settled".
 

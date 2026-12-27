@@ -415,7 +415,9 @@ generation. What runs instead:
   fusion (RRF). `--fts` or `--semantic` runs one leg; `--fts-weight`,
   `--vector-weight`, `--rrf-k` and the pool sizes override the profile's
   `search_strategy` and the global `search` config.
-- **Query clean-up:** common stopwords are stripped before the query is embedded.
+- **Query embedding:** a model with a known query prefix is embedded the whole
+  question behind it; for any other, common stopwords and tokens under three
+  characters are stripped first.
 - **Reranking:** the default reranker adds small mention, backlink and
   word-overlap bonuses on top of RRF order (`internal/ranking`).
 - **Filters:** `--meta-type`, `--topic`, `--person`, `--source-type`, `--since`,

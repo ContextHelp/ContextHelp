@@ -507,6 +507,37 @@ Every field is optional. Unset fields fall back to `ollama`,
 measures the dimension from the provider, and checks it only against
 `--dimension`.
 
+### Question prefix
+
+Some models expect a short text in front of a question, and none in front of
+a document. For a model listed here ctxt embeds the whole question behind
+that text (`find` in vector and hybrid mode, and MCP `search`):
+
+| Model (any tag) | In front of each question |
+|---|---|
+| `qwen3-embedding` | `Instruct: Given a web search query, retrieve relevant passages that answer the query`, a newline, then `Query:` |
+
+Any other model is sent the question's content words: common English
+stopwords and tokens under three characters are left out. Stored content is
+embedded without a prefix, so adding or changing one needs no re-embedding.
+Drafts looked up by likeness (related content) are documents and get none.
+
+`nomic-embed-text` asks for one prefix on questions and another on documents.
+ctxt adds neither: stored vectors would have to be made again.
+
+Give a model a prefix, by its name with or without tag, where `dpkms serve`
+reads its config. A listed model is embedded the whole question:
+
+```yaml
+providers:
+  embedding:
+    query_prefixes:
+      - model: snowflake-arctic-embed2
+        prefix: "query: "            # as its model card gives it
+      - model: my-embedder
+        prefix: ""                   # whole question, nothing before it
+```
+
 ### Override it for one run
 
 Each setting is resolved on its own, highest first:
