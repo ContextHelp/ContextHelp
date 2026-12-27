@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/ideacrafterslabs/ctxt/internal/service"
@@ -79,4 +80,67 @@ func RunKeywordMatches(t *testing.T, drv storage.StorageDriver) {
 			t.Errorf("found %v, want the vector hit alone", got)
 		}
 	})
+}
+
+// RunKeywordMatchesRestricted asserts, on drv (a fresh database), that the
+// partial keyword matches of a restricted viewer's search return, count and
+// trace only what it may see, and that what it may not see changes nothing
+// of what it gets.
+func RunKeywordMatchesRestricted(t *testing.T, drv storage.StorageDriver) {
+	t.Helper()
+	f := NewHybridFixture(t, drv, true)
+	f.Seed(t, "seen-vec", "note", "", "Tenants may keep two cats.", QueryVector)
+	f.Seed(t, "hidden-vec", "contact", "", "Cats again.", QueryVector)
+	f.Seed(t, "seen-most", "note", "", "The boiler warranty ends in June.", nil)
+	f.Seed(t, "hidden-most", "contact", "", "The boiler warranty ends in June.", nil)
+	f.Seed(t, "seen-code", "note", "", "Ticket SUP-7001 was closed.", nil)
+	f.Seed(t, "hidden-code", "contact", "", "Ticket SUP-7001 was closed.", nil)
+	// Held by one object the viewer sees and many it does not.
+	f.Seed(t, "seen-shared", "note", "", "Ticket SUP-7002 was closed.", nil)
+	for i := range 30 {
+		f.Seed(t, fmt.Sprintf("hidden-shared-%02d", i), "contact", "", "Ticket SUP-7002 was closed.", nil)
+	}
+
+	v, err := sharing.Compile(sharing.Input{PrincipalID: "prn", Grants: []sharing.Grant{{
+		ID: "g", Audience: "p",
+		Policy: sharing.Policy{Name: "p", Data: "type==note", Fields: map[string][]string{"*": {"content"}}},
+	}}})
+	if err != nil {
+		t.Fatalf("compile viewer: %v", err)
+	}
+	restricted := sharing.WithViewer(context.Background(), v)
+
+	for q, want := range map[string][]string{
+		"Does the boiler warranty end in June?": {"seen-most", "seen-vec"},
+		"Who is handling SUP-7001 right now?":   {"seen-code", "seen-vec"},
+		"Who is handling SUP-7002 right now?":   {"seen-shared", "seen-vec"},
+	} {
+		res, err := f.Svc.Find(restricted, service.FindRequest{Query: q, Limit: 50, Trace: true}, f.Sem)
+		if err != nil {
+			t.Fatalf("find %q: %v", q, err)
+		}
+		var returned, traced []string
+		for _, o := range res.Objects {
+			returned = append(returned, o.ID)
+		}
+		for _, c := range res.Trace.Candidates {
+			traced = append(traced, c.ID)
+		}
+		slices.Sort(returned)
+		slices.Sort(traced)
+		if !slices.Equal(returned, want) || !slices.Equal(traced, want) {
+			t.Errorf("%q: returned %v, traced %v, want %v", q, returned, traced, want)
+		}
+		n := res.Trace.Counts
+		if res.Total != len(want) || res.Diagnostics.CandidateCount != len(want) || n.Candidates != len(want) ||
+			n.FTSHits != 1 || n.VectorHits != 1 {
+			t.Errorf("%q: total %d, candidates %d, trace counts %+v, want %d candidates, one per leg",
+				q, res.Total, res.Diagnostics.CandidateCount, n, len(want))
+		}
+		for _, o := range res.Objects {
+			if strings.HasPrefix(o.ID, "hidden") {
+				t.Errorf("%q returned %s to a viewer who may not see it", q, o.ID)
+			}
+		}
+	}
 }

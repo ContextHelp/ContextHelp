@@ -10,3 +10,7 @@ import (
 func TestFindHybridCodes(t *testing.T) {
 	servicetest.RunKeywordMatches(t, storageutil.NewTestDriver(t))
 }
+
+func TestFindHybridKeywordMatchesRestricted(t *testing.T) {
+	servicetest.RunKeywordMatchesRestricted(t, storageutil.NewTestDriver(t))
+}

@@ -14,3 +14,10 @@ func TestPostgres_KeywordMatches(t *testing.T) {
 	drv, _ := freshIntegrationDriver(t)
 	servicetest.RunKeywordMatches(t, drv)
 }
+
+// TestPostgres_KeywordMatchesRestricted runs the same matches for a
+// restricted viewer against a fresh database.
+func TestPostgres_KeywordMatchesRestricted(t *testing.T) {
+	drv, _ := freshIntegrationDriver(t)
+	servicetest.RunKeywordMatchesRestricted(t, drv)
+}
