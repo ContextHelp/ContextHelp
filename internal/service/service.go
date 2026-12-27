@@ -100,6 +100,10 @@ type Service struct {
 	// after authentication. nil without a store.
 	viewers *sharing.Resolver
 
+	// expiryAt is where the last expiry sweep stopped short;
+	// expiryExamineMax overrides DefaultExpiryExamineMax.
+	expiryAt         expiryPosition
+	expiryExamineMax int
 	// sweepOwed: the last expiry run's placeholder sweep failed; the next
 	// run sweeps even with nothing expired.
 	sweepOwed atomic.Bool

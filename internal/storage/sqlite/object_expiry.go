@@ -61,13 +61,19 @@ func (s *ObjectStore) ClearExpiry(ctx context.Context, id string) error {
 }
 
 // ListExpired returns up to limit objects whose expires_at <= now across all
-// statuses, ordered earliest expiry first. limit <= 0 returns all matches.
-func (s *ObjectStore) ListExpired(ctx context.Context, now time.Time, limit int) ([]*storage.KnowledgeObject, error) {
+// statuses, ordered by expiry time, then id, starting after after. limit <= 0
+// returns all matches.
+func (s *ObjectStore) ListExpired(ctx context.Context, now time.Time, after storage.ExpiryCursor, limit int) ([]*storage.KnowledgeObject, error) {
 	query := reminderSelectCols + `
 	FROM objects
-	WHERE expires_at IS NOT NULL AND expires_at <= ?
-	ORDER BY expires_at ASC`
+	WHERE expires_at IS NOT NULL AND expires_at <= ?`
 	args := []any{now.UTC().Format(time.RFC3339)}
+	if after.ID != "" {
+		at := after.At.UTC().Format(time.RFC3339)
+		query += ` AND (expires_at > ? OR (expires_at = ? AND id > ?))`
+		args = append(args, at, at, after.ID)
+	}
+	query += ` ORDER BY expires_at ASC, id ASC`
 	if limit > 0 {
 		query += ` LIMIT ?`
 		args = append(args, limit)

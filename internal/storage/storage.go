@@ -301,8 +301,9 @@ type ObjectStore interface {
 	// Refuses with ErrObjectHeld if the object carries an active hold.
 	ClearExpiry(ctx context.Context, id string) error
 	// ListExpired returns up to limit objects whose expires_at <= now across
-	// all statuses, ordered earliest expiry first. limit <= 0 returns all.
-	ListExpired(ctx context.Context, now time.Time, limit int) ([]*KnowledgeObject, error)
+	// all statuses, ordered by expiry time, then id, starting after after
+	// (the zero cursor: from the first). limit <= 0 returns all.
+	ListExpired(ctx context.Context, now time.Time, after ExpiryCursor, limit int) ([]*KnowledgeObject, error)
 	// SetStance sets object id's stance to u.Next and, when that changes
 	// it, appends a StanceChange to its history and sets updated_at to
 	// u.At, in one transaction; it reports whether the stance changed. An
