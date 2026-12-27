@@ -56,12 +56,12 @@ var invFixtures = map[string]func(t *testing.T, e *realEnv) invFixture{
 	"doc.markdown": func(t *testing.T, _ *realEnv) invFixture {
 		p := filepath.Join(t.TempDir(), "notes.md")
 		require.NoError(t, os.WriteFile(p, []byte(invText), 0o600))
-		return invFixture{source: p}
+		return invFixture{source: p, payload: invText}
 	},
 	"doc.code": func(t *testing.T, _ *realEnv) invFixture {
 		p := filepath.Join(t.TempDir(), "main.go")
 		require.NoError(t, os.WriteFile(p, []byte(invCode), 0o600))
-		return invFixture{source: p}
+		return invFixture{source: p, payload: invCode}
 	},
 	"image.ocr": func(t *testing.T, _ *realEnv) invFixture {
 		return invFixture{source: filepath.Join(t.TempDir(), "scan.png"), binary: invPNG, contentType: "image/png"}

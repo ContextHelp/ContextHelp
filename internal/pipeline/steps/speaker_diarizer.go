@@ -47,7 +47,7 @@ func (s *SpeakerDiarizer) Run(ctx context.Context, draft *storage.KnowledgeObjec
 
 	segments, _ := draft.Metadata["_raw_segments"].([]providers.TranscriptSegment)
 
-	result, err := s.provider.Diarize(ctx, draft.Source, segments)
+	result, err := s.diarize(ctx, draft, segments)
 	if err != nil {
 		// Optional enrichment: the transcript stays usable without speaker
 		// labels. The error text is kept on the object so the failure stays
@@ -61,4 +61,14 @@ func (s *SpeakerDiarizer) Run(ctx context.Context, draft *storage.KnowledgeObjec
 	draft.Metadata["_raw_segments"] = result.Segments
 
 	return draft, nil
+}
+
+// diarize runs the provider over the captured media.
+func (s *SpeakerDiarizer) diarize(ctx context.Context, draft *storage.KnowledgeObject, segments []providers.TranscriptSegment) (*providers.DiarizedResult, error) {
+	path, remove, err := mediaFile(ctx, draft)
+	if err != nil {
+		return nil, err
+	}
+	defer remove()
+	return s.provider.Diarize(ctx, path, segments)
 }

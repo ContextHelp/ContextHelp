@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path/filepath"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
@@ -49,12 +48,13 @@ func (s *AudioExtractor) Run(ctx context.Context, draft *storage.KnowledgeObject
 		draft.Metadata = make(map[string]any)
 	}
 
-	src, err := filepath.Abs(draft.Source)
+	src, remove, err := mediaFile(ctx, draft)
 	if err != nil {
 		return nil, fmt.Errorf("audio_extractor: %w", err)
 	}
-	// The extracted audio goes to the run's scratch dir, never beside
-	// the source; the run removes it, and audio_path with it.
+	defer remove()
+	// The extracted audio goes to the run's scratch dir; the run removes
+	// it, and audio_path with it.
 	dir, err := pipeline.ScratchDir(ctx, "ctxt-audio-*", "audio_path")
 	if err != nil {
 		return nil, fmt.Errorf("audio_extractor: %w", err)

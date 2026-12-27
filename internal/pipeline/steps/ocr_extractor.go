@@ -2,6 +2,7 @@ package steps
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -48,6 +49,9 @@ func (s *OCRExtractor) Name() string { return "ocr_extractor" }
 
 func (s *OCRExtractor) Run(ctx context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
 	result, err := s.provider.Extract(ctx, []byte(draft.RawContent), draft.ContentType)
+	if errors.Is(err, providers.ErrNotAnImage) {
+		return nil, pipeline.Permanent(fmt.Errorf("ocr_extractor: %w", err))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("ocr_extractor: %w", err)
 	}

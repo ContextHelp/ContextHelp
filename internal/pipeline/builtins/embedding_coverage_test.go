@@ -89,7 +89,7 @@ var embeddingPipelines = map[string]coverageCase{
 	"doc.pdf":          {source: "survey.pdf", file: "%PDF-1.4 quokka survey"},
 	"image.ocr":        {source: "whiteboard.png", file: "\x89PNG\r\n\x1a\nquokka"},
 	"image.analysis":   {source: "photo.jpg", file: "\xff\xd8\xff\xe0quokka"},
-	"audio.transcribe": {source: "interview.mp3", file: "ID3quokka"},
+	"audio.transcribe": {source: "interview.mp3", file: "ID3\x04\x00\x00\x00\x00\x00\x00\xff\xfbquokka"},
 	"video.audio_only": {source: "talk.mp4", file: "\x00\x00\x00\x18ftypmp42quokka"},
 	"video.full":       {source: "talk.mov", file: "\x00\x00\x00\x14ftypqtquokka"},
 	"url.generic":      {source: "https://example.com/numbats", raw: articleHTML, ctype: "text/html", fetched: true},
@@ -165,7 +165,7 @@ func (c coverageCase) draft(t *testing.T, name string) *storage.KnowledgeObject 
 		if err := os.WriteFile(path, []byte(c.file), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		d.Source = path
+		d.Source, d.RawContent = path, c.file
 	}
 	if c.fetched {
 		d.Metadata = map[string]any{"final_url": c.source, "content_type": c.ctype}
@@ -249,6 +249,7 @@ func requireVectors(t *testing.T, name string, d Def, tc coverageCase, opts Buil
 	draft := tc.draft(t, name)
 	ctx, scratch := pipeline.WithScratch(context.Background())
 	defer func() { scratch.Cleanup(draft) }()
+	ctx = pipeline.WithSubmitted(ctx, draft.RawContent)
 	for _, s := range buildForCoverage(t, name, d, opts) {
 		out, err := s.Run(ctx, draft)
 		if err != nil {

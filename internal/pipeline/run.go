@@ -14,7 +14,7 @@ import (
 // ScratchDir are removed when RunSteps returns, on success and failure:
 // cleanup is per run, so a hop to another pipeline cleans its own.
 func RunSteps(ctx context.Context, pipe *Pipeline, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
-	ctx, scratch := WithScratch(ctx)
+	ctx, scratch := WithScratch(withDraftContent(ctx, draft))
 	cur := draft
 	// The graph is marked as built under stamping whether or not a step adds
 	// to it: reanalysis reads an unstamped node of a marked graph as not

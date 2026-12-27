@@ -50,7 +50,7 @@ func TestSlackParserStep_Basic(t *testing.T) {
 
 	step := NewSlackParser()
 	draft := slackJob(t, map[string]any{"slack_export_dir": dir})
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(importerRun(), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -98,7 +98,7 @@ func TestSlackParserStep_ChannelFilter(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	got, err := NewSlackParser().Run(context.Background(), slackJob(t, map[string]any{
+	got, err := NewSlackParser().Run(importerRun(), slackJob(t, map[string]any{
 		"slack_export_dir":     dir,
 		"slack_channel_filter": []string{"Random"},
 	}))
@@ -117,7 +117,7 @@ func TestSlackParserStep_ChannelFilter(t *testing.T) {
 }
 
 func TestSlackParserStep_PayloadWithoutExportDir(t *testing.T) {
-	_, err := NewSlackParser().Run(context.Background(), slackJob(t, map[string]any{}))
+	_, err := NewSlackParser().Run(importerRun(), slackJob(t, map[string]any{}))
 	var perm *pipeline.PermanentError
 	if !errors.As(err, &perm) {
 		t.Fatalf("err = %v, want a permanent error", err)
@@ -127,7 +127,7 @@ func TestSlackParserStep_PayloadWithoutExportDir(t *testing.T) {
 func TestSlackParserStep_NoSource(t *testing.T) {
 	step := NewSlackParser()
 	draft := &storage.KnowledgeObject{}
-	_, err := step.Run(context.Background(), draft)
+	_, err := step.Run(importerRun(), draft)
 	if err == nil {
 		t.Fatal("expected error for empty source")
 	}
@@ -142,7 +142,7 @@ func TestSlackParserStep_SinceFilter(t *testing.T) {
 		"slack_export_dir": dir,
 		"slack_since":      time.Unix(1719830500, 0).UTC().Format(time.RFC3339),
 	})
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(importerRun(), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -161,7 +161,7 @@ func TestSlackParserStep_MaxItems(t *testing.T) {
 
 	step := NewSlackParser()
 	draft := slackJob(t, map[string]any{"slack_export_dir": dir, "slack_max_items": 1})
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(importerRun(), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -180,7 +180,7 @@ func TestSlackParserStep_RenderedContent(t *testing.T) {
 
 	step := NewSlackParser()
 	draft := slackJob(t, map[string]any{"slack_export_dir": dir})
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(importerRun(), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -218,7 +218,7 @@ func TestSlackParserStep_MetadataKeys(t *testing.T) {
 
 	step := NewSlackParser()
 	draft := slackJob(t, map[string]any{"slack_export_dir": dir})
-	got, err := step.Run(context.Background(), draft)
+	got, err := step.Run(importerRun(), draft)
 	if err != nil {
 		t.Fatalf("run: %v", err)
 	}
@@ -245,7 +245,7 @@ func TestSlackParserStep_Idempotency(t *testing.T) {
 	// Run twice on the same directory and compare external IDs.
 	run := func() []string {
 		draft := slackJob(t, map[string]any{"slack_export_dir": dir})
-		got, err := step.Run(context.Background(), draft)
+		got, err := step.Run(importerRun(), draft)
 		if err != nil {
 			t.Fatalf("run: %v", err)
 		}
@@ -266,3 +266,7 @@ func TestSlackParserStep_Idempotency(t *testing.T) {
 		t.Errorf("idempotency: first=%v second=%v", ids1, ids2)
 	}
 }
+
+// importerRun is the context of an importer run's job, the only one whose
+// payload may name a server export.
+func importerRun() context.Context { return pipeline.WithServerPaths(context.Background()) }

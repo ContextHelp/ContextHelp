@@ -136,7 +136,8 @@ var transientFields = map[string]bool{"BlobContent": true, "BlobKeys": true}
 // nothing compares nothing. A step that starts writing, or one that is
 // not a step, fails as a stale entry.
 var writesNothingHere = map[string]string{
-	"noop": "changes nothing by design",
+	"noop":       "changes nothing by design",
+	"filereader": "checks that content was submitted; still declares RawContent, which a reanalysis keys on",
 }
 
 // Every built-in step declares in Produces each draft field it changes,

@@ -3,6 +3,7 @@ package steps
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -48,7 +49,12 @@ func NewSlackParser() *SlackParser {
 
 func (s *SlackParser) Name() string { return "slack_parser" }
 
-func (s *SlackParser) Run(_ context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
+func (s *SlackParser) Run(ctx context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
+	// The payload names a path on the server: read it only for an importer
+	// run, and refuse anything else before looking at it.
+	if !pipeline.ServerPathsAllowed(ctx) {
+		return nil, pipeline.Permanent(errors.New("slack_parser: reads an export on the server only in an importer run"))
+	}
 	if draft.Metadata == nil {
 		draft.Metadata = make(map[string]any)
 	}

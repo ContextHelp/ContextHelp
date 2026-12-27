@@ -13,7 +13,7 @@ import (
 func TestAudioExtractorSetsPath(t *testing.T) {
 	step := NewAudioExtractor()
 	draft := &storage.KnowledgeObject{
-		Source: "/tmp/test.mp4",
+		Source: "/tmp/test.mp4", RawContent: fakeMP4("v"),
 	}
 	ctx, scratch := pipeline.WithScratch(context.Background())
 	got, err := step.Run(ctx, draft)
@@ -32,7 +32,7 @@ func TestAudioExtractorSetsPath(t *testing.T) {
 func TestAudioExtractorWritesToScratchNotBesideSource(t *testing.T) {
 	srcDir := t.TempDir()
 	ctx, scratch := pipeline.WithScratch(context.Background())
-	draft := &storage.KnowledgeObject{Source: filepath.Join(srcDir, "talk.mp4")}
+	draft := &storage.KnowledgeObject{Source: filepath.Join(srcDir, "talk.mp4"), RawContent: fakeMP4("v")}
 	got, err := NewAudioExtractor().Run(ctx, draft)
 	if err != nil {
 		t.Fatal(err)
@@ -48,7 +48,7 @@ func TestAudioExtractorWritesToScratchNotBesideSource(t *testing.T) {
 }
 
 func TestAudioExtractorNeedsAScratchScope(t *testing.T) {
-	_, err := NewAudioExtractor().Run(context.Background(), &storage.KnowledgeObject{Source: "/tmp/x.mp4"})
+	_, err := NewAudioExtractor().Run(context.Background(), &storage.KnowledgeObject{Source: "/tmp/x.mp4", RawContent: fakeMP4("v")})
 	if !errors.Is(err, pipeline.ErrNoScratch) {
 		t.Fatalf("err = %v, want ErrNoScratch", err)
 	}

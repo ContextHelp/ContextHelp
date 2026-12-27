@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,6 +15,10 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blobref"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
 )
+
+// importerJobPrefix starts the type of an importer run's job
+// ("importer:<kind>", service.RunImporter).
+const importerJobPrefix = "importer:"
 
 // PipelineExecutor computes a Stage 1 KnowledgeObject draft from an acquired
 // ingest job without writing to the job queue or object store. WorkerPool
@@ -77,6 +82,13 @@ func runDraft(ctx context.Context, reg pipeline.Registry, blobs storage.BlobStor
 	content, err := jobContent(job)
 	if err != nil {
 		return nil, &pipeline.PermanentError{Err: err}
+	}
+	ctx = pipeline.WithSubmitted(ctx, content)
+	// Only the server queues importer jobs, for the owner: their payload
+	// names the export to read. Every other job's payload is what a caller
+	// sent, and names nothing the server opens.
+	if strings.HasPrefix(job.Type, importerJobPrefix) {
+		ctx = pipeline.WithServerPaths(ctx)
 	}
 	draft := &storage.KnowledgeObject{
 		ID:          uuid.New().String(),

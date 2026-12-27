@@ -42,7 +42,7 @@ func TestWorkerAudioRepresentationsDeriveFromOriginal(t *testing.T) {
 		steps.NewTimestampAligner(),
 		steps.NewSectioner(),
 	)
-	obj := runBinaryJobIn(t, reg, drv, "rep-aud", []byte("ID3\x00\xff\xfe\x80 not text"), "test.audio", "/tmp/a.mp3")
+	obj := runBinaryJobIn(t, reg, drv, "rep-aud", []byte("ID3\x04\x00\x00\x00\x00\x00\x00\xff\xfb\x80 not text"), "test.audio", "/tmp/a.mp3")
 
 	representationtest.RequireProvenance(t, obj.ID, obj.Graph)
 	require.Equal(t, "first words\nsecond words", projection.ProjectIndex(obj).EmbeddingText)

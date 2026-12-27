@@ -3,6 +3,7 @@ package steps
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
@@ -59,7 +60,12 @@ func (s *FrameOCR) Run(ctx context.Context, draft *storage.KnowledgeObject) (*st
 	frameMS, _ := draft.Metadata["frame_ms"].([]int64)
 	var texts []string
 	for i, path := range paths {
-		result, err := s.provider.Extract(ctx, []byte(path), "image/png")
+		// path is a frame the frame step wrote in the run's scratch dir.
+		frame, err := os.ReadFile(path) // #nosec G304 -- written by frame_sampler
+		if err != nil {
+			return nil, fmt.Errorf("frame_ocr: frame %d: %w", i, err)
+		}
+		result, err := s.provider.Extract(ctx, frame, "image/png")
 		if err != nil {
 			return nil, fmt.Errorf("frame_ocr: frame %s: %w", path, err)
 		}

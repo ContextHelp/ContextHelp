@@ -3,6 +3,7 @@ package steps
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -47,7 +48,12 @@ func NewDiscordParser() *DiscordParser {
 
 func (s *DiscordParser) Name() string { return "discord_parser" }
 
-func (s *DiscordParser) Run(_ context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
+func (s *DiscordParser) Run(ctx context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
+	// The payload names a path on the server: read it only for an importer
+	// run, and refuse anything else before looking at it.
+	if !pipeline.ServerPathsAllowed(ctx) {
+		return nil, pipeline.Permanent(errors.New("discord_parser: reads an export on the server only in an importer run"))
+	}
 	if draft.Metadata == nil {
 		draft.Metadata = make(map[string]any)
 	}

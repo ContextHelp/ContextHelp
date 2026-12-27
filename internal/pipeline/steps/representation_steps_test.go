@@ -2,10 +2,14 @@ package steps
 
 import (
 	"context"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	"github.com/ideacrafterslabs/ctxt/internal/projection"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/representation"
@@ -63,7 +67,7 @@ type pipelineStep interface {
 
 func TestAudioTranscriberEmitsTranscriptNodesWithProvenance(t *testing.T) {
 	d := run(t, NewAudioTranscriber(WithTranscriptionProvider(fakeTranscriber{})),
-		&storage.KnowledgeObject{ID: "aud-1", Source: "/x.mp3", ContentType: "audio/mpeg"})
+		&storage.KnowledgeObject{ID: "aud-1", Source: "/x.mp3", ContentType: "audio/mpeg", RawContent: fakeOgg("a")})
 	ts := repNodes(d, representation.Transcript)
 	if len(ts) != 2 {
 		t.Fatalf("transcript nodes: %d", len(ts))
@@ -82,7 +86,7 @@ func TestAudioRootSummaryNoLongerHoldsTranscript(t *testing.T) {
 	// Regression: the root summary held the full transcript and each segment
 	// repeated a slice of it, so EmbeddingText held the transcript twice.
 	d := run(t, NewAudioTranscriber(WithTranscriptionProvider(fakeTranscriber{})),
-		&storage.KnowledgeObject{ID: "aud-1", Source: "/x.mp3", ContentType: "audio/mpeg"})
+		&storage.KnowledgeObject{ID: "aud-1", Source: "/x.mp3", ContentType: "audio/mpeg", RawContent: fakeOgg("a")})
 	for _, n := range d.Graph.Nodes {
 		if n.NodeType == storage.NodeTypeSummary {
 			t.Errorf("unexpected summary node %+v", n)
@@ -95,7 +99,7 @@ func TestAudioRootSummaryNoLongerHoldsTranscript(t *testing.T) {
 }
 
 func TestAudioPipelineStepsKeepOneCopyAndUniqueIDs(t *testing.T) {
-	d := &storage.KnowledgeObject{ID: "aud-2", Source: "/x.mp3", ContentType: "audio/mpeg"}
+	d := &storage.KnowledgeObject{ID: "aud-2", Source: "/x.mp3", ContentType: "audio/mpeg", RawContent: fakeOgg("a")}
 	d = run(t, NewAudioTranscriber(WithTranscriptionProvider(fakeTranscriber{})), d)
 	d = run(t, NewTimestampAligner(), d)
 	d = run(t, NewSectioner(), d)
@@ -130,7 +134,7 @@ func TestTimestampAlignerEmitsNodesWhenNoneExist(t *testing.T) {
 func TestFrameOCREmitsOneNodePerFrame(t *testing.T) {
 	d := run(t, NewFrameOCR(WithFrameOCRProvider(fakeOCR{})), &storage.KnowledgeObject{
 		ID:       "vid-1",
-		Metadata: map[string]any{"frame_paths": []string{"/f0.png", "/f1.png"}},
+		Metadata: map[string]any{"frame_paths": testFrames(t, 2)},
 	})
 	ns := repNodes(d, representation.FrameOCR)
 	if len(ns) != 2 {
@@ -157,8 +161,8 @@ func TestFrameOCREmitsOneNodePerFrame(t *testing.T) {
 func TestVideoTextReachesIndexOnce(t *testing.T) {
 	// Regression: frame OCR from timeline_assembler's flat section was
 	// never indexed because the graph-first projection ignored it.
-	d := &storage.KnowledgeObject{ID: "vid-2", Source: "/v.mp4", ContentType: "video/mp4",
-		Metadata: map[string]any{"frame_paths": []string{"/f0.png"}}}
+	d := &storage.KnowledgeObject{ID: "vid-2", Source: "/v.mp4", ContentType: "video/mp4", RawContent: fakeOgg("v"),
+		Metadata: map[string]any{"frame_paths": testFrames(t, 1)}}
 	d = run(t, NewAudioTranscriber(WithTranscriptionProvider(fakeTranscriber{})), d)
 	d = run(t, NewTimestampAligner(), d)
 	d = run(t, NewFrameOCR(WithFrameOCRProvider(fakeOCR{})), d)
@@ -171,7 +175,7 @@ func TestVideoTextReachesIndexOnce(t *testing.T) {
 
 func TestTimelineAssemblerSkipsFlatFrameOCRWhenNodesExist(t *testing.T) {
 	d := &storage.KnowledgeObject{ID: "vid-3", Metadata: map[string]any{
-		"frame_paths": []string{"/f0.png"}}}
+		"frame_paths": testFrames(t, 1)}}
 	d = run(t, NewFrameOCR(WithFrameOCRProvider(fakeOCR{})), d)
 	d = run(t, NewTimelineAssembler(), d)
 	for _, s := range d.Sections {
@@ -208,7 +212,7 @@ func TestTextCleanerSkipsSummaryNodeForRepresentationDraft(t *testing.T) {
 
 func TestPDFExtractorEmitsExtractedTextWithPage(t *testing.T) {
 	d := run(t, NewPDFExtractor(WithDocumentProvider(fakeDoc{})), &storage.KnowledgeObject{
-		ID: "pdf-9", Subtype: subtypePDF, Source: "/a.pdf"})
+		ID: "pdf-9", Subtype: subtypePDF, Source: "/a.pdf", RawContent: fakePDF("d")})
 	ns := repNodes(d, representation.ExtractedText)
 	if len(ns) != 2 {
 		t.Fatalf("nodes: %d", len(ns))
@@ -253,9 +257,15 @@ func (fakeDiarizer) Diarize(_ context.Context, _ string, segs []providers.Transc
 func TestDiarizedSpeakerReachesTranscriptNodes(t *testing.T) {
 	// Regression: the transcriber had already emitted the nodes, so the
 	// aligner skipped emission and the diarized speaker never landed on them.
-	d := &storage.KnowledgeObject{ID: "aud-4", Source: "/x.mp3", ContentType: "audio/mpeg"}
+	d := &storage.KnowledgeObject{ID: "aud-4", Source: "/x.mp3", ContentType: "audio/mpeg", RawContent: fakeOgg("a")}
 	d = run(t, NewAudioTranscriber(WithTranscriptionProvider(fakeTranscriber{})), d)
-	d = run(t, NewSpeakerDiarizer(true, WithDiarizationProvider(fakeDiarizer{})), d)
+	// The transcript replaced the content: the diarizer reads the media the
+	// run started with.
+	d, err := NewSpeakerDiarizer(true, WithDiarizationProvider(fakeDiarizer{})).
+		Run(pipeline.WithSubmitted(context.Background(), fakeOgg("a")), d)
+	if err != nil {
+		t.Fatal(err)
+	}
 	d = run(t, NewTimestampAligner(), d)
 	ts := repNodes(d, representation.Transcript)
 	if len(ts) != 2 {
@@ -277,7 +287,7 @@ func (badAnchorTranscriber) Transcribe(context.Context, string, providers.Transc
 
 func TestBadSegmentAnchorsAreClampedNotFatal(t *testing.T) {
 	d := run(t, NewAudioTranscriber(WithTranscriptionProvider(badAnchorTranscriber{})),
-		&storage.KnowledgeObject{ID: "aud-5", Source: "/x.mp3", ContentType: "audio/mpeg"})
+		&storage.KnowledgeObject{ID: "aud-5", Source: "/x.mp3", ContentType: "audio/mpeg", RawContent: fakeOgg("a")})
 	ts := repNodes(d, representation.Transcript)
 	if len(ts) != 2 {
 		t.Fatalf("both segments must be kept: %d", len(ts))
@@ -326,7 +336,7 @@ func TestExtractorsCleanPageTextAndClampPages(t *testing.T) {
 		"office": NewOfficeExtractor(WithOfficeDocumentProvider(messyDoc{})),
 	} {
 		sub := map[string]string{"pdf": subtypePDF, "office": "office"}[name]
-		d := run(t, step, &storage.KnowledgeObject{ID: "doc-" + name, Subtype: sub, Source: "/a"})
+		d := run(t, step, &storage.KnowledgeObject{ID: "doc-" + name, Subtype: sub, Source: "/a", RawContent: fakePDF("d")})
 		ns := repNodes(d, representation.ExtractedText)
 		if len(ns) != 2 {
 			t.Fatalf("%s: nodes %d", name, len(ns))
@@ -376,4 +386,18 @@ func TestAlignerClampsFlatSectionSpans(t *testing.T) {
 	if m := d.Sections[1].Metadata; m["start_ms"] != int64(5000) || m["end_ms"] != int64(5000) {
 		t.Errorf("reversed span: %v", m)
 	}
+}
+
+// testFrames writes n frame files, as frame_sampler leaves them.
+func testFrames(t *testing.T, n int) []string {
+	t.Helper()
+	dir := t.TempDir()
+	paths := make([]string, n)
+	for i := range paths {
+		paths[i] = filepath.Join(dir, fmt.Sprintf("frame.%d.png", i))
+		if err := os.WriteFile(paths[i], []byte("frame"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return paths
 }

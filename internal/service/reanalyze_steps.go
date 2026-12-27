@@ -130,10 +130,9 @@ var containerSteps = map[string]bool{
 	"item_deduplicator": true,
 }
 
-// sourceReadingSteps read the file at the object's source path (or the
-// media there), not the stored bytes, so a reanalysis would read whatever
-// is at the path now, or fail when it is gone, whether or not the object
-// kept an original. A pipeline in which one would run is refused.
+// sourceReadingSteps hand the captured file or media to a provider, not
+// the stored text. A reanalysis does not run them, whether or not the
+// object kept an original: a pipeline in which one would run is refused.
 var sourceReadingSteps = map[string]bool{
 	"pdf_extractor":     true,
 	"office_extractor":  true,
@@ -191,7 +190,7 @@ func refuseSourceReading(pipe *pipeline.Pipeline, obj *storage.KnowledgeObject) 
 				continue
 			}
 		}
-		return fmt.Errorf("reanalyze: %w: object %q: step %s reads the source file, not the stored content",
+		return fmt.Errorf("reanalyze: %w: object %q: step %s reads the captured file, which a reanalysis does not run",
 			upgrade.ErrCannotReanalyze, obj.ID, st.Name())
 	}
 	return nil
