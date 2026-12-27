@@ -40,6 +40,9 @@ func RunSteps(ctx context.Context, pipe *Pipeline, draft *storage.KnowledgeObjec
 				slog.Debug("pipeline: step delegated, skipping", "step", step.Name())
 				continue
 			}
+			if msg := err.Error(); scratch.hide(msg) != msg {
+				err = hiddenError{err: err, msg: scratch.hide(msg)}
+			}
 			return nil, &StepError{Step: step.Name(), Err: err}
 		}
 		draft, cur = out, out

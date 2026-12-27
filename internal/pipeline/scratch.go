@@ -221,6 +221,42 @@ func scratchName(pattern string) string {
 	return pattern + n
 }
 
+// hide returns msg with the run's scratch directories left out: a step's
+// error ends in the job record and in object metadata, which callers read,
+// and tools quote the paths they were given.
+func (s *Scratch) hide(msg string) string {
+	root, err := scratchRoot()
+	if err != nil {
+		return msg
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, n := range s.names {
+		msg = strings.ReplaceAll(msg, filepath.Join(root, n), "<scratch>")
+	}
+	return msg
+}
+
+// hiddenError is a step's error with the scratch directories left out of
+// its message.
+type hiddenError struct {
+	err error
+	msg string
+}
+
+func (e hiddenError) Error() string { return e.msg }
+
+func (e hiddenError) Unwrap() error { return e.err }
+
+// HideScratch is msg with the scratch directories of ctx's run left out,
+// for a step that records an error instead of returning it.
+func HideScratch(ctx context.Context, msg string) string {
+	if s, ok := ctx.Value(scratchCtxKey{}).(*Scratch); ok {
+		return s.hide(msg)
+	}
+	return msg
+}
+
 // Cleanup removes every tracked directory and drops the registered
 // metadata keys from draft (which may be nil). Removal goes through the
 // scratch root opened and checked again, so it never leaves the root.

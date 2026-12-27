@@ -52,7 +52,7 @@ func (s *SpeakerDiarizer) Run(ctx context.Context, draft *storage.KnowledgeObjec
 		// Optional enrichment: the transcript stays usable without speaker
 		// labels. The error text is kept on the object so the failure stays
 		// visible downstream.
-		draft.Metadata["diarization_error"] = err.Error()
+		draft.Metadata["diarization_error"] = pipeline.HideScratch(ctx, err.Error())
 		return draft, nil //nolint:nilerr // optional provider; error preserved in diarization_error
 	}
 
