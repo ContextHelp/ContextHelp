@@ -119,12 +119,21 @@ func ForSQLiteWords(q string, anyWord bool) string {
 	return strings.Join(parts, " AND ")
 }
 
-// ForPostgresWords is ForSQLiteWords in websearch syntax.
+// ForPostgresWords is ForSQLiteWords in websearch syntax. With anyWord, a
+// code with a hyphen before a digit is also asked for as written: Postgres
+// reads "-7001" in the stored text as one signed number, which the spaced
+// tokens do not match.
 func ForPostgresWords(q string, anyWord bool) string {
-	groups := words(q)
-	parts := make([]string, 0, len(groups))
-	for _, w := range groups {
+	var parts []string
+	for _, field := range strings.Fields(q) {
+		w := Tokenize(field)
+		if len(w) == 0 {
+			continue
+		}
 		parts = append(parts, `"`+strings.Join(w, " ")+`"`)
+		if anyWord && signedNumber.MatchString(field) {
+			parts = append(parts, `"`+strings.ReplaceAll(field, `"`, "")+`"`)
+		}
 	}
 	if anyWord {
 		return strings.Join(parts, " or ")
@@ -238,6 +247,8 @@ func ForPostgresMostWords(q string) string {
 // minCodeDigits digits (E4021, SUP-4411, QX-7731-A, v2.14.3), or a numbered
 // clause with its letter (4.2(b)).
 const minCodeDigits = 3
+
+var signedNumber = regexp.MustCompile(`-\d`)
 
 var clauseShape = regexp.MustCompile(`^\d+(\.\d+)*\([a-z]{1,2}\)$`)
 
