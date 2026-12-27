@@ -372,7 +372,9 @@ file, its original. When the redaction changes the content or a summary, the
 original is deleted with it, **irreversibly**: `metadata.original_blob_key`
 and the `blob_key` and `sha256` of its artifact node go, and the file is
 removed once no other object holds it. A match only in the inbox note or the
-metadata, no match at all, or a scope of only those two keeps the original.
+metadata, no match at all, or a scope of only those two keeps the original. So
+does content that still is the file byte for byte, such as a binary capture no
+step turned into text: expire its raw content or the whole object to remove it.
 
 `PUT /api/v1/objects/{id}/expiry` takes `ttl` or `expires_at`, and
 `expiry_scope` (or `scope`). It answers `id`, `expires_at`, `expiry_scope`
