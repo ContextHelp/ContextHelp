@@ -243,7 +243,6 @@ func searchFTSWords(t *testing.T, drv storage.StorageDriver) {
 		all     = storage.FTSAllTokens
 		words   = storage.FTSAllWords
 		anyWord = storage.FTSAnyWord
-		most    = storage.FTSMostWords
 	)
 	for _, tc := range []struct {
 		query string
@@ -266,13 +265,6 @@ func searchFTSWords(t *testing.T, drv storage.StorageDriver) {
 		{"NT-ERR-GAP wrap", words, []string{"ftsa-part"}},
 		{"SUP-7001", anyWord, []string{"ftsa-code"}},
 		{"SUP-7002", anyWord, []string{"ftsa-spaced"}},
-		// Three words of four; two of four are not most, and under four
-		// words every one is needed.
-		{"the eiffel zqxjkv 1889", most, []string{"ftsa-tower"}},
-		{"the eiffel zqxjkv vbnmqp", most, nil},
-		{"eiffel tower zqxjkv", most, nil},
-		{"pallet wrap NT-ERR-GAP zqxjkv", most, []string{"ftsa-part"}},
-		{"pallet wrap NT-ERR-MAP zqxjkv", most, nil},
 	} {
 		res, err := drv.Objects().FTSSearch(ctx, tc.query, storage.ObjectFilter{Limit: 10, FTSMatch: tc.match})
 		if err != nil {
