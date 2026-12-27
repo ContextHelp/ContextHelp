@@ -31,9 +31,9 @@ While it runs, it also behaves as it did before the upgrade:
 - texts above the threshold from one source that differ only in case or
   whitespace share one blob, which holds the one stored last;
 - an expiry redaction keeps the blob of the content as it was;
-- with Postgres column encryption its sweep does not see what sealed rows
-  refer to, and deletes their content: do not run housekeeping with it on
-  such a store.
+- with Postgres column encryption it does not see what sealed rows refer
+  to: deleting or updating one object can delete content that a sealed row
+  still holds.
 
 ## Check older rows
 
@@ -105,4 +105,4 @@ WHERE raw_content LIKE 'blob://%' GROUP BY 1 HAVING count(*) > 1;
 With Postgres column encryption the sealed columns cannot be queried, so
 the report misses those rows. The server opens them when it counts a
 blob's references; while one of them cannot be opened (key provider down or
-missing), no blob is deleted and `housekeeping` warns, naming the row.
+missing), no blob is deleted.
