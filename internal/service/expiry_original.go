@@ -41,7 +41,11 @@ func originalKeysOf(obj *storage.KnowledgeObject) []string {
 // byte, stays: nothing of it was redacted.
 func dropOriginals(row *storage.KnowledgeObject, originals []string) int {
 	for _, content := range []string{row.RawContent, row.TextContent} {
-		if key, ok := row.ContentRef(content); ok && slices.Contains(originals, key) {
+		key, ok := row.ContentRef(content)
+		if !ok && content != "" {
+			key = blob.OriginalKey(content) // content held inline
+		}
+		if slices.Contains(originals, key) {
 			return 0
 		}
 	}

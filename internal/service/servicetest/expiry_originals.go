@@ -239,6 +239,23 @@ func RunExpiryOriginals(t *testing.T, drv storage.StorageDriver, db *sql.DB) {
 		c.kept(t, "orig-content", key)
 	})
 
+	t.Run("kept/file is the inline content", func(t *testing.T) {
+		const file = "a plain text file, held in the row as it was captured"
+		orig, err := blob.PutOriginal(c.ctx, drv.Blobs(), nil, file, "text/plain", "scan.png")
+		require.NoError(t, err)
+		past := c.now.Add(-time.Minute)
+		obj := &storage.KnowledgeObject{ID: "orig-inline", Type: "text", Status: storage.ObjectStatusActive,
+			RawContent: file, TextContent: file, Summaries: []string{"from " + originalMail},
+			ExpiresAt: &past, ExpiryScope: "emails", CreatedAt: c.now, UpdatedAt: c.now}
+		require.NoError(t, blob.AttachOriginal(obj, orig, file))
+		require.NoError(t, drv.Objects().Create(c.ctx, obj))
+		t.Cleanup(func() { _ = drv.Objects().Delete(c.ctx, obj.ID) })
+		res := c.sweep(t, drv, nil)
+		require.Equal(t, []string{obj.ID}, res.RedactedIDs)
+		assert.Zero(t, res.OriginalsDeleted)
+		c.kept(t, obj.ID, orig.Key)
+	})
+
 	t.Run("kept/held", func(t *testing.T) {
 		key := c.captured(t, "orig-held", mail, "emails")
 		svc := service.New(drv, nil, nil, nil, "", nil, config.Config{})
