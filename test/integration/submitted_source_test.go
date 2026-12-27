@@ -25,9 +25,11 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/contentenc"
 	grpcserver "github.com/ideacrafterslabs/ctxt/internal/server/grpc"
 	pb "github.com/ideacrafterslabs/ctxt/internal/server/grpc/pb"
+	"github.com/ideacrafterslabs/ctxt/internal/server/stack"
 	"github.com/ideacrafterslabs/ctxt/internal/service"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
+	"github.com/ideacrafterslabs/ctxt/internal/watcher"
 )
 
 // canary is text only the server's own file holds.
@@ -296,34 +298,56 @@ func TestOwnerImporterRunStillReadsItsExport(t *testing.T) {
 	}
 }
 
-// The watcher and `ctxt analyze --file` send the file's bytes: they are
-// processed, and a binary original is stored under the file's name.
-func TestWatcherAndCLICapturesProcessTheirBytes(t *testing.T) {
-	for name, tc := range map[string]struct{ source, pipeline, content, fileName string }{
-		"watcher": {"watch:generic:notes/report.docx", "doc.office", string(docxBytes(t, "watchedwords")), "report.docx"},
-		"cli":     {"file", "", "watchedwords from a local file", ""},
-	} {
-		t.Run(name, func(t *testing.T) {
-			env := startTestEnv(t)
-			defer env.stop(t)
-			id, err := env.svc.Analyze(ownerCtx(), service.AnalyzeRequest{
-				Content: tc.content, Pipeline: tc.pipeline, Source: tc.source, Type: "text",
-			})
-			require.NoError(t, err)
-			job := settled(t, env, id)
-			require.Equal(t, storage.JobCompleted, job.Status, job.Error)
-			obj, err := env.driver.Objects().Get(ownerCtx(), job.ResultID)
-			require.NoError(t, err)
-			b, err := json.Marshal(obj)
-			require.NoError(t, err)
-			if tc.fileName == "" {
-				assert.Contains(t, string(b), "watchedwords")
-				return
-			}
-			assert.Contains(t, obj.Sections[0].Content, "watchedwords")
-			original, ok := blob.OriginalOf(obj)
-			require.True(t, ok, "the original is kept")
-			assert.Equal(t, tc.fileName, original.FileName)
-		})
-	}
+// The watcher reads the file it sees and submits its bytes: they are
+// processed, and the original is stored under the file's name.
+func TestWatcherCaptureProcessesTheFilesBytes(t *testing.T) {
+	root := t.TempDir()
+	env := startTestEnv(t)
+	defer env.stop(t)
+
+	ws := env.driver.Watches()
+	mgr := watcher.NewManager(ws, watcher.StoreRecords(ws), stack.ServiceIngester(env.svc), watcher.WithInitialScan())
+	t.Cleanup(mgr.Stop)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "report.docx"), docxBytes(t, "watchedwords"), 0o600))
+	require.NoError(t, mgr.AddWatch(ownerCtx(), &storage.WatchConfig{
+		ID: "docs", Path: root, Mode: "generic", IncludePatterns: []string{"**/*.docx"},
+		DebounceMS: 100, Status: "active", CreatedAt: time.Now(), UpdatedAt: time.Now(),
+	}))
+
+	jobID := waitForWatchJob(t, env.URL, "watch:generic:report.docx", 20*time.Second)
+	job := settled(t, env, jobID)
+	assert.Equal(t, "doc.office", job.Pipeline)
+	assert.Contains(t, resultText(t, env, job), "watchedwords")
+	obj, err := env.driver.Objects().Get(ownerCtx(), job.ResultID)
+	require.NoError(t, err)
+	original, ok := blob.OriginalOf(obj)
+	require.True(t, ok, "the original is kept")
+	assert.Equal(t, "report.docx", original.FileName)
+}
+
+// `ctxt analyze --file` reads the file on the caller's machine and sends
+// what it holds. The command runs under a home of its own.
+func TestCLIAnalyzeFileProcessesTheFilesBytes(t *testing.T) {
+	bin := filepath.Join(t.TempDir(), "ctxt")
+	build := exec.Command("go", "build", "-tags", "fts5", "-buildvcs=false", "-o", bin, "./cmd/ctxt") // #nosec G204 -- fixed args; fresh temp path
+	build.Dir = filepath.Join("..", "..")
+	out, err := build.CombinedOutput()
+	require.NoError(t, err, string(out))
+
+	env := startTestEnv(t)
+	defer env.stop(t)
+	file := serverFile(t, "note.md", []byte("localwords from a file on this machine"))
+	home := t.TempDir()
+	cli := exec.Command(bin, "analyze", "--file", file, "--server", env.URL) // #nosec G204 -- built above
+	cli.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "XDG_CONFIG_HOME=" + home,
+		"XDG_DATA_HOME=" + home, "XDG_CACHE_HOME=" + home, "XDG_STATE_HOME=" + home, "CTXT_NO_CLIPBOARD=1"}
+	out, err = cli.CombinedOutput()
+	require.NoError(t, err, string(out))
+
+	jobID := waitForWatchJob(t, env.URL, "file", 20*time.Second)
+	job := settled(t, env, jobID)
+	require.Equal(t, storage.JobCompleted, job.Status, job.Error)
+	obj, err := env.driver.Objects().Get(ownerCtx(), job.ResultID)
+	require.NoError(t, err)
+	assert.Contains(t, obj.RawContent, "localwords")
 }
