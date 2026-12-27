@@ -109,8 +109,8 @@ func RunKeywordMatchesRestricted(t *testing.T, drv storage.StorageDriver) {
 	restricted := sharing.WithViewer(context.Background(), v)
 
 	for q, want := range map[string][]string{
-		"Who is handling SUP-7001 right now?":   {"seen-code", "seen-vec"},
-		"Who is handling SUP-7002 right now?":   {"seen-shared", "seen-vec"},
+		"Who is handling SUP-7001 right now?": {"seen-code", "seen-vec"},
+		"Who is handling SUP-7002 right now?": {"seen-shared", "seen-vec"},
 	} {
 		res, err := f.Svc.Find(restricted, service.FindRequest{Query: q, Limit: 50, Trace: true}, f.Sem)
 		if err != nil {

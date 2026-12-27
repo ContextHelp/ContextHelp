@@ -69,10 +69,11 @@ func anyWordPass(query string) []ftsPass {
 // the vector leg's hits, most of all across languages, so they stay with
 // ftsAll.
 func besideVectorPasses(query string) []ftsPass {
-	var passes []ftsPass
 	codes := ftsq.CodeWords(contentOf(query))
-	for _, code := range codes[:min(len(codes), maxCodeReads)] {
-		passes = append(passes, ftsPass{query: code, match: storage.FTSAnyWord, few: maxCodeHolders})
+	codes = codes[:min(len(codes), maxCodeReads)]
+	passes := make([]ftsPass, len(codes))
+	for i, code := range codes {
+		passes[i] = ftsPass{query: code, match: storage.FTSAnyWord, few: maxCodeHolders}
 	}
 	return passes
 }
