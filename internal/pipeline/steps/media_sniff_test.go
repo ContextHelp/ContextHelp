@@ -1,6 +1,7 @@
 package steps
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -40,6 +41,14 @@ func TestMediaExt(t *testing.T) {
 		"reserved bitrate": {"\xff\xfb\xf0\x00", ""},
 		"adts":             {"\xff\xf1\x50\x80", ".aac"},
 		"utf-16 text":      {"\xff\xfe<\x00M\x00", ""},
+		"zero padded mp3":  {"\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00" + frame, ".mp3"},
+		"long zero pad":    {strings.Repeat("\x00", 4096) + frame, ".mp3"},
+		"zeros then text":  {strings.Repeat("\x00", 16) + playlist, ""},
+		"zeros only":       {strings.Repeat("\x00", 64), ""},
+		"junk before mp3":  {"#EXTM3U\n" + frame, ""},
+		"rf64":             {"RF64\xff\xff\xff\xffWAVEds64", ".wav"},
+		"bw64":             {"BW64\xff\xff\xff\xffWAVEds64", ".wav"},
+		"rf64 no ds64":     {"RF64\xff\xff\xff\xffWAVEfmt ", ""},
 	} {
 		assert.Equal(t, tc.want, mediaExt(tc.data), name)
 	}

@@ -35,7 +35,7 @@ var (
 const demuxerMOV = "mov"
 
 // sniffLen is how many leading bytes tell a container by its magic.
-const sniffLen = 12
+const sniffLen = 16
 
 // SniffMedia reports which container the size bytes of r start as. Anything
 // it does not recognise is no media.
@@ -45,7 +45,9 @@ func SniffMedia(r io.ReaderAt, size int64) (MediaContainer, bool) {
 		return len(head) >= off+len(magic) && head[off:off+len(magic)] == magic
 	}
 	switch {
-	case at(0, "RIFF") && at(8, "WAVE"):
+	case at(0, "RIFF") && at(8, "WAVE"),
+		// RF64 and BW64 are WAV past 4 GiB: their ds64 chunk is first.
+		(at(0, "RF64") || at(0, "BW64")) && at(8, "WAVEds64"):
 		return containerWAV, true
 	case at(0, "RIFF") && at(8, "AVI "):
 		return containerAVI, true
@@ -59,6 +61,26 @@ func SniffMedia(r io.ReaderAt, size int64) (MediaContainer, bool) {
 		return sniffAfterID3(r, size)
 	case isISOMedia(r, size):
 		return containerMP4, true
+	}
+	return sniffPadded(r, size, 0)
+}
+
+// sniffPadded recognises FLAC or an audio frame at off, or past the zero
+// padding there. Zeros are the only prefix skipped: they also stop the
+// tools that search text for a playlist or script, which other junk would
+// not.
+func sniffPadded(r io.ReaderAt, size, off int64) (MediaContainer, bool) {
+	const maxPadding = 64 << 10
+	pad := readAt(r, off, int(min(maxPadding, size-off)))
+	for i := range len(pad) {
+		if pad[i] != 0 {
+			break
+		}
+		off++
+	}
+	head := readAt(r, off, sniffLen)
+	if len(head) >= 4 && head[:4] == "fLaC" {
+		return containerFLAC, true
 	}
 	return sniffAudioFrame(head)
 }
@@ -137,19 +159,7 @@ func sniffAfterID3(r io.ReaderAt, size int64) (MediaContainer, bool) {
 		}
 		off += length
 	}
-	const maxPadding = 64 << 10
-	pad := readAt(r, off, maxPadding)
-	for i := range len(pad) {
-		if pad[i] != 0 {
-			break
-		}
-		off++
-	}
-	head := readAt(r, off, sniffLen)
-	if len(head) >= 4 && head[:4] == "fLaC" {
-		return containerFLAC, true
-	}
-	return sniffAudioFrame(head)
+	return sniffPadded(r, size, off)
 }
 
 // sniffAudioFrame recognises a bare MPEG audio or ADTS frame header.
