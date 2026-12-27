@@ -20,7 +20,18 @@ const quotes = `"“”«»`
 type ftsPass struct {
 	query string
 	match storage.FTSMatch
+	// few, when set, is the most objects the reading may find and still
+	// count: one that finds more says nothing and adds none.
+	few int
 }
+
+// A code the query names joins the fused ranking when at most maxCodeHolders
+// objects hold it: one held by more picks out none of them. No more than
+// maxCodeReads codes of a query are looked up.
+const (
+	maxCodeHolders = 10
+	maxCodeReads   = 5
+)
 
 // contentOf is what relaxed readings search for: the query without its
 // grammar words. A quoted query is never relaxed, and one made of grammar
@@ -60,8 +71,9 @@ func anyWordPass(query string) []ftsPass {
 func besideVectorPasses(query string) []ftsPass {
 	content := contentOf(query)
 	var passes []ftsPass
-	if codes := ftsq.CodeWords(content); codes != "" {
-		passes = append(passes, ftsPass{query: codes, match: storage.FTSAnyWord})
+	codes := ftsq.CodeWords(content)
+	for _, code := range codes[:min(len(codes), maxCodeReads)] {
+		passes = append(passes, ftsPass{query: code, match: storage.FTSAnyWord, few: maxCodeHolders})
 	}
 	// Under four words, most is all, which contentPass already read.
 	if len(strings.Fields(content)) >= 4 {
@@ -118,9 +130,15 @@ func (s *Service) ftsWiden(ctx context.Context, hits ftsHits, passes []ftsPass, 
 		}
 		f := filter
 		f.FTSMatch = p.match
+		if p.few > 0 {
+			f.Limit = p.few + 1
+		}
 		more, err := s.Store(ctx).Objects().FTSSearch(ctx, p.query, f)
 		if err != nil {
 			return ftsHits{}, err
+		}
+		if p.few > 0 && len(more) > p.few {
+			continue
 		}
 		for _, o := range more {
 			if len(hits.objs) < limit && !seen[o.ID] {
