@@ -22,6 +22,10 @@ record keys. When it changes an object's content or metadata, the trigger
 clears what the row recorded, and after the next upgrade that row is read
 like one written before the column.
 
+**Do not run the previous binary's `dpkms housekeeping` after a rollback:**
+its blob sweep deletes the originals of objects whose metadata an expiry
+redacted.
+
 While it runs, it also behaves as it did before the upgrade:
 
 - texts above the threshold from one source that differ only in case or
@@ -40,6 +44,9 @@ an earlier release also shares one when it differs only in case or
 whitespace and comes from the same source, and the blob then holds only the
 version stored last. Check each pair: the content each row reads, and who
 owns it.
+
+Run it right after the first start of the upgraded binary, before any
+write: a row written since records its blobs and no longer counts as older.
 
 SQLite (`sqlite3 -readonly <database>`):
 
@@ -78,6 +85,21 @@ SELECT DISTINCT a.key AS blob_key, a.id AS older_row, b.id AS other_row
 FROM named a JOIN named b ON a.key = b.key AND a.id <> b.id
 WHERE a.older AND a.key <> ''
 ORDER BY 1, 2, 3;
+```
+
+Before the upgrade, when there is no `blob_keys` column yet, this lists the
+blobs more than one row reads as its content (SQLite):
+
+```sql
+SELECT raw_content, count(*) FROM objects
+WHERE raw_content GLOB 'blob://*' GROUP BY 1 HAVING count(*) > 1;
+```
+
+and on Postgres:
+
+```sql
+SELECT raw_content, count(*) FROM objects
+WHERE raw_content LIKE 'blob://%' GROUP BY 1 HAVING count(*) > 1;
 ```
 
 With Postgres column encryption the sealed columns cannot be queried, so
