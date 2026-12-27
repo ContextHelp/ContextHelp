@@ -327,7 +327,8 @@ content and updates the same object.
   hash and records `metadata.duplicate_of`.
 - An object that is encrypted or held, that no pipeline ever derived (an
   import, a raw or inbox capture), or whose pipeline stages items,
-  needs a fetch that is not run, or reads its source file, is refused with
+  needs a fetch that is not run, or has a PDF, office, audio or video step,
+  is refused with
   `upgrade.ErrCannotReanalyze`. See [storage](storage.md) for originals.
 - An object whose pipeline has an LLM or vision step that cannot run is
   refused the same way, naming the resource and the step. That is a step
