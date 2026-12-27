@@ -125,7 +125,7 @@ Two things stay exact:
 - A code or reference written without spaces (`QX-7731-A`, `4.2(b)`, `refresh-token`) keeps its parts together in steps 2 and 3. In step 1, as typed, the parts may be anywhere in the object.
 - A query holding double quotes or `« »` needs every word. It is not a phrase search: the words may appear in any order.
 
-In the default hybrid mode, step 3 applies only when the semantic half can't run. When it runs, full text adds one narrower step after step 2 instead: objects holding a code or reference your query names, when at most ten objects hold it. A code is a word that starts with a letter and has at least three digits (`SUP-4411`, `E4021`, `QX-7731-A`, `v2.14.3`), or a numbered clause (`4.2(b)`). Other words with digits (`2nd`, `3.5`, `24/7`, `Q3`, dates, amounts) are ordinary words. The first five codes of a query are looked up.
+In the default hybrid mode, step 3 applies only when the semantic half can't run. When it runs, full text adds one narrower step after step 2 instead: objects holding a code or reference your query names, when at most ten objects hold it. A code is a word that starts with a letter and has at least three digits (`SUP-4411`, `E4021`, `QX-7731-A`, `v2.14.3`), or a numbered clause (`4.2(b)`). Other words with digits (`2nd`, `3.5`, `24/7`, `Q3`, `2026-03-01`, amounts) are ordinary words; a period with its year (`FY2025`, `Q3-2026`) reads as a code. The first five codes of a query are looked up.
 
 Two things follow:
 
