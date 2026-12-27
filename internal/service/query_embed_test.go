@@ -32,7 +32,7 @@ func embedded(t *testing.T, log *servicetest.EmbedLog) []string {
 }
 
 // useModel makes a model named name, served like the fixture's, the default.
-func useModel(t *testing.T, ctx context.Context, f *servicetest.HybridFixture, name string) *servicetest.EmbedLog {
+func useModel(ctx context.Context, t *testing.T, f *servicetest.HybridFixture, name string) *servicetest.EmbedLog {
 	t.Helper()
 	srv, _, log := servicetest.FakeOllamaLog(t)
 	models, err := registry.ForDriver(f.Drv)
@@ -62,7 +62,7 @@ func TestSearchEmbedsTheQuestionAsItsModelExpects(t *testing.T) {
 		t.Run(c.model, func(t *testing.T) {
 			ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
 			f := servicetest.NewHybridFixture(t, storageutil.NewTestDriver(t), false)
-			log := useModel(t, ctx, f, c.model)
+			log := useModel(ctx, t, f, c.model)
 			for _, mode := range []string{service.FindModeVector, service.FindModeHybrid} {
 				_, err := f.Svc.Find(ctx, service.FindRequest{Query: question, Mode: mode}, f.Sem)
 				require.NoError(t, err)
@@ -77,7 +77,7 @@ func TestSearchEmbedsTheQuestionAsItsModelExpects(t *testing.T) {
 func TestRelatedToDraftEmbedsNoQuestionPrefix(t *testing.T) {
 	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
 	f := servicetest.NewHybridFixture(t, storageutil.NewTestDriver(t), false)
-	log := useModel(t, ctx, f, "qwen3-embedding")
+	log := useModel(ctx, t, f, "qwen3-embedding")
 	service.WithSuggestEmbedder(func(context.Context) (bool, bool) { return true, false })(f.Svc)
 
 	_, err := f.Svc.RelatedToDraft(ctx, service.RelatedRequest{
@@ -92,7 +92,7 @@ func TestRelatedToDraftEmbedsNoQuestionPrefix(t *testing.T) {
 func TestStoredContentTakesNoQueryPrefix(t *testing.T) {
 	ctx := sharing.WithViewer(context.Background(), sharing.Unrestricted)
 	f := servicetest.NewHybridFixture(t, storageutil.NewTestDriver(t), false)
-	log := useModel(t, ctx, f, "qwen3-embedding")
+	log := useModel(ctx, t, f, "qwen3-embedding")
 
 	p := f.Sem.Embedder(ctx)
 	require.NotNil(t, p)
