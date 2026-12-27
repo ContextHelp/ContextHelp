@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -50,6 +49,7 @@ func (p *FFmpegFrameProvider) ExtractFrames(ctx context.Context, src MediaSource
 	}
 	defer cleanup()
 
+	ctx = inInputDir(ctx, path)
 	// Refuses what is no media container before any tool sees it.
 	input, err := ffmpegInputArgs(path)
 	if err != nil {
@@ -159,7 +159,7 @@ func sceneCutsMS(ctx context.Context, path string, threshold float64, durationMS
 		"-vf", fmt.Sprintf("select='gt(scene,%g)',showinfo", threshold),
 		"-f", "null", "-",
 	)
-	cmd := exec.CommandContext(ctx, toolFFmpeg, args...) // #nosec G204 -- fixed tool name, args built here
+	cmd := command(inInputDir(ctx, path), toolFFmpeg, args...)
 	stderr, err := cmd.StderrPipe()
 	if err != nil {
 		return nil, fmt.Errorf("ffmpeg scene detection: %w", err)

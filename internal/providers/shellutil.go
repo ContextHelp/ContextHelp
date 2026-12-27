@@ -160,9 +160,30 @@ type RawCommandResult struct {
 	ExitCode int
 }
 
+type toolDirKey struct{}
+
+// inInputDir makes the tools RunCommand and RunCommandRaw start under ctx
+// run in the folder that holds input, which for submitted content is one
+// the server made with nothing else in it: a tool that reads a name from
+// its input then does not find files of the server's working folder. A
+// relative input leaves the working folder, as its path needs it.
+func inInputDir(ctx context.Context, input string) context.Context {
+	if !filepath.IsAbs(input) {
+		return ctx
+	}
+	return context.WithValue(ctx, toolDirKey{}, filepath.Dir(input))
+}
+
+// command is exec.CommandContext in the folder ctx names (inInputDir).
+func command(ctx context.Context, name string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- caller controls command name and args
+	cmd.Dir, _ = ctx.Value(toolDirKey{}).(string)
+	return cmd
+}
+
 // RunCommandRaw is RunCommand returning stdout as bytes.
 func RunCommandRaw(ctx context.Context, name string, args ...string) (*RawCommandResult, error) {
-	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- caller controls command name and args
+	cmd := command(ctx, name, args...)
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
@@ -196,7 +217,7 @@ func RunCommand(ctx context.Context, name string, args ...string) (*CommandResul
 		return result, nil
 	}
 
-	cmd := exec.CommandContext(ctx, name, args...) // #nosec G204 -- caller controls command name and args
+	cmd := command(ctx, name, args...)
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

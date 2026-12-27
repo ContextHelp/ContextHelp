@@ -21,6 +21,8 @@ const pdftotextTool = "pdftotext"
 func (p *PdftotextDocumentProvider) Name() string { return pdftotextTool }
 
 func (p *PdftotextDocumentProvider) ExtractPDF(ctx context.Context, pdfPath string) (*DocumentResult, error) {
+	ctx = inInputDir(ctx, pdfPath)
+
 	// Extract full text.
 	textResult, err := RunCommand(ctx, pdftotextTool, "-layout", pdfPath, "-")
 	if err != nil {
