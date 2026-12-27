@@ -511,7 +511,8 @@ func releaseReplaced(ctx context.Context, drv storage.StorageDriver, held []stri
 			continue
 		}
 		if err := blob.Release(ctx, drv, key); err != nil {
-			slog.Warn("expiry: replaced blob left for the sweep", "object_id", row.ID, "error", err)
+			slog.Warn("expiry: replaced blob left for the sweep", "object_id", row.ID)
+			slog.Debug("expiry: replaced blob not released", "object_id", row.ID, "error", err)
 		}
 	}
 }
