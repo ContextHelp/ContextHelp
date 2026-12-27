@@ -342,8 +342,8 @@ func (s renderObjects) ListPendingReminders(ctx context.Context) ([]*storage.Kno
 	return s.d.renderAll(ctx, objs)
 }
 
-func (s renderObjects) ListExpired(ctx context.Context, now time.Time, limit int) ([]*storage.KnowledgeObject, error) {
-	objs, err := s.ObjectStore.ListExpired(ctx, now, limit)
+func (s renderObjects) ListExpired(ctx context.Context, now time.Time, after storage.ExpiryCursor, limit int) ([]*storage.KnowledgeObject, error) {
+	objs, err := s.ObjectStore.ListExpired(ctx, now, after, limit)
 	if err != nil {
 		return nil, err
 	}

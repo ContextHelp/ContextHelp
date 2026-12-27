@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -31,7 +32,20 @@ type ExpirySweepResult struct {
 	// KeyUnavailable counts the objects left because a sealed set note
 	// cannot be erased while the key is down; each counts in Errors too.
 	KeyUnavailable int `json:"key_unavailable"`
-	Errors         int `json:"errors"`
+	// SealedLeft counts the encrypted objects left because their scope is
+	// within content the sweep does not read; each counts in Errors too.
+	SealedLeft int `json:"sealed_left"`
+	Errors     int `json:"errors"`
+}
+
+// DefaultExpiryExamineMax is the most rows one sweep examines.
+const DefaultExpiryExamineMax = 1000
+
+// expiryPosition is where a sweep that did not reach the end of the list
+// stopped, for the next to go on from.
+type expiryPosition struct {
+	mu    sync.Mutex
+	after storage.ExpiryCursor
 }
 
 // SetExpirySpanLocator installs an optional LLM-backed SpanLocator used for
@@ -185,84 +199,165 @@ func (s *Service) objectNoteStep(ctx context.Context, drv storage.StorageDriver,
 	return &eraseNoteStep{own: own, pages: pages}, nil
 }
 
-// SweepExpired processes up to limit objects whose expires_at <= now.
-// Objects with an empty ExpiryScope are fully erased via EraseObject.
-// Objects with a non-empty natural-language ExpiryScope are selectively
-// redacted in place and their ExpiresAt/ExpiryScope cleared. The
-// placeholder entities nothing mentions any more go once, at the end.
-// Objects under an active hold are skipped cleanly until the hold is released.
-// Objects left because the key is down (ErrSealedPageNoteUnerasable)
-// count as errors and in KeyUnavailable, logged once per sweep with
-// their count.
+// SweepExpired processes up to limit objects whose expires_at <= now, in
+// expiry order. Objects with an empty ExpiryScope are fully erased via
+// EraseObject. Objects with a non-empty natural-language ExpiryScope are
+// selectively redacted in place and their ExpiresAt/ExpiryScope cleared.
+// The placeholder entities nothing mentions any more go once, at the end.
+//
+// An object the sweep leaves in place (held, sealed, failed) does not
+// count toward limit: the sweep reads on past it. It examines at most
+// DefaultExpiryExamineMax rows, and the next sweep goes on from where a
+// sweep stopped, starting over once the list has ended. What is left is
+// counted in the result and logged once per sweep; each object at debug.
 func (s *Service) SweepExpired(ctx context.Context, now time.Time, limit int) (*ExpirySweepResult, error) {
 	if now.IsZero() {
 		now = time.Now().UTC()
 	}
 	drv := s.Store(ctx)
-	expired, err := drv.Objects().ListExpired(ctx, now.UTC(), limit)
-	if err != nil {
-		return nil, fmt.Errorf("sweep expired: list: %w", err)
+	examineMax := s.expiryExamineMax
+	if examineMax <= 0 {
+		examineMax = DefaultExpiryExamineMax
 	}
-	out := &ExpirySweepResult{
-		Checked:    len(expired),
-		DeletedIDs: []string{},
+	pageSize := limit
+	if pageSize <= 0 || pageSize > examineMax {
+		pageSize = examineMax
 	}
-	for _, obj := range expired {
-		if strings.TrimSpace(obj.ExpiryScope) == "" {
-			res, eerr := s.eraseObject(ctx, obj.ID, "ttl_expired", false)
-			if eerr != nil {
-				if errors.Is(eerr, storage.ErrObjectHeld) {
-					out.SkippedHeld++
-					slog.Debug("expiry sweep: skipping held object", "object_id", obj.ID)
-					continue
-				}
-				out.Errors++
-				if errors.Is(eerr, ErrSealedPageNoteUnerasable) {
-					out.KeyUnavailable++
-					slog.Debug("expiry sweep: object left until the key is available", "object_id", obj.ID)
-					continue
-				}
-				slog.Debug("expiry sweep: erase failed", "object_id", obj.ID, "error", eerr)
-				var left *ErasureIncompleteError
-				if !errors.As(eerr, &left) {
-					slog.Warn("expiry sweep: object not erased", "object_id", obj.ID)
-					continue
-				}
-				slog.Warn("expiry sweep: object erased, but text about it may remain", "object_id", obj.ID, "pages", left.Pages)
-			}
-			out.DeletedIDs = append(out.DeletedIDs, res.DeletedIDs...)
-			out.DerivedDeletedIDs = append(out.DerivedDeletedIDs, res.DerivedDeletedIDs...)
-			continue
-		}
 
-		if rerr := s.redactExpiredObject(ctx, obj, now.UTC()); rerr != nil {
-			if errors.Is(rerr, storage.ErrObjectHeld) {
+	s.expiryAt.mu.Lock()
+	defer s.expiryAt.mu.Unlock()
+	after := s.expiryAt.after
+	resumed := after.ID != ""
+
+	out := &ExpirySweepResult{DeletedIDs: []string{}}
+	processed, ended := 0, false
+	firstLeft := ""
+	for !ended && out.Checked < examineMax && (limit <= 0 || processed < limit) {
+		page, err := drv.Objects().ListExpired(ctx, now.UTC(), after, min(pageSize, examineMax-out.Checked))
+		if err != nil {
+			return nil, fmt.Errorf("sweep expired: list: %w", err)
+		}
+		ended = len(page) < min(pageSize, examineMax-out.Checked)
+		for _, obj := range page {
+			if limit > 0 && processed >= limit {
+				ended = false
+				break
+			}
+			// Read before the redaction clears it.
+			after = storage.ExpiryCursorOf(obj)
+			out.Checked++
+			left := out.Errors + out.SkippedHeld
+			if s.expireObject(ctx, obj, now.UTC(), out) {
+				processed++
+			}
+			if firstLeft == "" && out.Errors+out.SkippedHeld > left {
+				firstLeft = obj.ID
+			}
+		}
+	}
+	s.expiryAt.stopped(after, ended, !resumed && limit > 0 && processed >= limit)
+
+	logExpiryLeft(out, firstLeft)
+	s.sweepExpiredPlaceholders(ctx, drv, out)
+	return out, nil
+}
+
+// sweepExpiredPlaceholders removes the placeholder entities nothing
+// mentions any more, after a sweep that met objects or one that owes it.
+func (s *Service) sweepExpiredPlaceholders(ctx context.Context, drv storage.StorageDriver, out *ExpirySweepResult) {
+	if out.Checked == 0 && !s.sweepOwed.Load() {
+		return
+	}
+	_, err := sweepPlaceholders(ctx, drv)
+	s.sweepOwed.Store(err != nil)
+	if err != nil {
+		out.Errors++
+		slog.Warn("expiry sweep: placeholder entities left for the next run")
+		slog.Debug("expiry sweep: placeholder sweep failed", "error", err)
+	}
+}
+
+// stopped records where a sweep stopped. One that reached the end of the
+// list, or started at the front and filled its limit, starts at the front
+// next; one that stopped short, or went on from a stop, goes on.
+func (p *expiryPosition) stopped(after storage.ExpiryCursor, ended, filledFromFront bool) {
+	if ended || filledFromFront {
+		after = storage.ExpiryCursor{}
+	}
+	p.after = after
+}
+
+// logExpiryLeft logs one line for what a sweep left in place: a warning
+// when something failed, debug when holds alone kept objects. The sweep
+// runs every interval, and the objects are named at debug.
+func logExpiryLeft(out *ExpirySweepResult, first string) {
+	if out.SkippedHeld == 0 && out.Errors == 0 {
+		return
+	}
+	failed := out.Errors - out.KeyUnavailable - out.SealedLeft
+	attrs := []any{
+		"count", out.SkippedHeld + out.Errors, "held", out.SkippedHeld,
+		"key_unavailable", out.KeyUnavailable, "sealed", out.SealedLeft, "failed", failed,
+		"first_object_id", first,
+	}
+	level := slog.LevelDebug
+	if out.Errors > 0 {
+		level = slog.LevelWarn
+	}
+	slog.Log(context.Background(), level, "expiry sweep: expired objects left in place", attrs...)
+}
+
+// expireObject erases or redacts one expired object and reports whether it
+// did; what it leaves in place is counted in out.
+func (s *Service) expireObject(ctx context.Context, obj *storage.KnowledgeObject, now time.Time, out *ExpirySweepResult) bool {
+	if strings.TrimSpace(obj.ExpiryScope) == "" {
+		res, err := s.eraseObject(ctx, obj.ID, "ttl_expired", false)
+		if err != nil {
+			switch {
+			case errors.Is(err, storage.ErrNotFound):
+				return false // gone since it was listed
+			case errors.Is(err, storage.ErrObjectHeld):
 				out.SkippedHeld++
-				slog.Debug("expiry sweep: skipping held object for selective redaction", "object_id", obj.ID)
-				continue
+				slog.Debug("expiry sweep: skipping held object", "object_id", obj.ID)
+				return false
 			}
 			out.Errors++
-			slog.Warn("expiry sweep: selective redaction failed", "object_id", obj.ID, "scope", obj.ExpiryScope, "error", rerr)
-			continue
+			if errors.Is(err, ErrSealedPageNoteUnerasable) {
+				out.KeyUnavailable++
+				slog.Debug("expiry sweep: object left until the key is available", "object_id", obj.ID)
+				return false
+			}
+			slog.Debug("expiry sweep: erase failed", "object_id", obj.ID, "error", err)
+			var left *ErasureIncompleteError
+			if !errors.As(err, &left) {
+				return false
+			}
+			slog.Warn("expiry sweep: object erased, but text about it may remain", "object_id", obj.ID, "pages", left.Pages)
 		}
-		out.RedactedIDs = append(out.RedactedIDs, obj.ID)
+		out.DeletedIDs = append(out.DeletedIDs, res.DeletedIDs...)
+		out.DerivedDeletedIDs = append(out.DerivedDeletedIDs, res.DerivedDeletedIDs...)
+		return len(res.DeletedIDs) > 0 // none: gone since it was listed
 	}
-	if len(expired) > 0 || s.sweepOwed.Load() {
-		_, err := sweepPlaceholders(ctx, drv)
-		s.sweepOwed.Store(err != nil)
-		if err != nil {
-			out.Errors++
-			slog.Warn("expiry sweep: placeholder entities left for the next run")
-			slog.Debug("expiry sweep: placeholder sweep failed", "error", err)
+
+	scope := obj.ExpiryScope
+	if err := s.redactExpiredObject(ctx, obj, now); err != nil {
+		switch {
+		case errors.Is(err, storage.ErrNotFound):
+			return false
+		case errors.Is(err, storage.ErrObjectHeld):
+			out.SkippedHeld++
+			slog.Debug("expiry sweep: skipping held object for selective redaction", "object_id", obj.ID)
+			return false
 		}
+		out.Errors++
+		if errors.Is(err, errExpirySealed) {
+			out.SealedLeft++
+		}
+		slog.Debug("expiry sweep: selective redaction failed", "object_id", obj.ID, "scope", scope, "error", err)
+		return false
 	}
-	// One warning per sweep for what the key being down left: the
-	// sweep runs every interval, and the objects are named at debug.
-	if out.KeyUnavailable > 0 {
-		slog.Warn("expiry sweep: expired objects left until the key is available: a sealed set note cannot be erased",
-			"count", out.KeyUnavailable)
-	}
-	return out, nil
+	out.RedactedIDs = append(out.RedactedIDs, obj.ID)
+	return true
 }
 
 func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.KnowledgeObject, now time.Time) error {
@@ -287,11 +382,7 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 	if examines && obj.Encrypted {
 		return fmt.Errorf("object %s: %w", obj.ID, errExpirySealed)
 	}
-	// The blobs the row holds as it is, those only metadata names
-	// included: what it no longer holds once written is released.
-	held := blob.Keys(obj)
-	blobKey, _ := obj.Metadata[storage.ArtifactMetaBlobKey].(string)
-	blobType, hasBlobType := obj.Metadata["blob_content_type"]
+	before := heldBlobsOf(obj)
 
 	// Hydrate blob-backed RawContent before pattern redaction if needed.
 	hydrated := false
@@ -318,30 +409,11 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 	obj.Metadata[storage.ExpiryRedactedAtMeta] = now.Format(time.RFC3339)
 	obj.Metadata[storage.ExpiryRedactedScopeMeta] = scope
 
-	// The row lets go of the blob of the content as it was: redacted
-	// content gets the key of its own bytes, and content the scope left
-	// as it was gets the same one back.
-	row := obj
-	switch {
-	case plan.RawContent || examines:
-		for _, k := range []string{storage.ArtifactMetaBlobKey, "blob_original_size", "blob_content_type", pipesteps.MetaTextTruncated} {
-			delete(obj.Metadata, k)
-		}
-		if hydrated {
-			if textIsContent {
-				obj.TextContent = obj.RawContent
-			}
-			if row, err = s.storable(ctx, obj); err != nil {
-				return err
-			}
-		}
-	case obj.Encrypted && obj.OwnsBlob(blobKey):
-		// The ref is inside the sealed content, so metadata.blob_key
-		// alone names the content's blob: it stays with the content.
-		obj.Metadata[storage.ArtifactMetaBlobKey] = blobKey
-		if hasBlobType {
-			obj.Metadata["blob_content_type"] = blobType
-		}
+	row, err := s.rowWithoutOldBlob(ctx, obj, before, redactedContent{
+		touched: plan.RawContent || examines, hydrated: hydrated, textIsContent: textIsContent,
+	})
+	if err != nil {
+		return err
 	}
 
 	uctx, ev := s.announce(ctx, events.TopicObjectUpdated, "service.expiry", obj.ID, events.ObjectUpdatedPayload{
@@ -357,17 +429,7 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 	// back to it: a failure here skips neither the release nor the audit.
 	// A blob the release leaves behind is the orphan sweep's.
 	ensureErr := blob.Ensure(ctx, drv.Blobs(), row)
-	if drv.Blobs() != nil {
-		kept := blob.Keys(row)
-		for _, key := range held {
-			if slices.Contains(kept, key) {
-				continue
-			}
-			if err := blob.Release(ctx, drv, key); err != nil {
-				slog.Warn("expiry: replaced blob left for the sweep", "object_id", obj.ID, "error", err)
-			}
-		}
-	}
+	releaseReplaced(ctx, drv, before.keys, row)
 
 	if drv.AuditLog() != nil {
 		_ = drv.AuditLog().Append(ctx, &storage.AuditEntry{
@@ -387,6 +449,72 @@ func (s *Service) redactExpiredObject(ctx context.Context, obj *storage.Knowledg
 
 // errExpirySealed is why a selective expiry leaves an encrypted object.
 var errExpirySealed = errors.New("encrypted content cannot be redacted selectively: the object keeps its expiry")
+
+// heldBlobs is what a row holds before a redaction rewrites it.
+type heldBlobs struct {
+	// keys are the blobs the row holds, those only metadata names
+	// included: what it no longer holds once written is released.
+	keys []string
+	// contentKey and contentType are metadata.blob_key and its type.
+	contentKey  string
+	contentType any
+}
+
+func heldBlobsOf(obj *storage.KnowledgeObject) heldBlobs {
+	key, _ := obj.Metadata[storage.ArtifactMetaBlobKey].(string)
+	return heldBlobs{keys: blob.Keys(obj), contentKey: key, contentType: obj.Metadata["blob_content_type"]}
+}
+
+// redactedContent says what a redaction did with the content.
+type redactedContent struct {
+	touched       bool // cleared, or redacted within
+	hydrated      bool // read from its blob to be redacted
+	textIsContent bool
+}
+
+// rowWithoutOldBlob is the row to write for redacted obj. It lets go of
+// the blob of the content as it was: redacted content gets the key of its
+// own bytes, and content the scope left as it was gets the same one back.
+func (s *Service) rowWithoutOldBlob(ctx context.Context, obj *storage.KnowledgeObject, before heldBlobs, c redactedContent) (*storage.KnowledgeObject, error) {
+	if !c.touched {
+		// Sealed content holds its ref itself, so metadata.blob_key alone
+		// names its blob: it stays with the content.
+		if obj.Encrypted && obj.OwnsBlob(before.contentKey) {
+			obj.Metadata[storage.ArtifactMetaBlobKey] = before.contentKey
+			if before.contentType != nil {
+				obj.Metadata["blob_content_type"] = before.contentType
+			}
+		}
+		return obj, nil
+	}
+	for _, k := range []string{storage.ArtifactMetaBlobKey, "blob_original_size", "blob_content_type", pipesteps.MetaTextTruncated} {
+		delete(obj.Metadata, k)
+	}
+	if !c.hydrated {
+		return obj, nil
+	}
+	if c.textIsContent {
+		obj.TextContent = obj.RawContent
+	}
+	return s.storable(ctx, obj)
+}
+
+// releaseReplaced deletes each blob of held that row no longer holds and
+// no other row does. One left behind is the orphan sweep's.
+func releaseReplaced(ctx context.Context, drv storage.StorageDriver, held []string, row *storage.KnowledgeObject) {
+	if drv.Blobs() == nil {
+		return
+	}
+	kept := blob.Keys(row)
+	for _, key := range held {
+		if slices.Contains(kept, key) {
+			continue
+		}
+		if err := blob.Release(ctx, drv, key); err != nil {
+			slog.Warn("expiry: replaced blob left for the sweep", "object_id", row.ID, "error", err)
+		}
+	}
+}
 
 // hydrateForExpiry is resolveContent for a redaction that writes the row
 // back: binary content has no text, and none is made of its bytes.

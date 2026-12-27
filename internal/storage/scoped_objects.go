@@ -157,7 +157,7 @@ func (v restrictedObjects) ClearExpiry(ctx context.Context, id string) error {
 	return v.inner.ClearExpiry(ctx, id)
 }
 
-func (v restrictedObjects) ListExpired(_ context.Context, _ time.Time, _ int) ([]*KnowledgeObject, error) {
+func (v restrictedObjects) ListExpired(_ context.Context, _ time.Time, _ ExpiryCursor, _ int) ([]*KnowledgeObject, error) {
 	return nil, restrictedRead("Objects", "ListExpired")
 }
 

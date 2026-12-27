@@ -102,7 +102,7 @@ func (m *testStore) StanceCounts(_ context.Context, _ storage.ObjectFilter) (map
 func (m *testStore) StanceCountsBySQL(_ context.Context, _ string, _ []any, _ storage.ObjectFilter) (map[storage.Stance]int, error) {
 	return nil, nil
 }
-func (m *testStore) ListExpired(_ context.Context, _ time.Time, _ int) ([]*storage.KnowledgeObject, error) {
+func (m *testStore) ListExpired(_ context.Context, _ time.Time, _ storage.ExpiryCursor, _ int) ([]*storage.KnowledgeObject, error) {
 	return nil, nil
 }
 
