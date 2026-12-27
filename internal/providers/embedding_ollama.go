@@ -49,6 +49,10 @@ type OllamaEmbeddingProvider struct {
 	// localHosts are the host names the operator declares local
 	// (providers.local_hosts).
 	localHosts netloc.Hosts
+	// queryPrefix and takesQuestion are reported by QueryPrefix; Embed
+	// never adds the prefix.
+	queryPrefix   string
+	takesQuestion bool
 
 	mu         sync.Mutex
 	contextLen int // fixed by option or discovered; 0 until known
@@ -70,6 +74,18 @@ func WithOllamaEmbeddingHTTPClient(c *http.Client) OllamaEmbeddingOption {
 // (providers.local_hosts) as local when the provider prices a call.
 func WithOllamaEmbeddingLocalHosts(hosts []string) OllamaEmbeddingOption {
 	return func(p *OllamaEmbeddingProvider) { p.localHosts = hosts }
+}
+
+// WithOllamaEmbeddingQueryPrefix records that the model takes a question
+// whole, behind prefix. Embed sends its input as given: the query path adds
+// the prefix (see QueryPrefix).
+func WithOllamaEmbeddingQueryPrefix(prefix string) OllamaEmbeddingOption {
+	return func(p *OllamaEmbeddingProvider) { p.queryPrefix, p.takesQuestion = prefix, true }
+}
+
+// QueryPrefix is how the model takes a question; see providers.QueryPrefix.
+func (p *OllamaEmbeddingProvider) QueryPrefix() (string, bool) {
+	return p.queryPrefix, p.takesQuestion
 }
 
 // WithOllamaEmbeddingDimension records the expected vector dimension

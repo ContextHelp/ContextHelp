@@ -121,10 +121,11 @@ type Resolved struct {
 	APIKeyEnv string
 	Dimension int
 
-	sources    map[Field]Layer
-	fixed      map[Field]bool
-	httpClient *http.Client
-	localHosts []string
+	sources       map[Field]Layer
+	fixed         map[Field]bool
+	httpClient    *http.Client
+	localHosts    []string
+	queryPrefixes []config.QueryPrefix
 }
 
 // Explanation is one resolved setting and the layer that supplied it.
@@ -182,7 +183,8 @@ func (r *Resolver) resolve(o Overrides, m *registry.Model) (Resolved, error) {
 		return Resolved{}, err
 	}
 
-	out := Resolved{sources: map[Field]Layer{}, fixed: map[Field]bool{}, httpClient: r.HTTPClient, localHosts: r.LocalHosts}
+	out := Resolved{sources: map[Field]Layer{}, fixed: map[Field]bool{}, httpClient: r.HTTPClient,
+		localHosts: r.LocalHosts, queryPrefixes: r.Config.QueryPrefixes}
 	if m != nil {
 		out.ModelID = m.ModelID
 	}
@@ -470,12 +472,15 @@ func (r Resolved) Explain() []Explanation {
 func (r Resolved) Provider() (providers.EmbeddingProvider, error) {
 	switch r.Backend {
 	case BackendOllama:
-		return providers.NewOllamaEmbeddingProvider(
-			r.Endpoint, r.Model,
+		opts := []providers.OllamaEmbeddingOption{
 			providers.WithOllamaEmbeddingHTTPClient(r.httpClient),
 			providers.WithOllamaEmbeddingDimension(r.Dimension),
 			providers.WithOllamaEmbeddingLocalHosts(r.localHosts),
-		), nil
+		}
+		if prefix, ok := queryPrefix(r.Model, r.queryPrefixes); ok {
+			opts = append(opts, providers.WithOllamaEmbeddingQueryPrefix(prefix))
+		}
+		return providers.NewOllamaEmbeddingProvider(r.Endpoint, r.Model, opts...), nil
 	case BackendStub:
 		return providers.NewStubEmbeddingProvider(), nil
 	default:

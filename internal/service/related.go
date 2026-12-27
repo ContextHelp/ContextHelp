@@ -253,7 +253,7 @@ func (s *Service) RelatedToDraft(ctx context.Context, req RelatedRequest, sem re
 	res.Embedding = emb
 	refused := emb == SuggestModelHosted && req.NoHostedEmbedding
 	if text := relatedText(req.Title, req.Content); text != "" && emb != SuggestModelNone && !refused && len(res.Hits) < limit {
-		objs, rep, err := sem.Search(ctx, s.Store(ctx), text, storage.ObjectFilter{Limit: limit + len(res.Hits)})
+		objs, rep, err := sem.Similar(ctx, s.Store(ctx), text, storage.ObjectFilter{Limit: limit + len(res.Hits)})
 		if err != nil {
 			return nil, fmt.Errorf("related similar: %w", err)
 		}
