@@ -35,6 +35,48 @@ While it runs, it also behaves as it did before the upgrade:
   to: deleting or updating one object can delete content that a sealed row
   still holds.
 
+## Originals deleted by a selective expiry
+
+A scoped expiry that changes an object's content or a summary deletes the
+object's original file, once no other object holds it
+([ADR-076](../../decisions/ADR-076-media-text-representations.md)). There is
+no way back short of restoring a backup taken before the sweep.
+
+- The audit entry `object.expiry_redacted` carries `originals_deleted`.
+- A file that could not be deleted is logged (`expiry: replaced blob left for
+  the sweep`). On SQLite the next `dpkms housekeeping run` removes it. Postgres
+  has no blob sweep: the file stays in the blob store.
+- Objects redacted by an earlier release keep their originals, and setting the
+  same scope again finds nothing left to redact. To remove such a file, delete
+  the object. These queries list redacted objects that still keep one; a scope
+  of only the note or the metadata (`expiry_redacted_scope`) keeps it by
+  design.
+
+SQLite:
+
+```sql
+SELECT id, json_extract(metadata, '$.expiry_redacted_scope') AS scope
+FROM objects o
+WHERE json_extract(metadata, '$.expiry_redacted_at') IS NOT NULL
+  AND EXISTS (SELECT 1 FROM json_each(NULLIF(o.graph_json, ''), '$.nodes') n
+    WHERE json_extract(n.value, '$.id') = o.id || '/artifact/0'
+      AND json_extract(n.value, '$.metadata.blob_key') IS NOT NULL);
+```
+
+Postgres:
+
+```sql
+SELECT id, metadata->>'expiry_redacted_scope' AS scope
+FROM objects o
+WHERE metadata->>'expiry_redacted_at' IS NOT NULL
+  AND EXISTS (SELECT 1 FROM jsonb_array_elements(CASE WHEN jsonb_typeof(o.graph_json->'nodes') = 'array'
+      THEN o.graph_json->'nodes' ELSE '[]'::jsonb END) AS n
+    WHERE n->>'id' = o.id || '/artifact/0' AND n->'metadata'->>'blob_key' IS NOT NULL);
+```
+
+With Postgres column encryption the sealed columns cannot be queried, so this
+misses those rows.
+
 ## Check older rows
 
 A row written before the column cannot show who wrote its metadata. This

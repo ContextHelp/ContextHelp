@@ -7,6 +7,8 @@ By default, the entire object (plus derived objects/blobs) is erased when the ex
 - **Use `expire`** to add, update, or remove expiration on an already-stored object.
 - To set expiration at capture time, use `ctxt capture --ttl|--expires [--expires-scope]` ([capture.md](capture.md)) or `ctxt watch start --ttl` ([watch.md](watch.md)).
 
+**Irreversible:** when a scoped expiry redacts the content or a summary of an object captured from a file, the original file is deleted too. `expire set` warns on stderr when the object keeps one.
+
 ## Execution Profile
 
 | Subcommand | Side effect | Idempotency |

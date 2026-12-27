@@ -53,6 +53,8 @@ Source resolution: positional `<source>` → `--stdin` → clipboard fallback (`
 | `--expires <expr>` | `""` | Auto-expire at time (`RFC3339`, date, or `"in 7d"`, `"tomorrow 9am"`) |
 | `--expires-scope <nl>` | `""` | Optional natural-language scope of what to expire (e.g. `"PII and phone numbers"`, `"raw content, keep summary"`); default expires whole object |
 
+> A scoped expiry that redacts the content or a summary also deletes the captured original file, irreversibly.
+
 > Expired objects are erased or selectively redacted in place by `dpkms serve`'s background sweeper, skipping any object under an active hold ([hold.md](hold.md)). Manage expiry later via [expire.md](expire.md).
 
 ### Per-capture encryption at rest

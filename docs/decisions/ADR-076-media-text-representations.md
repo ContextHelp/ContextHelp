@@ -163,3 +163,39 @@ Representation nodes use these metadata keys. The existing keys are reused, not 
 - [ADR-070 – Pipeline and Index Versioning](ADR-070-pipeline-and-index-versioning.md)
 - [ADR-071 – Embedding Index Versioning](ADR-071-embedding-index-versioning.md)
 - [P-060 – S3-Compatible Blob Storage](../plans/P-060-s3-media-storage.md)
+
+---
+
+## Amendment 2026-12-26: a selective expiry deletes the original
+
+§3 says every original is kept. One exception: a selective expiry
+(`expiry_scope`) that changes text taken from the file deletes the file.
+
+**Rule.** The original is deleted when the redaction changed the content or
+a summary, both taken from the file, and kept when it touched only the inbox
+note or the metadata, which are written beside the capture.
+
+**Reason.** A redacted object whose original is still downloadable has not
+had anything expire: the file holds what was redacted, and the server cannot
+redact bytes of an arbitrary format.
+
+**The original stays** when nothing changed (no match, or nothing to clear),
+the scope is only the note or the metadata, the object is held, a sealed
+object is left unredacted, the object was written since the sweep listed it,
+or the file is still the object's content byte for byte.
+
+**What happens.**
+
+- The row is written first, with no `original_blob_key` and no `blob_key` or
+  `sha256` on its artifact node. The node keeps the content type, size and
+  file name. The blob is released only after that write, and only while no
+  other object holds it.
+- A blob that cannot be released is left for the orphan sweep of
+  `dpkms housekeeping run` (SQLite). Postgres has no blob sweep: it stays in
+  the store.
+- A re-analysis does not run a step that reads media on such an object. It is
+  reported as not re-runnable.
+- The deletion cannot be undone. Setting a selective expiry on an object with
+  an original answers with a warning.
+
+Copies already pushed to another instance, and backups, are not reached.

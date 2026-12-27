@@ -367,6 +367,19 @@ joins) is never read from the body. `encrypt`, `encrypt_scope`,
 An `expiry_scope` redacts within the object. Selective redaction does not touch sections, decisions, tasks, the graph or
 vectors; to remove those, expire the whole object (no scope).
 
+**Scoped expiry and originals.** An object captured from a file keeps that
+file, its original. When the redaction changes the content or a summary, the
+original is deleted with it, **irreversibly**: `metadata.original_blob_key`
+and the `blob_key` and `sha256` of its artifact node go, and the file is
+removed once no other object holds it. A match only in the inbox note or the
+metadata, no match at all, or a scope of only those two keeps the original.
+
+`PUT /api/v1/objects/{id}/expiry` takes `ttl` or `expires_at`, and
+`expiry_scope` (or `scope`). It answers `id`, `expires_at`, `expiry_scope`
+and, when the object keeps an original that the scope can delete, `warning`.
+The captures that take `expiry_scope` answer no warning, as their objects do
+not exist yet.
+
 **CORS.** A remote server sends no CORS headers and needs none: the
 extension reaches it through a host permission the user grants at
 runtime. On localhost (`Host` is `localhost`, `127.0.0.1` or `::1`) the
