@@ -27,7 +27,7 @@ ctxt watch disable <watcher>
 | Flag | Default | Purpose |
 |---|---|---|
 | `--ttl <dur>` | `""` | Auto-expire every watched capture after duration (e.g. `24h`, `7d`) |
-| `--expires-scope <nl>` | `""` | Optional natural-language description of what to expire on watched captures |
+| `--expires-scope <nl>` | `""` | Optional natural-language description of what to expire on watched captures; redacting content or a summary also deletes the captured original file, irreversibly |
 | `--encrypt` | `false` | Encrypt every watched capture at rest using configured key provider |
 | `--encrypt-scope <nl>` | `""` | Optional natural-language scope to seal on watched captures; implies `--encrypt` |
 

@@ -109,6 +109,9 @@ ctxt delete --source-key "bos://core.documents/doc_123" --tombstone
 Selective redaction does not touch sections, decisions, tasks, the graph or
 vectors; to remove those, expire the whole object (no scope).
 
+A scoped expiry that redacts the content or a summary of a captured file
+also deletes the original file. This cannot be undone.
+
 ### Encryption at Rest & Selective Capture Encryption
 
 ```bash

@@ -80,6 +80,7 @@ curl -X POST http://127.0.0.1:8080/analyze \
 PUT    /api/v1/objects/{id}/expiry   # {"ttl":"7d","expiry_scope":"pii"}
 DELETE /api/v1/objects/{id}/expiry
 # selective redaction leaves sections, decisions, tasks, graph and vectors; no scope erases the object
+# irreversible: redacting content or a summary also deletes the captured original file
 GET    /api/v1/holds
 POST   /api/v1/holds                 # {"object_id":"...","reason":"..."}
 DELETE /api/v1/holds/{hold_id}
