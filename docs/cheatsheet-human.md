@@ -106,6 +106,9 @@ ctxt hold release <hold-id>
 ctxt delete --source-key "bos://core.documents/doc_123" --tombstone
 ```
 
+Selective redaction does not touch sections, decisions, tasks, the graph or
+vectors; to remove those, expire the whole object (no scope).
+
 ### Encryption at Rest & Selective Capture Encryption
 
 ```bash

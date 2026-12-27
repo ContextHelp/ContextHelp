@@ -363,6 +363,9 @@ joins) is never read from the body. `encrypt`, `encrypt_scope`,
 `POST /capture/preview` refuses any field but `url` and `pipeline`
 (`400 BAD_REQUEST`).
 
+An `expiry_scope` redacts within the object. Selective redaction does not touch sections, decisions, tasks, the graph or
+vectors; to remove those, expire the whole object (no scope).
+
 **CORS.** A remote server sends no CORS headers and needs none: the
 extension reaches it through a host permission the user grants at
 runtime. On localhost (`Host` is `localhost`, `127.0.0.1` or `::1`) the
