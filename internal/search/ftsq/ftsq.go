@@ -120,9 +120,9 @@ func ForSQLiteWords(q string, anyWord bool) string {
 }
 
 // ForPostgresWords is ForSQLiteWords in websearch syntax. With anyWord, a
-// code with a hyphen before a digit is also asked for as written: Postgres
-// reads "-7001" in the stored text as one signed number, which the spaced
-// tokens do not match.
+// code with a hyphen or a slash before a digit is also asked for as written:
+// Postgres reads "-7001" in the stored text as one signed number and
+// "INV/2024" as one path, which the spaced tokens do not match.
 func ForPostgresWords(q string, anyWord bool) string {
 	var parts []string
 	for _, field := range strings.Fields(q) {
@@ -131,7 +131,7 @@ func ForPostgresWords(q string, anyWord bool) string {
 			continue
 		}
 		parts = append(parts, `"`+strings.Join(w, " ")+`"`)
-		if anyWord && signedNumber.MatchString(field) {
+		if anyWord && joinedNumber.MatchString(field) {
 			parts = append(parts, `"`+strings.ReplaceAll(field, `"`, "")+`"`)
 		}
 	}
@@ -146,35 +146,61 @@ func ForPostgresWords(q string, anyWord bool) string {
 // clause with its letter (4.2(b)).
 const minCodeDigits = 3
 
-var signedNumber = regexp.MustCompile(`-\d`)
+var joinedNumber = regexp.MustCompile(`[-/]\d`)
 
 var clauseShape = regexp.MustCompile(`^\d+(\.\d+)*\([a-z]{1,2}\)$`)
 
 // CodeWords are the words of q that have the shape of a code or reference,
 // each once. A word with a digit is not one for that alone: ordinals,
-// decimals, ratios, quantities, quarters, dates and amounts name no record.
+// decimals, ratios, quantities, short quarters, dates and amounts name no
+// record.
 func CodeWords(q string) []string {
 	var out []string
 	for _, w := range strings.Fields(q) {
-		core := strings.TrimRight(strings.TrimLeftFunc(w, notLetterOrDigit), ".,;:!?\"'»”")
-		if !clauseShape.MatchString(core) {
-			core = strings.TrimRightFunc(core, notLetterOrDigit)
-			first, _ := utf8.DecodeRuneInString(core)
-			digits := 0
-			for _, r := range core {
-				if unicode.IsDigit(r) {
-					digits++
-				}
+		for _, part := range codeParts(w) {
+			if core, ok := codeOf(part); ok && !slices.Contains(out, core) {
+				out = append(out, core)
 			}
-			if !unicode.IsLetter(first) || digits < minCodeDigits {
-				continue
-			}
-		}
-		if !slices.Contains(out, core) {
-			out = append(out, core)
 		}
 	}
 	return out
+}
+
+// codeParts splits w where punctuation joins a code to a word or to another
+// code (ticket:SUP-4411, SUP-4411/SUP-4412). A part that is neither belongs
+// to a code written with that punctuation (INV/2024/00123): w stays whole.
+func codeParts(w string) []string {
+	parts := strings.FieldsFunc(w, func(r rune) bool { return strings.ContainsRune("/:;,—–", r) })
+	for _, part := range parts {
+		if _, ok := codeOf(part); !ok && strings.ContainsFunc(part, unicode.IsDigit) {
+			return []string{w}
+		}
+	}
+	return parts
+}
+
+// codeOf is the code w holds, without the punctuation and the possessive
+// around it.
+func codeOf(w string) (string, bool) {
+	core := strings.TrimRight(strings.TrimLeftFunc(w, notLetterOrDigit), ".,;:!?\"'»”’")
+	for _, s := range []string{"'s", "’s", "'S", "’S"} {
+		core = strings.TrimSuffix(core, s)
+	}
+	for strings.HasSuffix(core, ")") && strings.Count(core, ")") > strings.Count(core, "(") {
+		core = strings.TrimSuffix(core, ")")
+	}
+	if clauseShape.MatchString(core) {
+		return core, true
+	}
+	core = strings.TrimRightFunc(core, notLetterOrDigit)
+	first, _ := utf8.DecodeRuneInString(core)
+	digits := 0
+	for _, r := range core {
+		if unicode.IsDigit(r) {
+			digits++
+		}
+	}
+	return core, unicode.IsLetter(first) && digits >= minCodeDigits
 }
 
 func notLetterOrDigit(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }

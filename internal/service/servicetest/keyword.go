@@ -34,6 +34,16 @@ var notCodes = []string{
 	"100km", "50k", "2026-03-01", "$1,200", "1850€", "COVID-19", "IL-6",
 }
 
+// codes are words that name a record.
+var codes = []string{"INV-2024-00123", "QX-7731-A", "E4021", "4.2(b)", "v2.14.3", "AB12CD34", "INV/2024/00777"}
+
+// The documented limits of the code reading: the most objects that may hold
+// a code, and the most codes looked up.
+const (
+	codeHolders = 10
+	codeReads   = 5
+)
+
 // RunKeywordMatches asserts, on drv (a fresh database), what full text adds
 // beside a vector leg: a code the question names when few objects hold it,
 // and nothing for a number that only looks like one.
@@ -46,13 +56,20 @@ func RunKeywordMatches(t *testing.T, drv storage.StorageDriver) {
 	for i, w := range notCodes {
 		f.Seed(t, fmt.Sprintf("noise-%02d", i), "note", "", "The "+w+" floor printer is broken.", nil)
 	}
-	for i, code := range []string{"INV-2024-00123", "QX-7731-A", "E4021", "4.2(b)", "v2.14.3", "AB12CD34"} {
+	for i, code := range codes {
 		f.Seed(t, fmt.Sprintf("code-%d", i), "note", "", "Record "+code+" was closed.", nil)
 	}
 	f.Seed(t, "rare-1", "note", "", "Ticket SUP-4411 was opened.", nil)
 	f.Seed(t, "rare-2", "note", "", "Ticket SUP-4411 was closed.", nil)
 	for i := range 30 {
 		f.Seed(t, fmt.Sprintf("common-%02d", i), "note", "", fmt.Sprintf("Stock line %d of form ISO-9001.", i), nil)
+	}
+
+	for i := range codeHolders + 1 {
+		if i < codeHolders {
+			f.Seed(t, fmt.Sprintf("ten-%02d", i), "note", "", "Form REF-5510 was filed.", nil)
+		}
+		f.Seed(t, fmt.Sprintf("eleven-%02d", i), "note", "", "Form REF-5511 was filed.", nil)
 	}
 
 	t.Run("a number that is no code adds nothing", func(t *testing.T) {
@@ -64,15 +81,31 @@ func RunKeywordMatches(t *testing.T, drv storage.StorageDriver) {
 		}
 	})
 	t.Run("a code is found", func(t *testing.T) {
-		for i, code := range []string{"INV-2024-00123", "QX-7731-A", "E4021", "4.2(b)", "v2.14.3", "AB12CD34"} {
+		for i, code := range codes {
 			q := "Who is handling " + code + " right now?"
 			want := []string{fmt.Sprintf("code-%d", i), "vec"}
 			if got := f.found(ctx, t, q); !slices.Equal(got, want) {
 				t.Errorf("%q found %v, want %v", q, got, want)
 			}
 		}
-		if got := f.found(ctx, t, "Who is handling SUP-4411 right now?"); !slices.Equal(got, []string{"rare-1", "rare-2", "vec"}) {
-			t.Errorf("a code two objects hold: found %v", got)
+		for _, q := range []string{"Who is handling SUP-4411 right now?", "What is SUP-4411's status now?"} {
+			if got := f.found(ctx, t, q); !slices.Equal(got, []string{"rare-1", "rare-2", "vec"}) {
+				t.Errorf("%q, a code two objects hold: found %v", q, got)
+			}
+		}
+	})
+	t.Run("a code counts up to its most holders", func(t *testing.T) {
+		if got := f.found(ctx, t, "Who is handling REF-5510 right now?"); len(got) != codeHolders+1 {
+			t.Errorf("held by %d: found %v, want them and the vector hit", codeHolders, got)
+		}
+		if got := f.found(ctx, t, "Who is handling REF-5511 right now?"); !slices.Equal(got, []string{"vec"}) {
+			t.Errorf("held by %d: found %v, want the vector hit alone", codeHolders+1, got)
+		}
+	})
+	t.Run("only the first codes are looked up", func(t *testing.T) {
+		got := f.found(ctx, t, "Who is handling "+strings.Join(codes[:codeReads+1], " and ")+" right now?")
+		if want := []string{"code-0", "code-1", "code-2", "code-3", "code-4", "vec"}; !slices.Equal(got, want) {
+			t.Errorf("found %v, want %v", got, want)
 		}
 	})
 	t.Run("a code many objects hold adds nothing", func(t *testing.T) {
