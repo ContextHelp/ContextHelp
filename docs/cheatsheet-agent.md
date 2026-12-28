@@ -73,14 +73,13 @@ ctxt analyze --file ./doc.md --type text --wait   # --wait blocks; returns objec
 # REST
 curl -X POST http://127.0.0.1:8080/analyze \
   -H "Content-Type: application/json" \
-  -d '{"content":"...","type":"text","ttl":"7d","expiry_scope":"emails and phone numbers"}'
+  -d '{"content":"...","type":"text","expires_at":"2027-01-31T00:00:00Z"}'
 # → {"job_id":"<id>"}
 
 # Expiry, holds & source-key erasure (REST)
-PUT    /api/v1/objects/{id}/expiry   # {"ttl":"7d","expiry_scope":"pii"}
+PUT    /api/v1/objects/{id}/expiry   # {"ttl":"7d"}
 DELETE /api/v1/objects/{id}/expiry
-# selective redaction leaves sections, decisions, tasks, graph and vectors; no scope erases the object
-# irreversible: redacting content or a summary also deletes the captured original file
+# erases the whole object; expiry_scope (part of it) is refused with 400: switched off
 GET    /api/v1/holds
 POST   /api/v1/holds                 # {"object_id":"...","reason":"..."}
 DELETE /api/v1/holds/{hold_id}

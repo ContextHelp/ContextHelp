@@ -38,7 +38,7 @@ For multi-step agent memory and deterministic-first retrieval with provenance:
   - Mentions: `@namespace.slug` (or `ctxt://` URI on `list`/`compose`); repeatable, comma- or space-separated on `capture`/`analyze`/`edit`.
   - Hints: `--hint` (repeatable, comma- or space-separated, leading `#` optional).
   - Tags: `--tagged` on `list`/`compose` supports `+required,boost,-excluded` expressions; `--tagged` on `delete` takes one literal tag.
-  - Expiry & encryption: `capture` and `watch start` support opt-in `--ttl`/`--expires`/`--expires-scope` and `--encrypt`/`--encrypt-scope` (natural-language scopes like `"PII and phone numbers"` or `"raw content, keep summary"`).
+  - Expiry & encryption: `capture` and `watch start` support opt-in `--ttl`/`--expires` and `--encrypt`/`--encrypt-scope` (natural-language encryption scopes like `"PII and phone numbers"` or `"raw content, keep summary"`).
 - **Destructive confirmation**: destructive commands require `--confirm=yes --confirm-token=<sha>` (run once or with `--dry-run` to preview and get the token).
 - **Global flags** (inherited by every subcommand; omitted from command sheets):
 

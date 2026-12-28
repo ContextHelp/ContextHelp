@@ -1,6 +1,6 @@
 # `ctxt watch`
 
-Manage passive background watchers (clipboard and configured directories), with optional automatic expiry (`--ttl`/`--expires-scope`) and encryption (`--encrypt`/`--encrypt-scope`) applied to every watched capture.
+Manage passive background watchers (clipboard and configured directories), with optional automatic expiry (`--ttl`) and encryption (`--encrypt`/`--encrypt-scope`) applied to every watched capture.
 
 ## Execution Profile
 
@@ -15,7 +15,7 @@ Manage passive background watchers (clipboard and configured directories), with 
 ## Subcommands & Flags
 
 ```bash
-ctxt watch start [--ttl <dur>] [--expires-scope <nl>] [--encrypt] [--encrypt-scope <nl>]
+ctxt watch start [--ttl <dur>] [--encrypt] [--encrypt-scope <nl>]
 ctxt watch status
 ctxt watch stop
 ctxt watch enable <watcher>
@@ -27,7 +27,7 @@ ctxt watch disable <watcher>
 | Flag | Default | Purpose |
 |---|---|---|
 | `--ttl <dur>` | `""` | Auto-expire every watched capture after duration (e.g. `24h`, `7d`) |
-| `--expires-scope <nl>` | `""` | Optional natural-language description of what to expire on watched captures; redacting content or a summary also deletes the captured original file, irreversibly |
+| `--expires-scope <nl>` | `""` | Switched off: refused. Only whole objects can expire |
 | `--encrypt` | `false` | Encrypt every watched capture at rest using configured key provider |
 | `--encrypt-scope <nl>` | `""` | Optional natural-language scope to seal on watched captures; implies `--encrypt` |
 

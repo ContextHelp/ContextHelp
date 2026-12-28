@@ -2,7 +2,7 @@
 
 Canonical verb for explicit capture (URL, file, stdin, clipboard), opt-in expiry and encryption, Chromium browser tabs/history/scheduled capture, and the ambient capture daemon (`--ambient`).
 
-- **Use `capture`** for standard ingestion, expiry (`--ttl`/`--expires`/`--expires-scope`), per-capture encryption (`--encrypt`/`--encrypt-scope`), browser tabs/history, `--inbox`, `--every`, or `--ambient`.
+- **Use `capture`** for standard ingestion, expiry (`--ttl`/`--expires`), per-capture encryption (`--encrypt`/`--encrypt-scope`), browser tabs/history, `--inbox`, `--every`, or `--ambient`.
 - **Use `analyze`** if you need `--data` (structured JSON metadata), `--language`, or `--translate` ([analyze.md](analyze.md)).
 
 ## Execution Profile
@@ -45,17 +45,15 @@ Source resolution: positional `<source>` → `--stdin` → clipboard fallback (`
 | `--source-key <key>` | `""` | External dedup key (e.g. Slack `ts`, tweet ID) |
 | `--wait` | `false` | Block until job completes |
 
-### Automatic expiration & selective redaction
+### Automatic expiration
 
 | Flag | Default | Purpose |
 |---|---|---|
 | `--ttl <dur>` | `""` | Auto-expire after duration (e.g. `30m`, `24h`, `7d`, `2w`) |
 | `--expires <expr>` | `""` | Auto-expire at time (`RFC3339`, date, or `"in 7d"`, `"tomorrow 9am"`) |
-| `--expires-scope <nl>` | `""` | Optional natural-language scope of what to expire (e.g. `"PII and phone numbers"`, `"raw content, keep summary"`); default expires whole object |
+| `--expires-scope <nl>` | `""` | Switched off: refused. Only the whole object can expire |
 
-> A scoped expiry that redacts the content or a summary also deletes the captured original file, irreversibly.
-
-> Expired objects are erased or selectively redacted in place by `dpkms serve`'s background sweeper, skipping any object under an active hold ([hold.md](hold.md)). Manage expiry later via [expire.md](expire.md).
+> Expired objects are erased by `dpkms serve`'s background sweeper, skipping any object under an active hold ([hold.md](hold.md)). Manage expiry later via [expire.md](expire.md).
 
 ### Per-capture encryption at rest
 
@@ -84,8 +82,8 @@ Source resolution: positional `<source>` → `--stdin` → clipboard fallback (`
 ## Agent Recipes
 
 ```bash
-# Capture with 7-day TTL and selective PII expiration
-ctxt capture ./call-notes.md --ttl 7d --expires-scope "emails and phone numbers" --wait --format json
+# Capture with 7-day TTL
+ctxt capture ./call-notes.md --ttl 7d --wait --format json
 
 # Capture with selective encryption at rest
 ctxt capture "Customer SSN/phone draft..." --encrypt-scope "PII and phone numbers" --wait --format json
