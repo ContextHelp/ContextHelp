@@ -8,7 +8,7 @@ import type { Stance } from '../models/captures';
 export interface Retention {
   /** RFC 3339 timestamp. */
   expires_at?: string;
-  /** What to expire at expires_at, in plain words; absent = everything. */
+  /** Switched off: the server refuses it. Everything expires at expires_at. */
   expiry_scope?: string;
   encrypt?: boolean;
   /** What to encrypt, in plain words; absent = the whole content. */

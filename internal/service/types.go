@@ -28,8 +28,8 @@ type AnalyzeRequest struct {
 	NoFanout        bool   `json:"no_fanout,omitempty"`    // skip post-ingest fan-out enrichment
 	SourceKey       string `json:"source_key,omitempty"`   // external dedup key (Slack ts, tweet ID, etc.)
 	// ExpiresAt optionally schedules automatic expiration (UTC) for the
-	// captured object. When ExpiryScope is empty the whole object is erased;
-	// when non-empty only the described data is redacted in place.
+	// captured object: the whole object is erased. A non-empty ExpiryScope
+	// (part of it) is refused (expiry.ErrPartialOff).
 	ExpiresAt   *time.Time `json:"expires_at,omitempty"`
 	ExpiryScope string     `json:"expiry_scope,omitempty"`
 	// Encrypt requests per-capture encryption at rest for this object.

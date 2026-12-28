@@ -55,13 +55,14 @@ type KnowledgeObject struct {
 	RemindAt           *time.Time `json:"remind_at,omitempty"`
 	RemindedAt         *time.Time `json:"reminded_at,omitempty"`
 	// ExpiresAt is an optional UTC timestamp after which the daemon expiry
-	// sweeper erases the object (or redacts ExpiryScope if non-empty), unless
+	// sweeper erases the object (or leaves it whole if ExpiryScope is set), unless
 	// an active hold prevents mutation/deletion. Nil means no automatic expiration.
 	ExpiresAt *time.Time `json:"expires_at,omitempty"`
 	// ExpiryScope optionally describes in natural language which data inside
 	// the object should be expired/redacted when ExpiresAt is reached (e.g.
 	// "PII and phone numbers" or "raw content, keep summary"). Empty means
-	// erase the entire object.
+	// erase the entire object. Switched off: refused when set
+	// (expiry.ErrPartialOff).
 	ExpiryScope string `json:"expiry_scope,omitempty"`
 	// Encrypted marks objects that carry per-capture field or selective-span
 	// encryption (ctxt:enc:v1:... / «ctxt:enc:v1:...»). EncryptScope records
