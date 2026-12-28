@@ -154,14 +154,13 @@ func TestSubmitCapture_SuppliedContentMatrix(t *testing.T) {
 	}
 }
 
-// Protection fields (encrypt, encrypt_scope, expires_at, expiry_scope, auth_state)
+// Protection fields (encrypt, encrypt_scope, expires_at, auth_state)
 // reach AnalyzeRequest unchanged on every kind; absent, they are zero.
 func TestSubmitCapture_ProtectionFieldsPassThrough(t *testing.T) {
 	at := time.Now().Add(48 * time.Hour).UTC().Truncate(time.Second)
 	sent := map[string]any{
 		"encrypt": true, "encrypt_scope": "PII and phone numbers",
-		"expires_at": at.Format(time.RFC3339), "expiry_scope": "raw content, keep summary",
-		"auth_state": "auth-marker-7f3",
+		"expires_at": at.Format(time.RFC3339), "auth_state": "auth-marker-7f3",
 	}
 	for _, k := range captureKinds {
 		t.Run(k.kind+" sent", func(t *testing.T) {
@@ -177,7 +176,6 @@ func TestSubmitCapture_ProtectionFieldsPassThrough(t *testing.T) {
 			assert.Equal(t, "PII and phone numbers", req.EncryptScope)
 			require.NotNil(t, req.ExpiresAt)
 			assert.True(t, at.Equal(*req.ExpiresAt))
-			assert.Equal(t, "raw content, keep summary", req.ExpiryScope)
 			assert.Equal(t, "auth-marker-7f3", req.AuthState)
 		})
 		t.Run(k.kind+" absent", func(t *testing.T) {

@@ -62,6 +62,9 @@ func (s *Service) CaptureToInbox(ctx context.Context, req InboxCaptureRequest) (
 	if err != nil {
 		return nil, err
 	}
+	if err := s.refusePartialExpiry(req.ExpiryScope); err != nil {
+		return nil, err
+	}
 	if err := storage.RefuseAuthorityLabel(ctx, storage.LabelField{Name: "source", Value: req.Source}); err != nil {
 		return nil, fmt.Errorf("capture to inbox: %w", err)
 	}

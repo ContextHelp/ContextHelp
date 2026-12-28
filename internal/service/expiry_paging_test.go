@@ -36,6 +36,10 @@ func stays(t *testing.T, drv *sqlite.Driver, kind, id string, at time.Time) {
 		require.NoError(t, drv.Objects().Update(ctx, obj))
 		return
 	}
+	if kind == "partial" {
+		expiringNote(t, drv, id, "emails", at)
+		return
+	}
 	expiringNote(t, drv, id, "", at)
 	_, err := drv.Holds().Place(ctx, &storage.ObjectHold{ID: "hold-" + id, ObjectID: id, HoldID: "hold-" + id, Source: "test", PlacedBy: "t", PlacedAt: at})
 	require.NoError(t, err)
@@ -44,7 +48,7 @@ func stays(t *testing.T, drv *sqlite.Driver, kind, id string, at time.Time) {
 // Rows a sweep leaves in place do not use up its limit: expiry goes on
 // past them.
 func TestSweepExpired_RowsLeftInPlaceDoNotFillTheBatch(t *testing.T) {
-	for _, kind := range []string{"sealed", "held"} {
+	for _, kind := range []string{"partial", "sealed", "held"} {
 		t.Run(kind, func(t *testing.T) {
 			svc, drv, _ := newEraseTestService(t)
 			ctx := ownerCtx()
@@ -54,11 +58,14 @@ func TestSweepExpired_RowsLeftInPlaceDoNotFillTheBatch(t *testing.T) {
 			}
 			expiringNote(t, drv, "due", "", now.Add(-time.Minute))
 
+			if kind == "sealed" {
+				svc.AllowPartialExpiry()
+			}
 			res, err := svc.SweepExpired(ctx, now, 3)
 			require.NoError(t, err)
 			assert.Equal(t, []string{"due"}, res.DeletedIDs)
 			assert.Equal(t, 4, res.Checked)
-			assert.Equal(t, 3, res.SkippedHeld+res.Errors)
+			assert.Equal(t, 3, res.SkippedHeld+res.Errors+res.PartialLeft)
 		})
 	}
 }

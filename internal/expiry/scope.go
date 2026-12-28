@@ -8,6 +8,19 @@ import (
 	"strings"
 )
 
+// ErrPartialOff refuses an expiry that covers part of an object: copies of
+// the expired text in what was derived from the object would remain.
+var ErrPartialOff = errors.New("expiring part of an object is switched off: copies of the text could remain " +
+	"(sections, tasks, search vectors, generated answers); set the expiry without a scope to erase the whole object")
+
+// RefusePartial is ErrPartialOff for a scope, nil without one.
+func RefusePartial(scope string) error {
+	if strings.TrimSpace(scope) == "" {
+		return nil
+	}
+	return ErrPartialOff
+}
+
 // ErrScopeUnresolved is returned when a natural-language scope does not match
 // any deterministic rule and no LLM SpanLocator is configured. Callers fail
 // closed (leaving ExpiresAt intact) rather than silently clearing expiry.

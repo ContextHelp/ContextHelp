@@ -60,6 +60,7 @@ func TestSweepExpired_MetadataScopeKeepsTextTruncated(t *testing.T) {
 	require.Equal(t, true, before.Metadata["text_content_truncated"])
 	expire(t, drv, "doc", "metadata", now)
 
+	svc.AllowPartialExpiry()
 	res, err := svc.SweepExpired(ctx, now, 10)
 	require.NoError(t, err)
 	require.Equal(t, []string{"doc"}, res.RedactedIDs)

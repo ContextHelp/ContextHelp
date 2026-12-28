@@ -48,6 +48,10 @@ func CreateWatch(svc *service.Service, mgr *watcher.Manager) http.HandlerFunc {
 			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", "expiry_scope requires expiry_ttl")
 			return
 		}
+		if err := expiry.RefusePartial(req.ExpiryScope); err != nil {
+			WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+			return
+		}
 		if req.Mode == "" {
 			req.Mode = watcher.DetectMode(req.Path)
 		}
@@ -166,6 +170,10 @@ func UpdateWatch(svc *service.Service, mgr *watcher.Manager) http.HandlerFunc {
 			cfg.ExpiryTTL = ttl
 		}
 		if patch.ExpiryScope != nil {
+			if err := expiry.RefusePartial(*patch.ExpiryScope); err != nil {
+				WriteError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
+				return
+			}
 			cfg.ExpiryScope = strings.TrimSpace(*patch.ExpiryScope)
 		}
 		if patch.Encrypt != nil {

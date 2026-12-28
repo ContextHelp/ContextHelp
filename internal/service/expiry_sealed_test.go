@@ -45,6 +45,7 @@ func TestSweepExpired_EncryptedContentIsNotStampedRedacted(t *testing.T) {
 	blobs, err := bs.List(ctx, "")
 	require.NoError(t, err)
 
+	svc.AllowPartialExpiry()
 	res, err := svc.SweepExpired(ctx, now, 100)
 	require.NoError(t, err)
 	assert.Equal(t, 1, res.Errors)
@@ -71,6 +72,7 @@ func TestSweepExpired_EncryptedContentClearedWithItsBlob(t *testing.T) {
 	key := sealedExternalized(t, svc, "sealed")
 	expire(t, drv, "sealed", "raw content, keep summary", now)
 
+	svc.AllowPartialExpiry()
 	res, err := svc.SweepExpired(ctx, now, 100)
 	require.NoError(t, err)
 	require.Equal(t, []string{"sealed"}, res.RedactedIDs)
@@ -91,6 +93,7 @@ func TestSweepExpired_MetadataScopeKeepsSealedContentBlob(t *testing.T) {
 	key := sealedExternalized(t, svc, "sealed")
 	expire(t, drv, "sealed", "metadata", now)
 
+	svc.AllowPartialExpiry()
 	res, err := svc.SweepExpired(ctx, now, 100)
 	require.NoError(t, err)
 	require.Equal(t, []string{"sealed"}, res.RedactedIDs)
@@ -118,6 +121,7 @@ func TestSweepExpired_OlderRedactedRowLetsGoOfItsBlob(t *testing.T) {
 			require.NoError(t, drv.Objects().Update(ctx, obj))
 			expire(t, drv, "older", scope, now)
 
+			svc.AllowPartialExpiry()
 			res, err := svc.SweepExpired(ctx, now, 100)
 			require.NoError(t, err)
 			require.Equal(t, []string{"older"}, res.RedactedIDs)
@@ -174,6 +178,7 @@ func TestSweepExpired_StoreFailureAfterTheWrite(t *testing.T) {
 			faults.exists = tc == "check of the new blob"
 			faults.delete = !faults.exists
 
+			svc.AllowPartialExpiry()
 			_, err := svc.SweepExpired(ctx, now, 100)
 			require.NoError(t, err)
 			entries, _, err := drv.AuditLog().List(ctx, storage.AuditFilter{ObjectID: "doc", EventType: "object.expiry_redacted"})

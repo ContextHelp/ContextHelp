@@ -123,7 +123,7 @@ func TestCapturePreview_StaysStrict(t *testing.T) {
 }
 
 // Protection fields through the route: encrypt, encrypt_scope, expires_at and
-// expiry_scope reach the job unchanged on every kind.
+// reach the job unchanged on every kind; expiry_scope is refused.
 func TestCaptureRoutes_ProtectionFieldsReachJob(t *testing.T) {
 	at := time.Now().Add(72 * time.Hour).UTC().Truncate(time.Second)
 	for _, c := range wireCaptureCases() {
@@ -133,7 +133,6 @@ func TestCaptureRoutes_ProtectionFieldsReachJob(t *testing.T) {
 			c.body["encrypt"] = true
 			c.body["encrypt_scope"] = "raw content, keep summary"
 			c.body["expires_at"] = at.Format(time.RFC3339)
-			c.body["expiry_scope"] = "raw content, keep summary"
 			c.body["auth_state"] = "auth-marker-7f3"
 			code, resp := postCapture(t, ts, c.path, c.body)
 			require.Equal(t, http.StatusAccepted, code, "%v", resp)
@@ -143,7 +142,10 @@ func TestCaptureRoutes_ProtectionFieldsReachJob(t *testing.T) {
 			assert.Equal(t, "raw content, keep summary", job.UserEncryptScope)
 			require.NotNil(t, job.UserExpiresAt)
 			assert.True(t, at.Equal(*job.UserExpiresAt))
-			assert.Equal(t, "raw content, keep summary", job.UserExpiryScope)
+
+			c.body["expiry_scope"] = "raw content, keep summary"
+			code, resp = postCapture(t, ts, c.path, c.body)
+			assert.Equal(t, http.StatusBadRequest, code, "%v", resp)
 		})
 	}
 }
