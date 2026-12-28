@@ -2611,7 +2611,8 @@ type WatchConfig struct {
 	// the given duration (e.g. "7d", "24h").
 	ExpiryTTL string `mapstructure:"expiry_ttl" yaml:"expiry_ttl"`
 	// ExpiryScope optionally describes in natural language which data to expire
-	// when ExpiryTTL elapses (empty = erase the entire object).
+	// when ExpiryTTL elapses (empty = erase the entire object). Switched off:
+	// ctxt watch start refuses a non-empty one.
 	ExpiryScope string `mapstructure:"expiry_scope" yaml:"expiry_scope"`
 	// Encrypt requests per-capture encryption for every item ingested by this watch.
 	Encrypt bool `mapstructure:"encrypt" yaml:"encrypt"`
