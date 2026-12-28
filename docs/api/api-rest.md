@@ -412,7 +412,7 @@ Allowed origins can read `X-Request-ID` and `X-Search-History`
 `/capture/selection` sends `selection` in place of `content`, and may add
 `anchor` (below); `/capture/element` sends `elements` in place of
 `content` (below). Every body also takes `auth_state`,
-`expires_at`, `expiry_scope`, `encrypt` and `encrypt_scope`, as `POST
+`expires_at`, `encrypt` and `encrypt_scope`, as `POST
 /analyze` does.
 
 #### Elements (`/capture/element`)
@@ -755,7 +755,7 @@ per list. The browser extension sends one per picked item.
   on the other capture endpoints (above). `stance` from a restricted
   principal is `403 OWNER_ONLY_FIELD`, and nothing is stored, not even
   the list object.
-- `expires_at`, `expiry_scope`, `encrypt` and `encrypt_scope` apply to
+- `expires_at`, `encrypt` and `encrypt_scope` apply to
   the item's own object only, as on the other capture endpoints: they
   seal or expire its content (body, summaries, note), and with `encrypt`
   or `encrypt_scope` its fields are not stored (above). The item's
@@ -827,7 +827,7 @@ cannot read the list it created, so a later item of that list is
 captured and linked to nothing, and the answer has no `list_id`.
 
 The list object is not covered by its items' `expires_at`,
-`expiry_scope`, `encrypt` or `encrypt_scope`: its URL, query and pages
+`encrypt` or `encrypt_scope`: its URL, query and pages
 are stored in clear and do not expire. Erasing or expiring an item
 removes the item, not the list: when its last item is gone the list
 stays, `GET /lists/{id}/items` answers `[]`, and `DELETE /objects/{id}`
@@ -841,7 +841,7 @@ An item that an object the caller sees already holds under the same
 enqueued, and the object is linked into the list (so an item collected
 from a second list belongs to both). Nothing else in the new body
 reaches the stored item: its `content`, `fields`, `hints`, `note`,
-`stance`, `expires_at`/`expiry_scope` and `encrypt`/`encrypt_scope` are
+`stance`, `expires_at` and `encrypt`/`encrypt_scope` are
 not applied, and the stored object is not reinforced. This differs from
 a keyed submission on the other capture endpoints, which updates the
 stored object; to change an item, `PATCH /objects/{id}` (stance
@@ -2278,7 +2278,7 @@ Captured content parked for a decision (`status: inbox`) before any pipeline run
 
 | Route | Scope | Does |
 |---|---|---|
-| `POST /inbox` | `write:inbox` | Captures content as an inbox item. Body: `content` (required), `type`, `source`, `inbox_note`, `hints`, `mentions`, `profile`, `stance`, `expires_at`, `expiry_scope`, `encrypt`, `encrypt_scope`. Returns 201 and the stored object. `stance` is one of `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree` (see [Stance and version](#stance-and-version)); another value is 400 `INVALID_REQUEST`, naming the allowed set |
+| `POST /inbox` | `write:inbox` | Captures content as an inbox item. Body: `content` (required), `type`, `source`, `inbox_note`, `hints`, `mentions`, `profile`, `stance`, `expires_at`, `encrypt`, `encrypt_scope`. Returns 201 and the stored object. `stance` is one of `agree`, `lean-agree`, `neutral`, `lean-disagree`, `disagree` (see [Stance and version](#stance-and-version)); another value is 400 `INVALID_REQUEST`, naming the allowed set |
 | `GET /inbox` | `read:inbox` | Lists inbox items |
 | `GET /inbox/queue` | `read:inbox` | Lists the processing queue: pending, running and failed jobs, and raw objects |
 | `POST /inbox/{id}/triage` | `process:inbox` | Makes the inbox item `active` and enqueues it. Body `{"pipeline": "<name>"}` is optional. Returns `{"job_id": "…"}` |
@@ -2293,7 +2293,7 @@ Captured content parked for a decision (`status: inbox`) before any pipeline run
 { "content": "read later", "source": "https://example.com/a", "inbox_note": "for the kickoff", "idempotency_key": "<client-generated uuid>" }
 ```
 
-Answers `201` with the stored knowledge object (`status: inbox`). `content` is required; `type`, `source`, `inbox_note`, `hints`, `mentions`, `profile`, `expires_at`, `expiry_scope`, `encrypt` and `encrypt_scope` are optional.
+Answers `201` with the stored knowledge object (`status: inbox`). `content` is required; `type`, `source`, `inbox_note`, `hints`, `mentions`, `profile`, `expires_at`, `encrypt` and `encrypt_scope` are optional.
 
 - `idempotency_key` (optional): one client-generated key per logical note (a UUID minted once, reused on retry), at most 512 bytes (over it: `400 INVALID_REQUEST`). It works as on the capture bodies. A replay carrying a key the same principal already used answers `201` with the note the first post stored, as `GET /objects/{id}` answers it to that caller now (the owner sees it as stored, triaged or discarded since included; a restricted caller sees it rendered through its current grants), whatever the replayed body holds, and stores nothing. A `stance` on a replay is still checked first (another value: `400 INVALID_REQUEST`; from a restricted principal: `403 OWNER_ONLY_FIELD`), but a valid one is not applied: the note keeps its stance and no history entry is added. Change it with `PATCH /objects/{id}`. Keys are scoped to the submitting principal, owner and restricted alike. Another principal's use of the same key is never matched or revealed; its post stores a note of its own. A restricted caller with no resolved principal gets no replay dedupe: each post stores. Keys share one namespace per principal with the capture and analyze submissions: a key the principal already spent on one of those answers `409 CONFLICT` and stores nothing. A note the caller cannot read answers the same `409 CONFLICT`, with nothing of the note and no reason: deleted, moved outside the caller's grants, grant revoked, or still in the inbox, which no restricted caller reads (a restricted caller's replay of an untriaged note answers `409`, never a second note). The key is listed on the job record: never put user data in it. A keyed note is recorded as a `completed` job of type `inbox` whose `result_id` is the note.
 
