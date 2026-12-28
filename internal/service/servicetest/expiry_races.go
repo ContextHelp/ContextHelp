@@ -101,7 +101,9 @@ func RunExpiryRaces(t *testing.T, drv storage.StorageDriver) {
 					edit(t, id)
 					written = get(t, id)
 				}}
-				res, err := service.New(racing, nil, nil, nil, "", nil, cfg).SweepExpired(ctx, now, 100)
+				svc := service.New(racing, nil, nil, nil, "", nil, cfg)
+				svc.AllowPartialExpiry()
+				res, err := svc.SweepExpired(ctx, now, 100)
 				require.NoError(t, err)
 				assert.Equal(t, 1, res.Changed)
 				assert.Zero(t, res.Errors)
@@ -124,7 +126,9 @@ func RunExpiryRaces(t *testing.T, drv storage.StorageDriver) {
 				}
 
 				// Still due, the next sweep takes it.
-				res, err = service.New(drv, nil, nil, nil, "", nil, cfg).SweepExpired(ctx, now, 100)
+				svc = service.New(drv, nil, nil, nil, "", nil, cfg)
+				svc.AllowPartialExpiry()
+				res, err = svc.SweepExpired(ctx, now, 100)
 				require.NoError(t, err)
 				due := written.ExpiresAt != nil && !written.ExpiresAt.After(now)
 				assert.Equal(t, due, len(res.DeletedIDs)+len(res.RedactedIDs) == 1, "next sweep: %+v", res)

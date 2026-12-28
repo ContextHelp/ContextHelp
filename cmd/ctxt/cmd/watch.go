@@ -123,7 +123,7 @@ func init() {
 	watchCmd.AddCommand(watchDisableCmd)
 
 	watchStartCmd.Flags().String("ttl", "", "expire every watched capture after this duration (e.g. 24h, 7d)")
-	watchStartCmd.Flags().String("expires-scope", "", "optional natural-language description of what to expire on watched captures; redacting content or a summary also deletes the original file, irreversibly")
+	watchStartCmd.Flags().String("expires-scope", "", "switched off: only the whole object can expire")
 	watchStartCmd.Flags().Bool("encrypt", false, "encrypt every watched capture at rest using the configured key provider")
 	watchStartCmd.Flags().String("encrypt-scope", "", "optional natural-language description of what to encrypt on watched captures; implies --encrypt")
 
@@ -189,6 +189,13 @@ func clipboardState() (status string, on bool) {
 }
 
 func runWatchStart(cmd *cobra.Command, _ []string) error {
+	watchExpiryScope, _ := cmd.Flags().GetString("expires-scope")
+	if watchExpiryScope == "" {
+		watchExpiryScope = cfg.Watch.ExpiryScope
+	}
+	if err := expiry.RefusePartial(watchExpiryScope); err != nil {
+		return fmt.Errorf("--expires-scope or watch.expiry_scope: %w", err)
+	}
 	out, errOut := cmd.OutOrStdout(), cmd.ErrOrStderr()
 	dirs, err := watchDirs()
 	if err != nil {
@@ -252,10 +259,6 @@ func runWatchStart(cmd *cobra.Command, _ []string) error {
 	watchTTLStr, _ := cmd.Flags().GetString("ttl")
 	if watchTTLStr == "" {
 		watchTTLStr = cfg.Watch.ExpiryTTL
-	}
-	watchExpiryScope, _ := cmd.Flags().GetString("expires-scope")
-	if watchExpiryScope == "" {
-		watchExpiryScope = cfg.Watch.ExpiryScope
 	}
 	var watchTTL time.Duration
 	if watchTTLStr != "" {

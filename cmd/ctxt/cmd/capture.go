@@ -115,7 +115,7 @@ func init() {
 	captureCmd.Flags().String("stance", "", "the owner's stance: "+storage.StanceNames())
 	captureCmd.Flags().String("expires", "", "auto-expire capture at this time (RFC3339, date, or expression like 'in 7d', 'tomorrow 9am')")
 	captureCmd.Flags().String("ttl", "", "auto-expire capture after this duration (e.g. 30m, 24h, 7d, 2w)")
-	captureCmd.Flags().String("expires-scope", "", "optional natural-language description of what to expire (e.g. 'PII and phone numbers', 'raw content, keep summary'); default expires whole object; redacting content or a summary also deletes the original file, irreversibly")
+	captureCmd.Flags().String("expires-scope", "", "switched off: only the whole object can expire")
 	captureCmd.Flags().Bool("encrypt", false, "encrypt this capture's data at rest using the configured key provider")
 	captureCmd.Flags().String("encrypt-scope", "", "optional natural-language description of which data to encrypt (e.g. 'PII and phone numbers', 'raw content, keep summary'); implies --encrypt")
 	captureCmd.Flags().Bool("wait", false, "block until job completes")
@@ -182,6 +182,9 @@ func resolveCaptureExpiry(cmd *cobra.Command, now time.Time) (*time.Time, string
 	ttlExpr, _ := cmd.Flags().GetString("ttl")
 	scope, _ := cmd.Flags().GetString("expires-scope")
 	scope = strings.TrimSpace(scope)
+	if err := expiry.RefusePartial(scope); err != nil {
+		return nil, "", err
+	}
 	switch {
 	case strings.TrimSpace(ttlExpr) != "":
 		d, err := expiry.ParseTTL(ttlExpr)

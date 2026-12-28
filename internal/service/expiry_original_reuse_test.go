@@ -20,6 +20,7 @@ func TestExpiryDeletedOriginal_ReanalyzeAndReplace(t *testing.T) {
 	ctx := ownerCtx()
 	seedOriginalObjectText(t, svc, "img-x", "mail bob@example.com today")
 	expire(t, svc.store, "img-x", "emails", time.Now().UTC())
+	svc.AllowPartialExpiry()
 	_, err := svc.SweepExpired(ctx, time.Now().UTC(), 10)
 	require.NoError(t, err)
 	want := "mail " + expiredRedactionPlaceholder + " today"

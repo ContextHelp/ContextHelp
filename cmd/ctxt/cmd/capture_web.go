@@ -252,7 +252,7 @@ func addCaptureSubmitFlags(c *cobra.Command, item bool) {
 	f.StringArray("feedback", nil, "a decision on a suggestion, kind:value=accept|dismiss (repeatable)")
 	f.String("pipeline", "", "the pipeline to run instead of the one routing picks")
 	f.String("expires", "", "auto-expire the capture at this time (RFC3339, date, or expression like 'in 7d')")
-	f.String("expires-scope", "", "what to expire, in plain words; default the whole object; redacting content or a summary also deletes the original file, irreversibly")
+	f.String("expires-scope", "", "switched off: only the whole object can expire")
 	f.Bool("encrypt", false, "encrypt the capture at rest")
 	f.String("encrypt-scope", "", "what to encrypt, in plain words; implies --encrypt")
 	f.String("auth-state-file", "", "read the opaque auth state from file F (- for stdin)")

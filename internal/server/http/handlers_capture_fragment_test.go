@@ -45,7 +45,6 @@ func TestCapture_FragmentEndpointsMapBody(t *testing.T) {
 			b := body()
 			b[tc.field] = fragmentField(tc.field, "fragment text from "+tc.name)
 			b["expires_at"] = expires.Format(time.RFC3339)
-			b["expiry_scope"] = "names"
 			code, resp = postCapture(t, ts, tc.path, b)
 			require.Equal(t, http.StatusAccepted, code, "%v", resp)
 			job, err := ts.svc.Store(ownerCtx()).Jobs().Get(ownerCtx(), resp["job_id"])
@@ -56,7 +55,6 @@ func TestCapture_FragmentEndpointsMapBody(t *testing.T) {
 			assert.Equal(t, "text.short", job.Pipeline)
 			require.NotNil(t, job.UserExpiresAt)
 			assert.True(t, expires.Equal(*job.UserExpiresAt), "UserExpiresAt = %v", job.UserExpiresAt)
-			assert.Equal(t, "names", job.UserExpiryScope)
 			stub := objectBySourceKey(t, ts, u)
 			require.NotNil(t, stub, "no page object for the URL")
 			assert.Equal(t, stub.ID, job.UserPartOf)

@@ -111,6 +111,8 @@ type Service struct {
 	// expiryLocator optionally resolves free-form natural-language
 	// expiry_scope instructions when deterministic rules do not match.
 	expiryLocator expiry.SpanLocator
+	// partialExpiry allows an expiry scope (AllowPartialExpiry); off.
+	partialExpiry bool
 	// keyProvider and encryptLocator implement opt-in per-capture / per-watch
 	// encryption (whole content or natural-language scope).
 	keyProvider    keys.Provider
@@ -687,6 +689,9 @@ func (s *Service) enqueueAnalyzeJob(ctx context.Context, t admitTicket, req Anal
 func (s *Service) prepareSubmission(ctx context.Context, req AnalyzeRequest) (AnalyzeRequest, time.Duration, error) {
 	llmTimeout, err := s.validateSubmission(req)
 	if err != nil {
+		return req, 0, err
+	}
+	if err := s.refusePartialExpiry(req.ExpiryScope); err != nil {
 		return req, 0, err
 	}
 	req, err = decodeContent(req)

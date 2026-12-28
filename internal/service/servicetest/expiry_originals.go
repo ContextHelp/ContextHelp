@@ -80,6 +80,7 @@ func (c originalCase) captured(t *testing.T, id, content, scope string, edit ...
 func (c originalCase) sweep(t *testing.T, drv storage.StorageDriver, loc spans) *service.ExpirySweepResult {
 	t.Helper()
 	svc := service.New(drv, nil, nil, nil, "", nil, config.Config{})
+	svc.AllowPartialExpiry()
 	if loc != nil {
 		svc.SetExpirySpanLocator(loc)
 	}

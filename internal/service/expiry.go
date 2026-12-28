@@ -38,6 +38,9 @@ type ExpirySweepResult struct {
 	// SealedLeft counts the encrypted objects left because their scope is
 	// within content the sweep does not read; each counts in Errors too.
 	SealedLeft int `json:"sealed_left"`
+	// PartialLeft counts the objects left whole, past their expiry, because
+	// it covers only part of them (expiry.ErrPartialOff).
+	PartialLeft int `json:"partial_left"`
 	// Changed counts the objects written between the listing and the
 	// sweep's own write: left for the next sweep, which reads them again.
 	Changed int `json:"changed"`
@@ -60,14 +63,34 @@ func (s *Service) SetExpirySpanLocator(loc expiry.SpanLocator) {
 	s.expiryLocator = loc
 }
 
-// SetObjectExpiry sets expires_at (UTC) and optional natural-language
-// expiry_scope on an existing object. Refuses held objects with ErrObjectHeld.
+// AllowPartialExpiry turns on the expiry of part of an object, for tests of
+// the redaction. No setting reaches it: the redaction does not clean what
+// was derived from the object (expiry.ErrPartialOff).
+func (s *Service) AllowPartialExpiry() { s.partialExpiry = true }
+
+// refusePartialExpiry refuses an expiry scope while partial expiry is off.
+func (s *Service) refusePartialExpiry(scope string) error {
+	if s.partialExpiry {
+		return nil
+	}
+	if err := expiry.RefusePartial(scope); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalidSubmission, err)
+	}
+	return nil
+}
+
+// SetObjectExpiry sets expires_at (UTC) on an existing object, and an
+// expiry_scope where partial expiry is on (refused otherwise). Refuses held
+// objects with ErrObjectHeld.
 func (s *Service) SetObjectExpiry(ctx context.Context, id string, at time.Time, scope string) error {
 	if strings.TrimSpace(id) == "" {
 		return fmt.Errorf("%w: object id is required", ErrInvalidSubmission)
 	}
 	if at.IsZero() {
 		return fmt.Errorf("%w: expires_at is required", ErrInvalidSubmission)
+	}
+	if err := s.refusePartialExpiry(scope); err != nil {
+		return err
 	}
 	if err := s.refuseAuthorityRecordByID(ctx, id); err != nil {
 		return err
@@ -234,8 +257,10 @@ func (s *Service) objectNoteStep(ctx context.Context, drv storage.StorageDriver,
 
 // SweepExpired processes up to limit objects whose expires_at <= now, in
 // expiry order. Objects with an empty ExpiryScope are fully erased via
-// EraseObject. Objects with a non-empty natural-language ExpiryScope are
-// selectively redacted in place and their ExpiresAt/ExpiryScope cleared.
+// EraseObject. Objects with a non-empty natural-language ExpiryScope, set
+// before partial expiry was switched off or synced from elsewhere, are left
+// whole and counted; where it is on they are selectively redacted in place
+// and their ExpiresAt/ExpiryScope cleared.
 // The placeholder entities nothing mentions any more go once, at the end.
 //
 // An object the sweep leaves in place (held, sealed, failed) does not
@@ -279,11 +304,11 @@ func (s *Service) SweepExpired(ctx context.Context, now time.Time, limit int) (*
 			// Read before the redaction clears it.
 			after = storage.ExpiryCursorOf(obj)
 			out.Checked++
-			left := out.Errors + out.SkippedHeld + out.Changed
+			left := out.left()
 			if s.expireObject(ctx, obj, now.UTC(), out) {
 				processed++
 			}
-			if firstLeft == "" && out.Errors+out.SkippedHeld+out.Changed > left {
+			if firstLeft == "" && out.left() > left {
 				firstLeft = obj.ID
 			}
 		}
@@ -326,21 +351,26 @@ func leftChanged(out *ExpirySweepResult, id string) {
 	slog.Debug("expiry sweep: object written since it was listed, left for the next sweep", "object_id", id)
 }
 
+// left counts what the sweep left in place.
+func (r *ExpirySweepResult) left() int {
+	return r.Errors + r.SkippedHeld + r.Changed + r.PartialLeft
+}
+
 // logExpiryLeft logs one line for what a sweep left in place: a warning
-// when something failed, debug when holds or writes alone kept objects. The sweep
+// when something failed or has a partial expiry, debug when holds or writes alone kept objects. The sweep
 // runs every interval, and the objects are named at debug.
 func logExpiryLeft(out *ExpirySweepResult, first string) {
-	if out.SkippedHeld == 0 && out.Errors == 0 && out.Changed == 0 {
+	if out.left() == 0 {
 		return
 	}
 	failed := out.Errors - out.KeyUnavailable - out.SealedLeft
 	attrs := []any{
-		"count", out.SkippedHeld + out.Changed + out.Errors, "held", out.SkippedHeld, "changed", out.Changed,
+		"count", out.left(), "partial", out.PartialLeft, "held", out.SkippedHeld, "changed", out.Changed,
 		"key_unavailable", out.KeyUnavailable, "sealed", out.SealedLeft, "failed", failed,
 		"first_object_id", first,
 	}
 	level := slog.LevelDebug
-	if out.Errors > 0 {
+	if out.Errors > 0 || out.PartialLeft > 0 {
 		level = slog.LevelWarn
 	}
 	slog.Log(context.Background(), level, "expiry sweep: expired objects left in place", attrs...)
@@ -381,6 +411,11 @@ func (s *Service) expireObject(ctx context.Context, obj *storage.KnowledgeObject
 		return len(res.DeletedIDs) > 0 // none: gone since it was listed
 	}
 
+	if !s.partialExpiry {
+		out.PartialLeft++
+		slog.Debug("expiry sweep: object left whole, its expiry covers part of it", "object_id", obj.ID)
+		return false
+	}
 	scope := obj.ExpiryScope
 	originals, err := s.redactExpiredObject(ctx, obj, now)
 	out.OriginalsDeleted += originals

@@ -33,6 +33,7 @@ func TestSweepExpired_ExternalizedContentKeepsNoUnredactedBlob(t *testing.T) {
 			old := storeExternalized(t, svc, "doc", tc.content)
 			expire(t, drv, "doc", tc.scope, now)
 
+			svc.AllowPartialExpiry()
 			res, err := svc.SweepExpired(ctx, now, 100)
 			require.NoError(t, err)
 			require.Equal(t, []string{"doc"}, res.RedactedIDs)
@@ -66,6 +67,7 @@ func TestSweepExpired_ExternalizedContentOtherHoldersKeepIt(t *testing.T) {
 	expire(t, drv, "shared-a", "emails", now)
 	expire(t, drv, "plain", "emails", now)
 
+	svc.AllowPartialExpiry()
 	res, err := svc.SweepExpired(ctx, now, 100)
 	require.NoError(t, err)
 	require.Len(t, res.RedactedIDs, 2)

@@ -21,17 +21,13 @@ var expireSetCmd = &cobra.Command{
 	Short: "Schedule automatic expiration for a knowledge object",
 	Long: `Schedule automatic expiration for an existing knowledge object.
 
-By default the entire object (and its derived objects/blobs) is erased when the
-expiry timestamp passes, unless an active hold prevents deletion. Pass --scope
-with a natural-language description (e.g. "PII and phone numbers" or "raw
-content, keep summary") to selectively redact only that data in place. A
-redaction that changes the content or a summary of a captured file also
-deletes the attached original file, which cannot be undone.
+The entire object (and its derived objects/blobs) is erased when the expiry
+timestamp passes, unless an active hold prevents deletion. Expiring only part
+of an object (--scope) is switched off: copies of the text could remain.
 
 Examples:
   ctxt expire set obj_123 7d
-  ctxt expire set obj_123 "2026-12-31T00:00:00Z"
-  ctxt expire set obj_123 30d --scope "raw content, keep summary"`,
+  ctxt expire set obj_123 "2026-12-31T00:00:00Z"`,
 	Args: cobra.MinimumNArgs(2),
 	RunE: runExpireSet,
 }
@@ -47,13 +43,12 @@ var expireClearCmd = &cobra.Command{
 func init() {
 	rootCmd.AddCommand(expireCmd)
 	expireCmd.AddCommand(expireSetCmd, expireClearCmd)
-	expireSetCmd.Flags().String("scope", "", "optional natural-language description of what to expire (default: entire object); redacting content or a summary also deletes the original file")
+	expireSetCmd.Flags().String("scope", "", "switched off: only the whole object can expire")
 
 	cliconv.WithSideEffect(expireSetCmd, cliconv.SideEffectWrite)
 	cliconv.WithIdempotency(expireSetCmd, cliconv.IdempotencyYes)
 	cliconv.WithExamples(expireSetCmd, []cliconv.Example{
 		{Title: "Expire an object in 7 days", Command: "ctxt expire set obj_123 7d"},
-		{Title: "Expire only PII in 30 days", Command: "ctxt expire set obj_123 30d --scope \"PII and phone numbers\""},
 	})
 	cliconv.WithNextSteps(expireSetCmd, []cliconv.NextStep{
 		{When: "after scheduling expiry", Suggest: "ctxt show <id>", Reason: "inspect the object and verify its metadata"},
@@ -80,22 +75,17 @@ func runExpireSet(cmd *cobra.Command, args []string) error {
 		return fmt.Errorf("expiry time %s must be in the future", at.Format(time.RFC3339))
 	}
 	scope, _ := cmd.Flags().GetString("scope")
+	if err := expiry.RefusePartial(scope); err != nil {
+		return err
+	}
 	client, err := newDpkmsClient(cmd, captureTimeout)
 	if err != nil {
 		return err
 	}
-	warning, err := client.SetObjectExpiry(cmdContext(cmd), id, at, strings.TrimSpace(scope))
-	if err != nil {
+	if _, err := client.SetObjectExpiry(cmdContext(cmd), id, at, ""); err != nil {
 		return err
 	}
-	if warning != "" {
-		fmt.Fprintf(cmd.ErrOrStderr(), "Warning: %s\n", warning)
-	}
-	if scope != "" {
-		fmt.Fprintf(cmd.OutOrStdout(), "Expiry set for %s at %s (scope: %s)\n", id, at.Format(time.RFC3339), scope)
-	} else {
-		fmt.Fprintf(cmd.OutOrStdout(), "Expiry set for %s at %s\n", id, at.Format(time.RFC3339))
-	}
+	fmt.Fprintf(cmd.OutOrStdout(), "Expiry set for %s at %s\n", id, at.Format(time.RFC3339))
 	return nil
 }
 

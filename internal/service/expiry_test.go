@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/ideacrafterslabs/ctxt/internal/expiry"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -125,6 +124,7 @@ func TestSweepExpired_SelectiveDeterministicScopes(t *testing.T) {
 		CreatedAt: now, UpdatedAt: now,
 	})
 
+	svc.AllowPartialExpiry()
 	res, err := svc.SweepExpired(ctx, now, 100)
 	if err != nil || len(res.RedactedIDs) != 2 || res.Errors != 0 {
 		t.Fatalf("unexpected selective sweep result: %+v, err=%v", res, err)
@@ -155,6 +155,7 @@ func TestSweepExpired_SelectiveNaturalLanguageLocator(t *testing.T) {
 	})
 
 	// Without SpanLocator, free-form NL fails closed and preserves ExpiresAt.
+	svc.AllowPartialExpiry()
 	res, err := svc.SweepExpired(ctx, now, 100)
 	if err != nil || res.Errors != 1 || len(res.RedactedIDs) != 0 {
 		t.Fatalf("expected fail-closed sweep without locator: %+v, err=%v", res, err)
@@ -176,40 +177,23 @@ func TestSweepExpired_SelectiveNaturalLanguageLocator(t *testing.T) {
 	}
 }
 
-func TestAnalyzeRawAndInbox_PersistExpiryAndScope(t *testing.T) {
+func TestAnalyzeRawAndInbox_PersistExpiry(t *testing.T) {
 	svc, drv, _ := newEraseTestService(t)
 	ctx := ownerCtx()
 	exp := time.Now().UTC().Add(48 * time.Hour).Truncate(time.Second)
 
-	id, err := svc.Analyze(ctx, AnalyzeRequest{
-		Content:     "temporary raw note",
-		Type:        "text",
-		Raw:         true,
-		ExpiresAt:   &exp,
-		ExpiryScope: "PII",
-	})
+	id, err := svc.Analyze(ctx, AnalyzeRequest{Content: "temporary raw note", Type: "text", Raw: true, ExpiresAt: &exp})
 	if err != nil {
 		t.Fatalf("Analyze raw: %v", err)
 	}
-	got, err := drv.Objects().Get(ctx, id)
-	if err != nil || got.ExpiresAt == nil || !got.ExpiresAt.Equal(exp) || got.ExpiryScope != "PII" {
-		t.Fatalf("raw object expiry = (%v, %q), err=%v", got.ExpiresAt, got.ExpiryScope, err)
-	}
-
-	inboxObj, err := svc.CaptureToInbox(ctx, InboxCaptureRequest{
-		Content:     "temporary inbox note",
-		Type:        "text",
-		ExpiresAt:   &exp,
-		ExpiryScope: "raw content, keep summary",
-	})
+	inbox, err := svc.CaptureToInbox(ctx, InboxCaptureRequest{Content: "temporary inbox note", Type: "text", ExpiresAt: &exp})
 	if err != nil {
 		t.Fatalf("CaptureToInbox: %v", err)
 	}
-	gotInbox, err := drv.Objects().Get(ctx, inboxObj.ID)
-	if err != nil || gotInbox.ExpiresAt == nil || !gotInbox.ExpiresAt.Equal(exp) || gotInbox.ExpiryScope != "raw content, keep summary" {
-		t.Fatalf("inbox object expiry = (%v, %q), err=%v", gotInbox.ExpiresAt, gotInbox.ExpiryScope, err)
+	for _, id := range []string{id, inbox.ID} {
+		got, err := drv.Objects().Get(ctx, id)
+		if err != nil || got.ExpiresAt == nil || !got.ExpiresAt.Equal(exp) || got.ExpiryScope != "" {
+			t.Fatalf("expiry of %s = (%v, %q), err=%v", id, got.ExpiresAt, got.ExpiryScope, err)
+		}
 	}
-
-	// Ensure expiry.ErrScopeUnresolved is exported and testable.
-	_ = expiry.ErrScopeUnresolved
 }
