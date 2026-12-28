@@ -51,7 +51,7 @@ Find your objective below and open the linked command sheet (strictly 1 hop from
 |---|---|---|---|
 | Edit an object's title, summary, tags, mentions, or subtype | `ctxt edit` | Direct metadata overwrite by `<id>` | [ctxt/edit.md](ctxt/edit.md) |
 | Permanently delete objects or erase by `source_key` with tombstone | `ctxt delete` | Irreversible; `--source-key --tombstone` blocks re-ingestion; needs `--confirm-token` | [ctxt/delete.md](ctxt/delete.md) |
-| Schedule or clear automatic object expiration (whole object or NL scope) | `ctxt expire` | `set <id> <time-or-ttl> [--scope "..."]`, `clear <id>` | [ctxt/expire.md](ctxt/expire.md) |
+| Schedule or clear automatic object expiration | `ctxt expire` | `set <id> <time-or-ttl>`, `clear <id>` | [ctxt/expire.md](ctxt/expire.md) |
 | Place, list, or release legal/administrative holds preventing edits/deletion | `ctxt hold` | Transactional storage-layer hold guard (`list`, `place`, `release`) | [ctxt/hold.md](ctxt/hold.md) |
 | Classify text or an object using `c12n` signals | `ctxt classify` | Classification signal probe/persister | [ctxt/classify.md](ctxt/classify.md) |
 | Re-run an AI enrichment step on an existing object | `ctxt reprocess` | `structured_metadata`, `entity_extractor`, or `tagger` | [ctxt/reprocess.md](ctxt/reprocess.md) |

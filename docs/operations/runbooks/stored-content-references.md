@@ -37,6 +37,12 @@ While it runs, it also behaves as it did before the upgrade:
 
 ## Originals deleted by a selective expiry
 
+Selective expiry is switched off: no new one can be set, and objects that have
+one are left whole and counted in a warning on every sweep (`expiry sweep:
+expired objects left in place`, `partial`). Set their expiry again without a
+scope to erase them, or clear it. What follows applies to sweeps of the
+2026-12-26 release.
+
 A scoped expiry that changes an object's content or a summary deletes the
 object's original file, once no other object holds it
 ([ADR-076](../../decisions/ADR-076-media-text-representations.md)). There is

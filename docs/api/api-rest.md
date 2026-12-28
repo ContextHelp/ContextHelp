@@ -347,9 +347,8 @@ fields: `--stance` sets `stance`, `--idempotency-key` sets
 `idempotency_key` (default: a fresh key per run), `--source-key` sets
 `source_key`, `--attach-to` sets `attach_to`, `--sitting` sets
 `sitting_id`, each `--feedback kind:value=accept|dismiss` adds an item to
-`suggestions_feedback`, `--expires` sets `expires_at`, `--expires-scope`
-sets `expiry_scope`, `--encrypt` sets `encrypt`, and `--encrypt-scope`
-sets `encrypt_scope` and `encrypt`. `capture item` takes no
+`suggestions_feedback`, `--expires` sets `expires_at`, `--encrypt` sets
+`encrypt`, and `--encrypt-scope` sets `encrypt_scope` and `encrypt`. `capture item` takes no
 `--source-key` or `--attach-to`, as the route refuses both. `ctxt capture --inbox` sends
 `idempotency_key` and `stance` to `POST /inbox`, and `ctxt capture` /
 `ctxt analyze` send `stance` (and `ctxt capture` an `idempotency_key`) to
@@ -360,27 +359,22 @@ does not take, `/analyze`'s own (`raw`, `force`, `known_hash`, `data`,
 `metadata`, ...) included; what the route decides (whether the content is
 supplied or fetched, the page an excerpt is part of, the list an item
 joins) is never read from the body. `encrypt`, `encrypt_scope`,
-`expires_at`, `expiry_scope` and `auth_state` are taken as sent.
+`expires_at` and `auth_state` are taken as sent.
 `POST /capture/preview` refuses any field but `url` and `pipeline`
 (`400 BAD_REQUEST`).
 
-An `expiry_scope` redacts within the object. Selective redaction does not touch sections, decisions, tasks, the graph or
-vectors; to remove those, expire the whole object (no scope).
+**`expiry_scope` is refused.** Expiring only part of an object is switched
+off: copies of the text could remain in what was derived from it (sections,
+tasks, vectors, generated answers). A request with a non-empty `expiry_scope`
+(or `scope`, on `PUT /objects/{id}/expiry`) is `400 INVALID_REQUEST` and stores
+nothing, on every route that takes an expiry: captures, `/analyze`, `/inbox`,
+`/watches` and `/objects/{id}/expiry`. Without a scope the whole object is
+erased. An object that already has a scope, from before or synced from
+elsewhere, is left whole past its date, and each sweep logs a warning with the
+count: set its expiry again without a scope, or clear it.
 
-**Scoped expiry and originals.** An object captured from a file keeps that
-file, its original. When the redaction changes the content or a summary, the
-original is deleted with it, **irreversibly**: `metadata.original_blob_key`
-and the `blob_key` and `sha256` of its artifact node go, and the file is
-removed once no other object holds it. A match only in the inbox note or the
-metadata, no match at all, or a scope of only those two keeps the original. So
-does content that still is the file byte for byte, such as a binary capture no
-step turned into text: expire its raw content or the whole object to remove it.
-
-`PUT /api/v1/objects/{id}/expiry` takes `ttl` or `expires_at`, and
-`expiry_scope` (or `scope`). It answers `id`, `expires_at`, `expiry_scope`
-and, when the object keeps an original that the scope can delete, `warning`.
-The captures that take `expiry_scope` answer no warning, as their objects do
-not exist yet.
+`PUT /api/v1/objects/{id}/expiry` takes `ttl` or `expires_at`, and answers
+`id`, `expires_at` and an empty `expiry_scope`.
 
 **CORS.** A remote server sends no CORS headers and needs none: the
 extension reaches it through a host permission the user grants at

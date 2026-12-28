@@ -2,12 +2,10 @@
 
 Schedule or clear automatic expiration on an existing knowledge object.
 
-By default, the entire object (plus derived objects/blobs) is erased when the expiry timestamp passes. Pass `--scope` with a natural-language description (e.g. `"PII and phone numbers"` or `"raw content, keep summary"`) to selectively redact only matching fields/spans in place.
+The entire object (plus derived objects/blobs) is erased when the expiry timestamp passes. Expiring only part of it (`--scope`) is switched off and refused: copies of the text could remain in what was derived from it.
 
 - **Use `expire`** to add, update, or remove expiration on an already-stored object.
-- To set expiration at capture time, use `ctxt capture --ttl|--expires [--expires-scope]` ([capture.md](capture.md)) or `ctxt watch start --ttl` ([watch.md](watch.md)).
-
-**Irreversible:** when a scoped expiry redacts the content or a summary of an object captured from a file, the original file is deleted too. `expire set` warns on stderr when the object keeps one.
+- To set expiration at capture time, use `ctxt capture --ttl|--expires` ([capture.md](capture.md)) or `ctxt watch start --ttl` ([watch.md](watch.md)).
 
 ## Execution Profile
 
@@ -19,7 +17,7 @@ By default, the entire object (plus derived objects/blobs) is erased when the ex
 ## Subcommands & Flags
 
 ```bash
-ctxt expire set <id> <time-or-ttl> [--scope "<natural-language-scope>"]
+ctxt expire set <id> <time-or-ttl>
 ctxt expire clear <id>
 ```
 
@@ -27,7 +25,7 @@ ctxt expire clear <id>
 
 | Flag | Subcommand | Default | Purpose |
 |---|---|---|---|
-| `--scope <nl>` | `set` | `""` (whole object) | Natural-language description of what to expire in place (e.g. `"PII and phone numbers"`, `"raw content, keep summary"`) |
+| `--scope <nl>` | `set` | `""` | Switched off: refused |
 
 ## Agent Recipes
 
@@ -35,13 +33,10 @@ ctxt expire clear <id>
 # Expire entire object in 7 days
 ctxt expire set obj_12345678 7d
 
-# Selectively redact PII in 30 days while keeping the rest of the object
-ctxt expire set obj_12345678 30d --scope "PII and phone numbers"
-
 # Schedule expiry at an exact RFC3339 timestamp
-ctxt expire set obj_12345678 "2026-12-31T00:00:00Z" --scope "raw content, keep summary"
+ctxt expire set obj_12345678 "2026-12-31T00:00:00Z"
 
-# Retain indefinitely (remove scheduled expiry and scope)
+# Retain indefinitely (remove scheduled expiry)
 ctxt expire clear obj_12345678
 ```
 

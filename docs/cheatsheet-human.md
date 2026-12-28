@@ -85,18 +85,16 @@ ctxt analyze "Pricing experiment notes" --type text \
 | `--wait` | Block until job completes; returns object ID |
 | `--raw` | Store without AI enrichment |
 | `--ttl <dur>` / `--expires <time>` | Auto-expire capture (e.g. `7d`, `24h`, RFC3339, `"next friday"`) |
-| `--expires-scope <desc>` | Natural-language subset to redact at expiry instead of deleting whole object |
 | `--encrypt` | Encrypt captured content with the configured `KeyProvider` (fails closed if unconfigured) |
 | `--encrypt-scope <desc>` | Natural-language subset to seal inline (e.g. `"emails and phone numbers"`, `"raw content, keep summary"`) |
 
 ### Expiry, Holds & Source Erasure
 
 ```bash
-# Auto-expire a capture or watch (whole object or natural-language scope)
+# Auto-expire a capture or watch (erases the whole object)
 ctxt capture "temp notes" --ttl 7d
-ctxt capture "Call alice@example.com (555-867-5309)" --ttl 30d --expires-scope "emails and phone numbers"
-ctxt watch start ./inbox --ttl 14d --expires-scope "raw content, keep summary"
-ctxt expire set <id> --ttl 7d --scope "pii"
+ctxt watch start --ttl 14d
+ctxt expire set <id> 7d
 ctxt expire clear <id>
 
 # Legal holds & source-key erasure
@@ -106,11 +104,8 @@ ctxt hold release <hold-id>
 ctxt delete --source-key "bos://core.documents/doc_123" --tombstone
 ```
 
-Selective redaction does not touch sections, decisions, tasks, the graph or
-vectors; to remove those, expire the whole object (no scope).
-
-A scoped expiry that redacts the content or a summary of a captured file
-also deletes the original file. This cannot be undone.
+Expiring only part of an object (`--expires-scope`, `--scope`) is switched
+off: copies of the text could remain in what was derived from it.
 
 ### Encryption at Rest & Selective Capture Encryption
 

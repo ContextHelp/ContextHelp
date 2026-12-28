@@ -204,3 +204,11 @@ content or the whole object.
   an original answers with a warning.
 
 Copies already pushed to another instance, and backups, are not reached.
+
+## Amendment 2026-12-27: selective expiry is switched off
+
+A selective expiry redacts the content, summaries, note and metadata, but not
+what was derived from them: sections, decisions, tasks, the graph, vectors,
+entity pages, jobs and generated answers. Setting one is refused, and an object
+that has one is left whole past its date. The redaction code stays, out of
+reach of any setting. Expiry of the whole object is unchanged.
