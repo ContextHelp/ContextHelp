@@ -372,6 +372,9 @@ func (p *WorkerPool) workerLoop(acquireCtx, jobCtx context.Context) error {
 	}
 }
 
+// noRunnerNote is the log line of a migration job this pool cannot run.
+const noRunnerNote = "this dpkms has no embedding model registry and runs no migrations; see its startup log"
+
 // runOne claims the next due job and runs it, reporting false when none
 // was due.
 func (p *WorkerPool) runOne(acquireCtx, jobCtx context.Context) bool {
@@ -380,6 +383,11 @@ func (p *WorkerPool) runOne(acquireCtx, jobCtx context.Context) bool {
 		return false
 	}
 	if h, ok := p.handlers[job.Type]; ok {
+		if job.Error == noRunnerNote { // no longer true here
+			if err := p.queue.Annotate(jobCtx, job.ID, ""); err != nil {
+				slog.Warn("jobs: annotate migration job", "job", job.ID, "err", err)
+			}
+		}
 		// Task jobs are long-running and resumable: they stop at
 		// shutdown instead of holding the drain.
 		p.runTask(acquireCtx, job, h)
@@ -390,6 +398,13 @@ func (p *WorkerPool) runOne(acquireCtx, jobCtx context.Context) bool {
 		// has, not failed on the ingest path.
 		if err := p.queue.Defer(jobCtx, job.ID, job.Claim, time.Now().Add(time.Minute)); err != nil {
 			slog.Warn("jobs: put back migration job", "job", job.ID, "err", err)
+			return true
+		}
+		if job.Error != noRunnerNote { // said once, not every minute
+			slog.Warn("jobs: embeddings migration waits: "+noRunnerNote, "job", job.ID)
+			if err := p.queue.Annotate(jobCtx, job.ID, noRunnerNote); err != nil {
+				slog.Warn("jobs: annotate migration job", "job", job.ID, "err", err)
+			}
 		}
 		return true
 	}
