@@ -294,6 +294,24 @@ With `--format json` the same report is under `diagnostics.semantic` (`status`, 
 
 With `search.fallback_to_fts: false` in ctxt's config, `find` sends `fallback_to_fts: false` and fails instead when the status isn't `ok`: dpkms answers 422 `SEMANTIC_UNAVAILABLE` and `find` exits 2. The default is `true`.
 
+## Troubleshooting
+
+### Ollama answers all-zero vectors
+
+**Symptom.** `returned an all-zero vector` for a text that fails every time, then for most other texts until the model is unloaded. Seen with `qwen3-embedding` on Ollama 0.40.25 on an Apple GPU; it did not happen on the CPU.
+
+**Cause.** A fault in the model server. There is no setting to change.
+
+**What ctxt does.** With the Ollama provider, ctxt unloads the embedding model it just called (`keep_alive: 0`), which also unloads it for other users of that Ollama. It unloads no other model.
+
+- Embedding a stored text (capture, re-analysis, `migrate`, retry): ctxt reloads and asks again, then reloads and asks with a space in front of the text. The stored text is not changed. Ollama unloads a model once it has finished the requests it is serving, so ctxt waits for that, up to 30 seconds, before it asks again. A reload takes seconds, within the 10-minute limit of the call.
+- A search question or a related-items lookup doesn't wait: it gets `provider_error` (search falls back to full text), and the model is unloaded for the next call.
+- After 3 texts in a row that stayed all zero despite the reloads, ctxt logs that and stops asking again for 10 minutes, or until the model answers with a vector. In that time it unloads the model at most once a minute. A text that stayed all zero because the model was too busy to unload does not count.
+
+A reloaded model loses a per-request `keep_alive` that kept it in memory on purpose. `OLLAMA_KEEP_ALIVE` is not affected.
+
+ctxt logs a warning when a text only embedded with the space, and when no attempt worked. A text that still fails is [retried](#when-embedding-fails-at-capture) like any failed call.
+
 ## Duplicates
 
 Duplicate detection runs in dpkms at capture time, so its settings go in `dpkms.yaml`:
