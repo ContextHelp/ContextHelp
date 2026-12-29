@@ -26,22 +26,55 @@ func (e *ZeroVectorError) Error() string {
 var embedTimeout time.Duration = llmCallTimeout
 
 // Embed calls p.Embed, for at most embedTimeout, and fails an all-zero
-// answer with a *ZeroVectorError. Whatever consumes a vector embeds through it. An empty
-// answer passes: the dimension checks of the callers judge it.
+// answer with a *ZeroVectorError. Whatever consumes a vector embeds through
+// it, or through EmbedQuestion. A model that can be unloaded is reloaded and
+// asked again first. An empty answer passes: the dimension checks of the
+// callers judge it.
 func Embed(ctx context.Context, p EmbeddingProvider, text string) ([]float32, error) {
+	return embed(ctx, p, text, false)
+}
+
+// EmbedQuestion is Embed for a caller someone is waiting on: a zero answer
+// fails at once, and the model is unloaded for the next call.
+func EmbedQuestion(ctx context.Context, p EmbeddingProvider, text string) ([]float32, error) {
+	return embed(ctx, p, text, true)
+}
+
+func embed(ctx context.Context, p EmbeddingProvider, text string, question bool) ([]float32, error) {
 	callCtx, cancel := context.WithTimeout(ctx, embedTimeout)
 	defer cancel()
-	vec, err := p.Embed(callCtx, text)
+	ask := func(text string) ([]float32, error) {
+		vec, err := p.Embed(callCtx, text)
+		if err == nil && len(vec) > 0 && !slices.ContainsFunc(vec, func(f float32) bool { return f != 0 }) {
+			return nil, &ZeroVectorError{Provider: p.Name(), Dimension: len(vec)}
+		}
+		return vec, err
+	}
+	u, canUnload := p.(unloader)
+	var gate *modelGate
+	var seen uint64
+	if canUnload {
+		gate = gateFor(u)
+		seen = gate.unloads.Load()
+	}
+	vec, err := ask(text)
+	if canUnload && zeroAnswer(err) {
+		if question {
+			gate.drop(callCtx, u, seen)
+		} else {
+			vec, err = gate.recover(callCtx, u, seen, err, text, ask)
+		}
+	}
+	if canUnload && err == nil {
+		gate.failures.Store(0)
+	}
 	if err != nil {
-		if callCtx.Err() != nil && ctx.Err() == nil {
+		if !zeroAnswer(err) && callCtx.Err() != nil && ctx.Err() == nil {
 			// Not wrapped: a deadline of ours is the provider's failure,
 			// not the caller giving up.
 			return nil, fmt.Errorf("%s gave no answer within %s: %s", p.Name(), embedTimeout, err.Error())
 		}
 		return nil, err
-	}
-	if len(vec) > 0 && !slices.ContainsFunc(vec, func(f float32) bool { return f != 0 }) {
-		return nil, &ZeroVectorError{Provider: p.Name(), Dimension: len(vec)}
 	}
 	return vec, nil
 }

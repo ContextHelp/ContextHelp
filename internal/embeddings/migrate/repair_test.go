@@ -256,7 +256,7 @@ func TestRepair_UntriedObjectIsNotGivenUp(t *testing.T) {
 		e.object(t, "good", "quokka")
 		e.queue(t, "good")
 		e.stub.AnswerBy(func(in string) string {
-			if strings.HasPrefix(in, "poison") {
+			if strings.Contains(in, "poison") {
 				return embeddingtest.AnswerZero
 			}
 			return embeddingtest.AnswerVector
@@ -312,7 +312,7 @@ func TestRepair_PoisonedObjectsDoNotStarveTheRest(t *testing.T) {
 		e.object(t, "good", "quokka")
 		e.queue(t, "good")
 		e.stub.AnswerBy(func(in string) string {
-			if strings.HasPrefix(in, "poison") {
+			if strings.Contains(in, "poison") {
 				return embeddingtest.AnswerZero
 			}
 			return embeddingtest.AnswerVector
@@ -372,7 +372,7 @@ func TestRepair_MaskedVariant(t *testing.T) {
 			t.Fatal(err)
 		}
 		e.stub.AnswerBy(func(in string) string {
-			if in == "Sarah leads ops" {
+			if strings.TrimSpace(in) == "Sarah leads ops" {
 				return embeddingtest.AnswerZero
 			}
 			return embeddingtest.AnswerVector

@@ -2,6 +2,7 @@ package migrate_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings"
@@ -58,6 +59,42 @@ func TestQuestion_ZeroVectorFallsBack(t *testing.T) {
 		}
 		if rep.Status != retrieval.SemanticProviderError {
 			t.Fatalf("status %q (%s), want %q", rep.Status, rep.Notice, retrieval.SemanticProviderError)
+		}
+		// A question asks once: it does not wait for the model to reload.
+		asked := 0
+		for _, in := range e.stub.Inputs() {
+			if strings.Contains(in, "numbat") && !strings.Contains(in, "sightings") {
+				asked++
+			}
+		}
+		if asked != 1 {
+			t.Fatalf("question asked %d times, want 1: %q", asked, e.stub.Inputs())
+		}
+	})
+}
+
+// A text that only embeds behind a space is migrated, and leaves the model
+// working for the next object.
+func TestRun_TextThatSpoilsTheModel(t *testing.T) {
+	forEachBackend(t, func(t *testing.T, drv storage.StorageDriver) {
+		e := newStubEnv(t, drv)
+		e.object(t, "obj-1", "import os")
+		e.object(t, "obj-2", "numbat sightings")
+		e.stub.SpoilBy(func(in string) bool { return strings.HasPrefix(in, "import") })
+
+		res, err := e.runner().Run(context.Background(), "job", migrate.Request{ModelID: stubID})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Embedded != 2 || res.Failed != 0 {
+			t.Fatalf("embedded %d failed %d, want 2 and 0", res.Embedded, res.Failed)
+		}
+		rows := e.rows(t, "obj-1")
+		if len(rows) != 1 || strings.HasPrefix(rows[0].Text, " ") {
+			t.Fatalf("rows %+v, want one holding the text as stored", rows)
+		}
+		if e.stub.Spoiled() {
+			t.Fatal("the model is left spoiled")
 		}
 	})
 }
