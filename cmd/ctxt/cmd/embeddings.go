@@ -11,6 +11,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/cli/cliconv"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings"
+	"github.com/ideacrafterslabs/ctxt/internal/embeddings/migrate"
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings/registry"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
@@ -217,15 +218,22 @@ type embeddingsListItem struct {
 	RegisteredAt string  `json:"registered_at"`
 	DeprecatedAt *string `json:"deprecated_at"`
 	Coverage     float64 `json:"coverage"`
+	// Waiting is the number of objects whose embedding failed and is
+	// queued to be tried again.
+	Waiting int `json:"waiting"`
 }
 
 func runEmbeddingsList(cmd *cobra.Command, _ []string) error {
-	r, cleanup, err := newEmbeddingsRegistry(cmd)
+	r, driver, cleanup, err := openEmbeddingsBackend(cmd)
 	if err != nil {
 		return err
 	}
 	defer cleanup()
 
+	waiting, err := migrate.Waiting(cmdContext(cmd), driver.Jobs())
+	if err != nil {
+		return fmt.Errorf("list embedding models: %w", err)
+	}
 	models, err := r.ListWithCoverage(cmdContext(cmd))
 	if err != nil {
 		return fmt.Errorf("list embedding models: %w", err)
@@ -240,6 +248,7 @@ func runEmbeddingsList(cmd *cobra.Command, _ []string) error {
 			IsDefault:    m.IsDefault,
 			RegisteredAt: m.RegisteredAt.Format("2006-01-02T15:04:05Z07:00"),
 			Coverage:     m.Coverage,
+			Waiting:      waiting[m.ModelID],
 		}
 		if m.DeprecatedAt != nil {
 			ts := m.DeprecatedAt.Format("2006-01-02T15:04:05Z07:00")
@@ -256,7 +265,7 @@ func runEmbeddingsList(cmd *cobra.Command, _ []string) error {
 		fmt.Fprintln(cmd.OutOrStdout(), "No embedding models registered.")
 		return nil
 	}
-	headers := []string{"Model ID", "Provider", "Dim", "Default", "Coverage", "Registered", "Deprecated"}
+	headers := []string{"Model ID", "Provider", "Dim", "Default", "Coverage", "Waiting", "Registered", "Deprecated"}
 	rows := make([][]string, 0, len(out))
 	for _, m := range out {
 		def := ""
@@ -273,6 +282,7 @@ func runEmbeddingsList(cmd *cobra.Command, _ []string) error {
 			fmt.Sprintf("%d", m.Dimension),
 			def,
 			fmt.Sprintf("%.2f", m.Coverage),
+			fmt.Sprintf("%d", m.Waiting),
 			m.RegisteredAt,
 			dep,
 		})
@@ -564,7 +574,7 @@ func expectedDimension(res embeddings.Resolved) (int, string) {
 // probeEmbeddingDimension embeds the fixed probe text and returns the
 // vector length. Errors name the endpoint and a fix.
 func probeEmbeddingDimension(ctx context.Context, p providers.EmbeddingProvider, mc embeddings.ModelConfig) (int, error) {
-	vec, err := p.Embed(ctx, embeddingsRegisterProbeText)
+	vec, err := providers.Embed(ctx, p, embeddingsRegisterProbeText)
 	if err != nil {
 		return 0, fmt.Errorf("probe %s model %q at %s failed: %w; nothing was registered. %s",
 			mc.Backend, mc.Model, config.RedactDSN(mc.Endpoint), config.RedactURLError(err), probeFixHint(mc))

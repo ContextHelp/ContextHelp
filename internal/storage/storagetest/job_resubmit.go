@@ -27,6 +27,7 @@ func JobResubmitConformance(t *testing.T, drv storage.StorageDriver) {
 		checkFindByKey(t, mk, find, s.now, "rk", "", "r1", storage.JobRunning)
 	})
 	t.Run("replace pending payload", func(t *testing.T) { resubmitReplacePending(t, s) })
+	t.Run("swap pending payload", func(t *testing.T) { resubmitSwapPending(t, s) })
 	t.Run("amend", func(t *testing.T) { resubmitAmend(t, s) })
 	t.Run("complete amended", func(t *testing.T) { resubmitCompleteAmended(t, s) })
 	t.Run("set dedup key", func(t *testing.T) { resubmitSetDedupKey(t, s) })
@@ -101,6 +102,28 @@ func resubmitReplacePending(t *testing.T, s *resubmitSuite) {
 	}
 	if j, _ := s.jobs.Get(s.ctx, "rp-running"); j.Payload != "p" {
 		t.Errorf("running payload changed to %q", j.Payload)
+	}
+}
+
+// A swap lands only on a pending job still holding the payload it names.
+func resubmitSwapPending(t *testing.T, s *resubmitSuite) {
+	s.mk(t, "sw-pending", "", "", storage.JobPending, s.now, nil)
+	s.mk(t, "sw-running", "", "", storage.JobRunning, s.now, nil)
+	later := s.now.Add(time.Hour).Truncate(time.Second)
+	swap := func(id, old, payload string, at *time.Time, want bool) {
+		t.Helper()
+		ok, err := s.jobs.SwapPendingPayload(s.ctx, id, old, payload, at)
+		if err != nil || ok != want {
+			t.Fatalf("swap %s over %q = %v, %v; want %v", id, old, ok, err, want)
+		}
+	}
+	swap("sw-pending", "p", "second", &later, true)
+	swap("sw-pending", "p", "stale", nil, false)
+	swap("sw-pending", "second", "third", nil, true)
+	swap("sw-running", "p", "second", nil, false)
+	j, err := s.jobs.Get(s.ctx, "sw-pending")
+	if err != nil || j.Payload != "third" || j.RunAfter == nil || !j.RunAfter.Equal(later) {
+		t.Fatalf("job = %+v, %v; want third, run after %s", j, err, later)
 	}
 }
 

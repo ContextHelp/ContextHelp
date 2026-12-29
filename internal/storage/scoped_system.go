@@ -75,6 +75,10 @@ func (v restrictedJobs) ReplacePendingPayload(_ context.Context, _, _, _, _ stri
 	return false, restrictedWrite("Jobs", "ReplacePendingPayload")
 }
 
+func (v restrictedJobs) SwapPendingPayload(_ context.Context, _, _, _ string, _ *time.Time) (bool, error) {
+	return false, restrictedWrite("Jobs", "SwapPendingPayload")
+}
+
 func (v restrictedJobs) Amend(_ context.Context, _ string, _ JobAmendment, _ int64, _ string) (bool, error) {
 	return false, restrictedWrite("Jobs", "Amend")
 }

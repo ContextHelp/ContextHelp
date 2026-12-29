@@ -5,7 +5,14 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 )
+
+// DeferredError is a task handler's answer that it cannot run now: the job
+// goes back to the queue until Until, no retry spent.
+type DeferredError struct{ Until time.Time }
+
+func (e *DeferredError) Error() string { return "deferred until " + e.Until.Format(time.RFC3339) }
 
 // PermanentError wraps an error that should not be retried.
 // Use Permanent() to construct one and errors.As() to detect it.

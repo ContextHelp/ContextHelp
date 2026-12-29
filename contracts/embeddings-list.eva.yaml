@@ -16,6 +16,8 @@
 #                   deprecated" from a field it does not know.
 #   - coverage      0.0 .. 1.0 — fraction of distinct objects with an
 #                   embedding row under this model; 1.0 on an empty corpus.
+#   - waiting       objects whose embedding under this model failed and is
+#                   queued to be tried again.
 #
 # Pass condition: a JSON object with a `models` array of zero or more rows
 # conforming to the row schema.
@@ -65,3 +67,6 @@ evaluators:
                 type: number
                 minimum: 0
                 maximum: 1
+              waiting:
+                type: integer
+                minimum: 0

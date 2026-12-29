@@ -127,7 +127,7 @@ func (s SemanticSource) embed(ctx context.Context, text string, as form) (QueryV
 		return QueryVector{}, semanticSkipped(SemanticProviderError, m.ModelID,
 			fmt.Sprintf("model %s: %v", m.ModelID, err)), nil
 	}
-	vec, err := p.Embed(ctx, as(p, text))
+	vec, err := providers.Embed(ctx, p, as(p, text))
 	if err != nil {
 		return QueryVector{}, semanticSkipped(SemanticProviderError, m.ModelID,
 			fmt.Sprintf("model %s: embed query: %v", m.ModelID, err)), nil

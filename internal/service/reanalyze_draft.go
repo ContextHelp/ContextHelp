@@ -10,6 +10,7 @@ import (
 
 	uri "hop.top/cite/scheme"
 
+	"github.com/ideacrafterslabs/ctxt/internal/embeddings/migrate"
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/pipeline"
 	psteps "github.com/ideacrafterslabs/ctxt/internal/pipeline/steps"
@@ -410,15 +411,19 @@ func (s *Service) storeVectors(ctx context.Context, draft, row *storage.Knowledg
 	if replaced {
 		s.dropStaleVectors(ctx, draft.ID)
 	}
-	if len(draft.Vectors) == 0 {
-		return
-	}
 	emb := s.Store(ctx).Embeddings()
 	if emb == nil {
 		return
 	}
-	if err := emb.Put(ctx, draft.ID, draft.Vectors); err != nil {
-		slog.Warn("reanalyze: embeddings not stored", "object", draft.ID, "err", err)
+	var stored error
+	if len(draft.Vectors) > 0 {
+		if err := emb.Put(ctx, draft.ID, draft.Vectors); err != nil {
+			slog.Warn("reanalyze: embeddings not stored", "object", draft.ID, "err", err)
+			stored = err
+		}
+	}
+	migrate.QueueRepair(ctx, s.store.Jobs(), draft.ID, draft, stored)
+	if len(draft.Vectors) == 0 || stored != nil {
 		return
 	}
 	// The stored row, not the caller's view of it: a restricted viewer's

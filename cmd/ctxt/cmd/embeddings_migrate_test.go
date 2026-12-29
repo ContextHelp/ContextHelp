@@ -431,3 +431,32 @@ func TestEmbeddingsMigrate_Signature(t *testing.T) {
 		}
 	}
 }
+
+// Objects queued for repair show as waiting in `embeddings list`, and do
+// not stand in the way of an operator's migration.
+func TestEmbeddingsMigrate_RepairIsVisibleAndNotAMigration(t *testing.T) {
+	e := newMigrateEnv(t, migrateBodies[0])
+	migrate.QueueRepair(context.Background(), e.db.Driver.Jobs(), "obj-waiting",
+		&storage.KnowledgeObject{Unembedded: []string{migrateToID}}, nil)
+
+	out, err := e.db.exec("embeddings", "list", "--format", "json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list struct {
+		Models []embeddingsListItem `json:"models"`
+	}
+	if err := json.Unmarshal([]byte(firstJSON(out)), &list); err != nil {
+		t.Fatalf("%v in %s", err, out)
+	}
+	waiting := map[string]int{}
+	for _, m := range list.Models {
+		waiting[m.ModelID] = m.Waiting
+	}
+	if waiting[migrateToID] != 1 || waiting[migrateFromID] != 0 {
+		t.Fatalf("waiting = %v, want 1 for %s only", waiting, migrateToID)
+	}
+	if doc := e.migrate(t, "--to", migrateToID); doc.Status != migrateQueued {
+		t.Fatalf("migrate = %+v, want queued beside the repair job", doc)
+	}
+}

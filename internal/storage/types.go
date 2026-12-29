@@ -25,6 +25,7 @@ type KnowledgeObject struct {
 	Decisions          []Decision     `json:"decisions,omitempty"`
 	Tasks              []Task         `json:"tasks,omitempty"`
 	Vectors            []ObjectVector `json:"-"` // embedding-step output per model; persisted by EmbeddingStore.Put, never serialized
+	Unembedded         []string       `json:"-"` // models whose embedding call failed in this run; queued for repair by the writer
 	Pipeline           string         `json:"pipeline,omitempty"`
 	Source             string         `json:"source,omitempty"`
 	RegistryInfluences []string       `json:"registry_influences,omitempty"`

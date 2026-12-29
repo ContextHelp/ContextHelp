@@ -497,6 +497,10 @@ type JobStore interface {
 	// its dedup_key while the job is still pending; false, nothing
 	// written, once it has started, settled or is gone.
 	ReplacePendingPayload(ctx context.Context, id, payload, encoding, dedupKey string) (bool, error)
+	// SwapPendingPayload replaces job id's payload while the job is still
+	// pending and its payload is still old, moving RunAfter to runAfter
+	// unless nil; false, nothing written, otherwise.
+	SwapPendingPayload(ctx context.Context, id, old, payload string, runAfter *time.Time) (bool, error)
 	// Amendment returns job id's amendment and its sequence, which every
 	// Amend moves on by one (0: never amended).
 	Amendment(ctx context.Context, id string) (JobAmendment, int64, error)

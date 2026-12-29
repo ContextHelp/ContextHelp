@@ -75,14 +75,14 @@ func (s *EmbeddingGenerator) Name() string { return "embedding_generator" }
 //
 // A model that fails (provider unresolvable or unreachable, wrong
 // dimension) is logged with its model_id and skipped: vectors are additive
-// and never fail the run, and the missing row is what the migration
-// backfill picks up. Whether an object is embedded under a model is read
+// and never fail the run. A failed call, of either variant, is noted on
+// draft.Unembedded, which the writer of the object queues for repair. Whether an object is embedded under a model is read
 // from the embeddings table, never from the draft.
 func (s *EmbeddingGenerator) Run(ctx context.Context, draft *storage.KnowledgeObject) (*storage.KnowledgeObject, error) {
 	if s.models == nil || s.resolver == nil {
 		return draft, nil
 	}
-	draft.Vectors = nil
+	draft.Vectors, draft.Unembedded = nil, nil
 
 	text := projection.EmbeddingText(draft)
 	if text == "" {
@@ -120,6 +120,7 @@ func (s *EmbeddingGenerator) Run(ctx context.Context, draft *storage.KnowledgeOb
 		vec, err := embedWith(ctx, p, m, text)
 		if err != nil {
 			slog.Warn("embedding: model produced no vector; skipping it", "model_id", m.ModelID, "err", err)
+			draft.Unembedded = append(draft.Unembedded, m.ModelID)
 			providers.ReportCallFailure(ctx, "embedding "+m.ModelID, err)
 			continue
 		}
@@ -135,6 +136,7 @@ func (s *EmbeddingGenerator) Run(ctx context.Context, draft *storage.KnowledgeOb
 			// object out (its index row is masked, so the raw vector may
 			// not stand in): it stays findable by the masked full-text index.
 			slog.Warn("embedding: model produced no masked vector; restricted vector search leaves the object out", "model_id", m.ModelID, "err", err)
+			draft.Unembedded = append(draft.Unembedded, m.ModelID)
 			continue
 		}
 		draft.Vectors = append(draft.Vectors, storage.ObjectVector{
@@ -154,7 +156,7 @@ func embedWith(ctx context.Context, p providers.EmbeddingProvider, m registry.Mo
 	var vec []float32
 	err := providers.GuardEmbed(ctx, func(ctx context.Context) error {
 		var callErr error
-		vec, callErr = p.Embed(ctx, text)
+		vec, callErr = providers.Embed(ctx, p, text)
 		return callErr
 	})
 	if err != nil {

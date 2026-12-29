@@ -18,8 +18,8 @@ import (
 // (`ctxt embeddings migrate --to <model_id>` enqueues the job). Progress
 // goes to the daemon's upgrade status, so `ctxt upgrade status` and the
 // CLI banner show it. Without a readable model registry the handler is
-// not registered and migration jobs fail with no handler.
-func handleEmbeddingsMigrate(pool *jobs.WorkerPool, driver storage.StorageDriver, mgr *upgrade.Manager, bus kitbus.Bus) {
+// not registered and migration jobs stay queued.
+func handleEmbeddingsMigrate(pool *jobs.WorkerPool, driver storage.StorageDriver, mgr *upgrade.Manager, bus kitbus.Bus, masked bool) {
 	reg, err := registry.ForDriver(driver)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: embedding model registry unavailable; embedding migrations will not run: %v\n", err)
@@ -32,6 +32,8 @@ func handleEmbeddingsMigrate(pool *jobs.WorkerPool, driver storage.StorageDriver
 		Resolver: embeddings.NewProviderResolver(newEmbeddingResolver()),
 		Progress: mgr,
 		Bus:      bus,
+		Jobs:     driver.Jobs(),
+		Masked:   masked,
 	}
 	pool.Handle(migrate.JobType, runner.Handle)
 }
