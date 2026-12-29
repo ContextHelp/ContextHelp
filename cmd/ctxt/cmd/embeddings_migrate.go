@@ -205,7 +205,7 @@ func activeMigration(ctx context.Context, store storage.JobStore, modelID string
 			return nil, err
 		}
 		for _, j := range list {
-			if req, err := migrate.Decode(j.Payload); err == nil && req.ModelID == modelID {
+			if req, err := migrate.Decode(j.Payload); err == nil && req.ModelID == modelID && len(req.Objects) == 0 {
 				return j, nil
 			}
 		}

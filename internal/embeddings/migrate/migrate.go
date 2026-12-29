@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"hop.top/kit/go/runtime/bus"
@@ -59,6 +60,13 @@ type Request struct {
 	RateLimit float64 `json:"rate_limit,omitempty"`
 	// Batch is the ListMissing page size; 0 means DefaultBatch.
 	Batch int `json:"batch,omitempty"`
+	// Objects makes the job a repair: it embeds these objects, whose
+	// embedding failed (QueueRepair), instead of every object without a row.
+	Objects []string `json:"objects,omitempty"`
+	// Tries counts, per object, the repair runs that left it without a
+	// vector; Attempt counts the runs in a row that embedded nothing.
+	Tries   map[string]int `json:"tries,omitempty"`
+	Attempt int            `json:"attempt,omitempty"`
 }
 
 // Validate checks the request's own fields (not the registry).
@@ -183,6 +191,8 @@ type Result struct {
 	// Skipped objects have no embeddable text, or were deleted mid-run.
 	Skipped       int      `json:"skipped"`
 	FailedObjects []string `json:"failed_objects,omitempty"`
+	// GivenUp counts the objects a repair run stopped trying.
+	GivenUp int `json:"given_up,omitempty"`
 }
 
 // Done is the number of objects the run handled.
@@ -198,9 +208,17 @@ type Runner struct {
 	Progress Progress
 	Bus      bus.Bus
 	Clock    Clock
+	// Jobs is where a repair run queues what it could not embed.
+	Jobs storage.JobStore
+	// Masked has repair runs write the masked variant too, as ingest does
+	// on a sharing instance.
+	Masked bool
 
 	sem  chan struct{}
 	once sync.Once
+	// migrations counts the Run calls waiting for or holding sem; a repair
+	// run stops for them.
+	migrations atomic.Int32
 }
 
 // Handle is the jobs.TaskHandler for JobType.
@@ -209,8 +227,18 @@ func (r *Runner) Handle(ctx context.Context, job *storage.Job) (string, error) {
 	if err != nil {
 		return "", pipeline.Permanent(err)
 	}
-	res, err := r.Run(ctx, job.ID, req)
+	run := r.Run
+	if len(req.Objects) > 0 {
+		run = r.repair
+	}
+	res, err := run(ctx, job.ID, req)
 	if err != nil {
+		var later *pipeline.DeferredError
+		final := pipeline.IsPermanent(err) || job.RetryCount >= job.MaxRetries
+		if len(req.Objects) > 0 && final && !errors.As(err, &later) && ctx.Err() == nil {
+			slog.Warn("embeddings repair: job failed; run `ctxt embeddings migrate --to <model_id>` once it is fixed",
+				"model_id", req.ModelID, "objects", len(req.Objects), "err", err)
+		}
 		return "", err
 	}
 	b, err := json.Marshal(res)
@@ -225,48 +253,72 @@ func (r *Runner) Handle(ctx context.Context, job *storage.Job) (string, error) {
 // the Result. Configuration errors (unknown or unmigratable model, a
 // provider the registry entry cannot resolve) are pipeline.Permanent.
 func (r *Runner) Run(ctx context.Context, jobID string, req Request) (Result, error) {
-	if err := req.Validate(); err != nil {
-		return Result{}, pipeline.Permanent(err)
-	}
+	r.migrations.Add(1)
+	defer r.migrations.Add(-1)
 	if err := r.acquire(ctx); err != nil {
 		return Result{}, err
 	}
 	defer r.release()
 
+	x, err := r.prepare(ctx, jobID, req)
+	if err != nil {
+		return Result{}, err
+	}
+	total, err := CountMissing(ctx, r.Store, x.model.ModelID)
+	if err != nil {
+		return Result{}, fmt.Errorf("count missing %s: %w", x.model.ModelID, err)
+	}
+	x.res.Total = total
+	return x.execute(ctx)
+}
+
+// prepare checks that the target can be filled and returns the run over it.
+func (r *Runner) prepare(ctx context.Context, jobID string, req Request) (*run, error) {
+	if err := req.Validate(); err != nil {
+		return nil, pipeline.Permanent(err)
+	}
 	clock := r.clock()
 	m, err := Target(ctx, r.Models, req.ModelID, clock.Now())
 	if err != nil {
 		if errors.Is(err, registry.ErrModelNotFound) || errors.Is(err, ErrNotMigratable) {
-			return Result{}, pipeline.Permanent(err)
+			return nil, pipeline.Permanent(err)
 		}
-		return Result{}, err
+		return nil, err
 	}
 	if err := r.Store.EnsureIndex(ctx, embeddings.SpecFor(*m)); err != nil {
-		return Result{}, fmt.Errorf("index %s: %w", m.ModelID, err)
+		return nil, fmt.Errorf("index %s: %w", m.ModelID, err)
 	}
 	// Resolve once up front: a registry entry that cannot produce a
 	// provider fails every object the same way.
 	if _, err := r.Resolver.ForModel(ctx, *m); err != nil {
-		return Result{}, pipeline.Permanent(fmt.Errorf("provider for %s: %w", m.ModelID, err))
+		return nil, pipeline.Permanent(fmt.Errorf("provider for %s: %w", m.ModelID, err))
 	}
 
-	total, err := CountMissing(ctx, r.Store, m.ModelID)
-	if err != nil {
-		return Result{}, fmt.Errorf("count missing %s: %w", m.ModelID, err)
-	}
-
-	run := &run{
+	return &run{
 		Runner: r, jobID: jobID, req: req, model: *m, clock: clock,
-		res:   Result{ModelID: m.ModelID, Total: total},
+		res:   Result{ModelID: m.ModelID},
 		calls: &calls{limit: newLimiter(req.RateLimit, clock)},
+	}, nil
+}
+
+func (r *Runner) lock() chan struct{} {
+	r.once.Do(func() { r.sem = make(chan struct{}, 1) })
+	return r.sem
+}
+
+// tryAcquire takes the runner only when nothing holds or waits for it.
+func (r *Runner) tryAcquire() bool {
+	select {
+	case r.lock() <- struct{}{}:
+		return true
+	default:
+		return false
 	}
-	return run.execute(ctx)
 }
 
 func (r *Runner) acquire(ctx context.Context) error {
-	r.once.Do(func() { r.sem = make(chan struct{}, 1) })
 	select {
-	case r.sem <- struct{}{}:
+	case r.lock() <- struct{}{}:
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
@@ -388,7 +440,11 @@ func (x *run) embedOne(ctx context.Context, step *steps.EmbeddingGenerator, id s
 		if err := x.calls.err(); err != nil {
 			return failed, err
 		}
-		return skipped, nil // no embeddable text
+		// No embeddable text: a repair may find rows of an earlier one.
+		if err := x.clearVectors(ctx, id); err != nil && !errors.Is(err, sql.ErrNoRows) {
+			return failed, err
+		}
+		return skipped, nil
 	}
 	if err := x.Store.Put(ctx, id, vectors); err != nil {
 		if errors.Is(err, sql.ErrNoRows) || errors.Is(err, storage.ErrNotFound) {
@@ -396,7 +452,7 @@ func (x *run) embedOne(ctx context.Context, step *steps.EmbeddingGenerator, id s
 		}
 		return failed, fmt.Errorf("store vector: %w", err)
 	}
-	return embedded, nil
+	return x.verify(ctx, id, vectors)
 }
 
 func (x *run) count(id string, o outcome, err error) {

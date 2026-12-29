@@ -738,6 +738,18 @@ func (s *JobStore) ReplacePendingPayload(ctx context.Context, id, payload, encod
 	return n == 1, nil
 }
 
+// SwapPendingPayload implements storage.JobStore.
+func (s *JobStore) SwapPendingPayload(ctx context.Context, id, old, payload string, runAfter *time.Time) (bool, error) {
+	res, err := s.db.ExecContext(ctx,
+		"UPDATE jobs SET payload = ?, run_after = COALESCE(?, run_after), updated_at = ? WHERE id = ? AND status = 'pending' AND payload = ?",
+		payload, nullableMillis(runAfter), time.Now().Format(time.RFC3339), id, old)
+	if err != nil {
+		return false, fmt.Errorf("swap pending payload: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n == 1, nil
+}
+
 // Amendment implements storage.JobStore.
 func (s *JobStore) Amendment(ctx context.Context, id string) (storage.JobAmendment, int64, error) {
 	var raw sql.NullString

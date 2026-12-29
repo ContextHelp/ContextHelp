@@ -27,6 +27,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/federation"
 	"github.com/ideacrafterslabs/ctxt/internal/jobs"
 	"github.com/ideacrafterslabs/ctxt/internal/pidfile"
+	"github.com/ideacrafterslabs/ctxt/internal/pipeline/builtins"
 	"github.com/ideacrafterslabs/ctxt/internal/providers"
 	"github.com/ideacrafterslabs/ctxt/internal/remind"
 	grpcserver "github.com/ideacrafterslabs/ctxt/internal/server/grpc"
@@ -485,7 +486,7 @@ func runServe(cmd *cobra.Command, args []string) error {
 			fmt.Fprintf(os.Stderr, "warning: content hash key of encrypted captures: %v (encrypted captures are retried until it opens)\n", err)
 		}
 	}
-	handleEmbeddingsMigrate(pool, storage.System(driver), upgradeMgr, svc.Bus)
+	handleEmbeddingsMigrate(pool, storage.System(driver), upgradeMgr, svc.Bus, builtins.SharingEnabled(access))
 	handleReproject(pool, storage.System(driver), upgradeMgr, svc.Bus, cfg.Storage.Blob.Threshold)
 	rederiveJob, rederiveOK := newRederiveJob(driver, svc, pipes, upgradeMgr, svc.Bus, cfg.Upgrade.Rederive)
 	if rederiveOK {

@@ -237,6 +237,9 @@ func (m *mockJobStore) FindByResubmitKey(context.Context, string, string, time.T
 func (m *mockJobStore) ReplacePendingPayload(context.Context, string, string, string, string) (bool, error) {
 	return false, nil
 }
+func (m *mockJobStore) SwapPendingPayload(context.Context, string, string, string, *time.Time) (bool, error) {
+	return false, nil
+}
 func (m *mockJobStore) Amendment(context.Context, string) (JobAmendment, int64, error) {
 	return JobAmendment{}, 0, nil
 }

@@ -36,7 +36,8 @@ import (
 // running until the lease runs out; stale recovery then requeues it.
 //
 // Settlement: nil error completes the job; a pipeline.Permanent error fails
-// it without retry; any other error retries it up to its max_retries.
+// it without retry; a pipeline.DeferredError puts it back without spending
+// one; any other error retries it up to its max_retries.
 type TaskHandler func(ctx context.Context, job *storage.Job) (result string, err error)
 
 // jobCancelled is the status JobStore.Cancel writes.
@@ -159,6 +160,7 @@ func (p *WorkerPool) runTask(acquireCtx context.Context, job *storage.Job, h Tas
 
 	start := time.Now()
 	result, err := callHandler(ctx, job, h)
+	var later *pipeline.DeferredError
 
 	switch cause := context.Cause(ctx); {
 	case err == nil:
@@ -178,6 +180,10 @@ func (p *WorkerPool) runTask(acquireCtx context.Context, job *storage.Job, h Tas
 			slog.Warn("jobs: release task lease", "job", job.ID, "err", rerr)
 		}
 		slog.Info("jobs: task interrupted by shutdown; resumes on next start", "job", job.ID, "type", job.Type)
+	case errors.As(err, &later):
+		if derr := p.queue.Defer(settle, job.ID, claim.get(), later.Until); derr != nil {
+			slog.Warn("jobs: defer task", "job", job.ID, "err", derr)
+		}
 	case pipeline.IsPermanent(err):
 		if ferr := p.queue.Fail(settle, job.ID, err.Error()); ferr != nil {
 			slog.Warn("jobs: mark task failed", "job", job.ID, "err", ferr)

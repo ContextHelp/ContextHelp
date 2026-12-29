@@ -31,6 +31,7 @@ import (
 
 	"github.com/ideacrafterslabs/ctxt/internal/backoff"
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/embeddings/migrate"
 	"github.com/ideacrafterslabs/ctxt/internal/events"
 	"github.com/ideacrafterslabs/ctxt/internal/graph"
 	"github.com/ideacrafterslabs/ctxt/internal/keys"
@@ -382,6 +383,14 @@ func (p *WorkerPool) runOne(acquireCtx, jobCtx context.Context) bool {
 		// Task jobs are long-running and resumable: they stop at
 		// shutdown instead of holding the drain.
 		p.runTask(acquireCtx, job, h)
+		return true
+	}
+	if job.Type == migrate.JobType {
+		// This pool has no migration runner: the job waits for one that
+		// has, not failed on the ingest path.
+		if err := p.queue.Defer(jobCtx, job.ID, job.Claim, time.Now().Add(time.Minute)); err != nil {
+			slog.Warn("jobs: put back migration job", "job", job.ID, "err", err)
+		}
 		return true
 	}
 	// Use jobCtx so in-flight work is not cancelled immediately on
@@ -1640,14 +1649,18 @@ func suppressedDuplicate(draft *storage.KnowledgeObject) (duplicateOf string, su
 
 // putVectors persists the embedding step's per-model vectors for the stored
 // object (a new object's ID, or the reinforced one's). Vectors are additive:
-// a failed Put is logged and never fails the job; the object's missing rows
-// are what the embedding migration backfill picks up.
+// a failed call or Put never fails the job; the object is queued to be
+// embedded again for the models it is left without.
 func (p *WorkerPool) putVectors(ctx context.Context, objectID string, draft *storage.KnowledgeObject) {
-	if len(draft.Vectors) == 0 {
-		return
+	var stored error
+	if len(draft.Vectors) > 0 {
+		if stored = p.store.Embeddings().Put(ctx, objectID, draft.Vectors); stored != nil {
+			slog.Warn("jobs: embeddings not stored; ingest continues", "object", objectID, "err", stored)
+		}
 	}
-	if err := p.store.Embeddings().Put(ctx, objectID, draft.Vectors); err != nil {
-		slog.Warn("jobs: embeddings not stored; ingest continues", "object", objectID, "err", err)
+	// A pool without a migration runner could not run the repair.
+	if p.handlers[migrate.JobType] != nil {
+		migrate.QueueRepair(ctx, p.store.Jobs(), objectID, draft, stored)
 	}
 }
 

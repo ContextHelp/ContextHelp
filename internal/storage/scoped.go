@@ -399,7 +399,7 @@ var restrictedWrites = map[string][]string{
 	"FeedItems":    {"Create"},
 	"Feeds":        {"Create", "Update", "Delete"},
 	"Holds":        {"Place", "Release"},
-	"Jobs":         {"Create", "AcquireNext", "AcquireNextAt", "Complete", "Fail", "Retry", "Replay", "Requeue", "RequeueAt", "Defer", "Annotate", "ClearDedupKeys", "ReplacePendingPayload", "Amend", "CompleteAmended", "SetDedupKey", "FailClaimed", "Cancel", "RecoverStale", "ExtendLease", "ReleaseLease"},
+	"Jobs":         {"Create", "AcquireNext", "AcquireNextAt", "Complete", "Fail", "Retry", "Replay", "Requeue", "RequeueAt", "Defer", "Annotate", "ClearDedupKeys", "ReplacePendingPayload", "SwapPendingPayload", "Amend", "CompleteAmended", "SetDedupKey", "FailClaimed", "Cancel", "RecoverStale", "ExtendLease", "ReleaseLease"},
 	"Metering":     {"Record", "RecordCapped"},
 	"Obligations":  {"Save"},
 	"PageNotes":    {"Put", "Delete", "Locked"},

@@ -79,6 +79,8 @@ var allowList = []allowed{
 		"local dpkms rederive; enqueues only when no rederive is pending or running"},
 	{"cmd/ctxt/cmd/embeddings_migrate.go", "runEmbeddingsMigrate",
 		"local ctxt embeddings migrate; at most one active job per model"},
+	{"internal/embeddings/migrate/repair.go", "enqueueRepair",
+		"upkeep after an admitted capture or re-derive, no caller to refuse; failures join the model's pending repair job, so pending ones stay a few per model; counted by the instance pending count"},
 	{"cmd/dpkms/cmd/backup.go", "runBackup",
 		"local backup task on the local store, no provider call, no server entry"},
 }

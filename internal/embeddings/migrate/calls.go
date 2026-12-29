@@ -129,7 +129,7 @@ func (p *meteredProvider) Embed(ctx context.Context, text string) ([]float32, er
 		p.calls.record(err)
 		return nil, err
 	}
-	vec, err := p.EmbeddingProvider.Embed(ctx, text)
+	vec, err := providers.Embed(ctx, p.EmbeddingProvider, text)
 	if err != nil {
 		p.calls.record(fmt.Errorf("embed: %w", err))
 		return nil, err
