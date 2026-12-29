@@ -16,7 +16,7 @@ Setting up semantic search for the first time is shorter: [Turn on semantic sear
 | `ctxt embeddings set-default <id>` | Makes the model the one queries use, once it covers enough objects. |
 | `ctxt embeddings deprecate <id>` | Stops embedding new captures with the model from a date on. |
 | `ctxt embeddings purge <id>` | Deletes a deprecated model's vectors, index and registry entry after a grace period. |
-| `ctxt embeddings list` / `provider` | Read-only: models with their coverage; the provider a command resolves to. |
+| `ctxt embeddings list` / `provider` | Read-only: models with their coverage and objects waiting for a retry; the provider a command resolves to. |
 
 Every registered model that isn't deprecated is embedded on every capture, so each one costs one provider call per capture. Deprecate models you are done with.
 
@@ -38,6 +38,27 @@ The Ollama provider embeds up to the model's context length, read once per proce
 
 - Text longer than the context length minus 8, counted in bytes, is cut there, never inside a character: at most 8,184 bytes for `snowflake-arctic-embed2`, 2,040 for `nomic-embed-text`. A token almost always covers at least one byte, so the cut text fits.
 - Ollama is told not to truncate. Text that still overflows, such as a long run of characters its tokenizer expands, fails the object instead of being cut silently. It shows up as a failed object in `migrate`.
+
+## When embedding fails at capture
+
+A capture never fails because a model can't embed it. The object is stored, and dpkms queues it to be embedded again. This covers a provider call that fails (an error, a timeout, an open circuit breaker) or answers with an all-zero vector, and a vector that can't be stored. An all-zero vector is never stored: it counts as a failed call.
+
+Re-analysis and body replacement differ:
+
+- When the call for the unmasked text fails, the run fails and writes nothing, so nothing is queued.
+- When only the call for the masked text fails, or a vector can't be stored, the result is written and the object is queued.
+- A raw body replacement deletes the object's vectors and embeds nothing, so nothing is queued. Run `migrate --to <model_id>` to embed it.
+
+- A retry replaces vectors left from an earlier text of the object.
+- The retry is an `embeddings:migrate` job that names the objects. Later failures join the model's pending job, so a model usually has one. `ctxt job list` shows it, and it survives a dpkms restart.
+- The first attempt runs after 1 minute. While attempts embed nothing, the wait grows: 4 minutes, 16 minutes, about 1 hour, about 4 hours, then 6 hours. An attempt stops after 3 failures in a row and leaves the rest for the next one. A failure that joins a pending job waits for that job's next attempt, and does not start the delays again.
+- An object is given up after 8 failed attempts of its own. For a single object that is about a day when nothing answers. It takes longer when many objects wait, because a run stops after 3 failures in a row and the rest wait for the next one. dpkms then logs `WARN embeddings repair: gave up`. Once the provider answers, run `migrate --to <model_id>`.
+- A dpkms runs one retry or `migrate` run at a time. A retry that finds one running goes back to the queue for a minute. A running retry stops after the object in hand when a `migrate` is waiting. A model call has no time limit of its own here: if one hangs, cancel the retry job.
+- If the job itself fails, because the model was deprecated or removed, or storage errors outlast its 3 retries, dpkms logs `WARN embeddings repair: job failed` with the model and the number of objects. Fix the cause, then run `migrate --to <model_id>`.
+- Cancelling the job drops its objects from the queue; `migrate --to` still embeds them.
+- `ctxt embeddings list` shows the number of objects queued per model under `Waiting` (`waiting` with `--format json`).
+
+Only objects whose embedding was attempted and failed are queued. Objects that are never embedded, such as raw captures, entity pages or objects without text, are not. An encrypted capture isn't queued either: its vectors come from the plaintext, which a retry doesn't have. dpkms logs a warning for it.
 
 ## Switch to another model
 
@@ -79,12 +100,12 @@ ctxt embeddings migrate --to ollama-snowflake-arctic-embed2@2026-09-26
 ```text
 Embedding models (2)
 
-╭───────────────────────────────────────────┬──────────┬──────┬─────────┬──────────┬──────────────────────┬────────────╮
-│ Model ID                                  │ Provider │ Dim  │ Default │ Coverage │ Registered           │ Deprecated │
-├───────────────────────────────────────────┼──────────┼──────┼─────────┼──────────┼──────────────────────┼────────────┤
-│ ollama-nomic-embed-text@2026-09-26        │ ollama   │ 768  │ *       │ 1.00     │ 2026-09-26T19:55:53Z │            │
-│ ollama-snowflake-arctic-embed2@2026-09-26 │ ollama   │ 1024 │         │ 1.00     │ 2026-09-26T19:56:26Z │            │
-╰───────────────────────────────────────────┴──────────┴──────┴─────────┴──────────┴──────────────────────┴────────────╯
+╭───────────────────────────────────────────┬──────────┬──────┬─────────┬──────────┬─────────┬──────────────────────┬────────────╮
+│ Model ID                                  │ Provider │ Dim  │ Default │ Coverage │ Waiting │ Registered           │ Deprecated │
+├───────────────────────────────────────────┼──────────┼──────┼─────────┼──────────┼─────────┼──────────────────────┼────────────┤
+│ ollama-nomic-embed-text@2026-09-26        │ ollama   │ 768  │ *       │ 1.00     │ 0       │ 2026-09-26T19:55:53Z │            │
+│ ollama-snowflake-arctic-embed2@2026-09-26 │ ollama   │ 1024 │         │ 1.00     │ 0       │ 2026-09-26T19:56:26Z │            │
+╰───────────────────────────────────────────┴──────────┴──────┴─────────┴──────────┴─────────┴──────────────────────┴────────────╯
 ```
 
 **4. Flip the default.** Preview with `--dry-run`, then run it:
@@ -145,7 +166,7 @@ ctxt embeddings register <model_id> [--embedding-provider B] [--embedding-model 
 
 ### `list`
 
-`ctxt embeddings list` shows every model: dimension, the default (`*`), coverage, and when it was registered and deprecated. Coverage is the fraction of objects with a vector for the model; an empty database reports `1.00`. `--format json` gives the same fields for scripts.
+`ctxt embeddings list` shows every model: dimension, the default (`*`), coverage, objects waiting for a retry, and when it was registered and deprecated. Coverage is the fraction of objects with a vector for the model; an empty database reports `1.00`. Waiting counts the objects queued because [their embedding failed](#when-embedding-fails-at-capture). `--format json` gives the same fields for scripts.
 
 ### `provider`
 
@@ -162,7 +183,9 @@ ctxt embeddings migrate --to <model_id> [--rate-limit N/s] [--batch N] [--dry-ru
 - One dpkms runs the job at a time, even when several share a database: the one running it holds a lease, renewed every 10 seconds. If that dpkms dies without shutting down, the job resumes, on any dpkms serving the database, once the 30-second lease runs out (within about a minute and a half).
 - `--rate-limit` caps provider calls per second (default: no cap). `--batch` sets objects per page (default 100, at most 1000).
 - `--dry-run` prints how many objects lack a vector and queues nothing.
-- While a job for the model is queued or running, another `migrate` reports it and queues nothing. A model that is complete queues nothing.
+- A model that answers an object with an all-zero vector has failed it.
+- An object edited, or given new classes, while it was being embedded has failed: the vectors of its earlier text are deleted. Run `migrate` again.
+- While a `migrate` job for the model is queued or running, another `migrate` reports it and queues nothing. A [retry job](#when-embedding-fails-at-capture) doesn't count. A model that is complete queues nothing.
 - dpkms applies its own runtime overrides to the job. To run it against a remote Ollama, start dpkms with `CTXT_EMBEDDING_ENDPOINT=http://127.0.0.1:11555`.
 - There is no cost cap (`--budget-usd`) and no pause. To stop a run, cancel the job; to continue, run `migrate` again.
 
@@ -265,7 +288,7 @@ With `--format json` the same report is under `diagnostics.semantic` (`status`, 
 |---|---|---|
 | `ok` | The semantic leg ran; no notice. | — |
 | `no_default_model` | No model is the default: none registered yet, or none promoted. | `register`, `migrate --to`, `set-default`. |
-| `provider_error` | The default model's provider failed: unreachable, no vector returned, or an override tried to change its backend or model. | `ctxt embeddings provider <default id>` shows what was used; fix the endpoint or drop the override. |
+| `provider_error` | The default model's provider failed: unreachable, no vector or an all-zero one returned, or an override tried to change its backend or model. | `ctxt embeddings provider <default id>` shows what was used; fix the endpoint or drop the override. |
 | `dimension_mismatch` | The provider returned vectors of another length than the model's registered dimension; a different model is answering at that endpoint. | Point the endpoint at the registered model, or register the new one under a new ID and switch. |
 | `index_missing` | The default model has no measured dimension, or has no vector index even though opening the database rebuilds every missing index. | No index: the open skipped the model and logged why just before the notice (`embedding index skipped`), usually stored vectors whose length differs from the registered dimension. Restarting doesn't help. For either cause, register the model under a new model_id (register measures the dimension), `migrate --to` it, then `set-default`. |
 | `low_coverage` | The default model's index holds no vectors at all. | `ctxt embeddings migrate --to <default id>`. |
