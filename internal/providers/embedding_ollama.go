@@ -207,6 +207,48 @@ func (p *OllamaEmbeddingProvider) Embed(ctx context.Context, text string) ([]flo
 	return out, nil
 }
 
+func (p *OllamaEmbeddingProvider) target() (endpoint, model string) { return p.endpoint, p.model }
+
+// unload has Ollama drop the model from memory; the next call loads it.
+func (p *OllamaEmbeddingProvider) unload(ctx context.Context) error {
+	data, err := json.Marshal(map[string]any{"model": p.model, "keep_alive": 0})
+	if err != nil {
+		return fmt.Errorf("ollama unload encode: %w", err)
+	}
+	var done struct{}
+	if err := p.post(ctx, "/api/generate", data, &done); err != nil {
+		return fmt.Errorf("ollama unload (model %s): %w", p.model, err)
+	}
+	return nil
+}
+
+// ollamaModelName is a model's name without the parts Ollama fills in and
+// without letter case, which Ollama ignores.
+func ollamaModelName(name string) string {
+	name = strings.TrimPrefix(strings.ToLower(name), "registry.ollama.ai/")
+	return strings.TrimSuffix(strings.TrimPrefix(name, "library/"), ":latest")
+}
+
+// loaded reports whether /api/ps lists the model, under any of its names.
+func (p *OllamaEmbeddingProvider) loaded(ctx context.Context) (bool, error) {
+	var ps struct {
+		Models []struct {
+			Name  string `json:"name"`
+			Model string `json:"model"`
+		} `json:"models"`
+	}
+	if err := p.request(ctx, http.MethodGet, "/api/ps", nil, &ps); err != nil {
+		return false, fmt.Errorf("ollama ps: %w", err)
+	}
+	want := ollamaModelName(p.model)
+	for _, m := range ps.Models {
+		if ollamaModelName(m.Name) == want || ollamaModelName(m.Model) == want {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 // contextLength returns the fixed context length, or reads it from the
 // model's /api/show metadata. Only a successful read is kept, so a
 // transient failure is retried on the next call.
@@ -264,11 +306,16 @@ func positiveInt(v any) (int, bool) {
 	return int(f), true
 }
 
-// post sends a JSON body to path and decodes a 200 response into out. An
-// error names Ollama's own message when the body carries one.
+// post sends a JSON body to path; see request.
 func (p *OllamaEmbeddingProvider) post(ctx context.Context, path string, body []byte, out any) error {
+	return p.request(ctx, http.MethodPost, path, body, out)
+}
+
+// request sends body to path and decodes a 200 response into out. An error
+// names Ollama's own message when the body carries one.
+func (p *OllamaEmbeddingProvider) request(ctx context.Context, method, path string, body []byte, out any) error {
 	// Request errors quote the URL: mask a credential the endpoint embeds.
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.endpoint+path, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, method, p.endpoint+path, bytes.NewReader(body))
 	if err != nil {
 		return config.RedactURLError(err)
 	}
