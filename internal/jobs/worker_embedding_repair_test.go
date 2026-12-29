@@ -2,7 +2,10 @@ package jobs
 
 import (
 	"context"
+	"log/slog"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings"
 	"github.com/ideacrafterslabs/ctxt/internal/embeddings/embeddingtest"
@@ -103,9 +106,19 @@ func TestWorker_WithoutRunnerLeavesRepairsAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var logs strings.Builder
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	pool := NewWorkerPool(q, builtins.Registry(), driver, 1, nil, defaultTestJobsCfg())
-	if !pool.runOne(ctx, ctx) {
-		t.Fatal("nothing claimed")
+	for i := range 2 {
+		q.SetClock(func() time.Time { return time.Now().Add(time.Duration(2*i) * time.Minute) })
+		if !pool.runOne(ctx, ctx) {
+			t.Fatal("nothing claimed")
+		}
+	}
+	if n := strings.Count(logs.String(), noRunnerNote); n != 1 {
+		t.Fatalf("reason logged %d times, want once", n)
 	}
 	got, err := q.Get(ctx, job.ID)
 	if err != nil {
@@ -113,5 +126,18 @@ func TestWorker_WithoutRunnerLeavesRepairsAlone(t *testing.T) {
 	}
 	if got.Status != storage.JobPending || got.RunAfter == nil || got.RetryCount != 0 {
 		t.Fatalf("job %s, run after %v, retries %d, error %q; want put back", got.Status, got.RunAfter, got.RetryCount, got.Error)
+	}
+	if got.Error != noRunnerNote {
+		t.Fatalf("log line %q does not say why the job waits", got.Error)
+	}
+
+	// A pool that has the runner takes the reason away again.
+	q.SetClock(func() time.Time { return time.Now().Add(2 * time.Minute) })
+	pool.Handle(migrate.JobType, func(context.Context, *storage.Job) (string, error) { return "", nil })
+	if !pool.runOne(ctx, ctx) {
+		t.Fatal("nothing claimed")
+	}
+	if got, err = q.Get(ctx, job.ID); err != nil || got.Status != storage.JobCompleted || got.Error != "" {
+		t.Fatalf("job %s, log line %q, %v; want completed without one", got.Status, got.Error, err)
 	}
 }
