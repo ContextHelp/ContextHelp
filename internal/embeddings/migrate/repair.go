@@ -93,11 +93,18 @@ func pendingRepairs(ctx context.Context, jobs storage.JobStore, status storage.J
 // takes that attempt's delay, so that what is queued meanwhile never starts
 // the delays again.
 func enqueueRepair(ctx context.Context, jobs storage.JobStore, req Request) error {
+	return enqueue(ctx, jobs, req, delay(req.Attempt))
+}
+
+// enqueue is enqueueRepair with the wait before a job it creates. Without a
+// wait it joins no job that is already waiting out failed runs: objects that
+// never failed are not held back by hours for others that did.
+func enqueue(ctx context.Context, jobs storage.JobStore, req Request, wait time.Duration) error {
 	queueMu.Lock()
 	defer queueMu.Unlock()
 
 	now := time.Now().Truncate(time.Second)
-	after := now.Add(delay(req.Attempt))
+	after := now.Add(wait)
 	for range repairSwaps {
 		pending, err := pendingRepairs(ctx, jobs, storage.JobPending)
 		if err != nil {
@@ -106,6 +113,9 @@ func enqueueRepair(ctx context.Context, jobs storage.JobStore, req Request) erro
 		var job *storage.Job
 		var have Request
 		for j, r := range pending {
+			if wait == 0 && r.Attempt > 0 {
+				continue
+			}
 			if r.ModelID == req.ModelID && (job == nil || r.Attempt > have.Attempt) {
 				job, have = j, r
 			}

@@ -14,6 +14,8 @@ import (
 	"time"
 
 	"github.com/ideacrafterslabs/ctxt/internal/config"
+	"github.com/ideacrafterslabs/ctxt/internal/embeddings/migrate"
+	"github.com/ideacrafterslabs/ctxt/internal/projection"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 )
 
@@ -114,7 +116,8 @@ func (p *PullSyncer) Name() string { return p.name }
 // It returns the number of objects stored (new or updated). On a
 // failure the cursor stays at the last stored page and the next Pull
 // resumes there; a refused key wraps ErrPullUnauthorized and a 429 is a
-// *RateLimitedError, neither retried here.
+// *RateLimitedError, neither retried here. What it stores is queued to be
+// embedded here (migrate.QueueArrived): the feed carries no vectors.
 func (p *PullSyncer) Pull(ctx context.Context) (int, error) {
 	wm := p.dst.Watermarks()
 	cursor, err := wm.GetWatermark(ctx, PullCursorKey(p.name))
@@ -127,14 +130,10 @@ func (p *PullSyncer) Pull(ctx context.Context) (int, error) {
 		if err != nil {
 			return stored, err
 		}
-		for i := range objs {
-			ok, err := p.store(ctx, &objs[i])
-			if err != nil {
-				return stored, fmt.Errorf("pull %q: store object %q: %w", p.name, objs[i].ID, err)
-			}
-			if ok {
-				stored++
-			}
+		n, err := p.storePage(ctx, objs)
+		stored += n
+		if err != nil {
+			return stored, err
 		}
 		advanced := next > cursor
 		if advanced {
@@ -147,6 +146,25 @@ func (p *PullSyncer) Pull(ctx context.Context) (int, error) {
 			return stored, nil
 		}
 	}
+}
+
+// storePage stores one page, up to the first object that fails, and returns
+// how many it stored. Those are queued to be embedded before the cursor
+// moves, on a failure too: an object that always fails must not keep the
+// ones before it out of semantic search.
+func (p *PullSyncer) storePage(ctx context.Context, objs []storage.KnowledgeObject) (int, error) {
+	var arrived []storage.KnowledgeObject
+	defer func() { migrate.QueueArrived(ctx, p.dst, arrived) }()
+	for i := range objs {
+		ok, err := p.store(ctx, &objs[i])
+		if ok {
+			arrived = append(arrived, objs[i])
+		}
+		if err != nil {
+			return len(arrived), fmt.Errorf("pull %q: store object %q: %w", p.name, objs[i].ID, err)
+		}
+	}
+	return len(arrived), nil
 }
 
 // fetch reads one page of changes past cursor.
@@ -275,6 +293,13 @@ func (p *PullSyncer) storeObject(ctx context.Context, obj *storage.KnowledgeObje
 	obj.CreatedAt = existing.CreatedAt
 	if err := objs.Update(ctx, obj); err != nil {
 		return false, err
+	}
+	// Vectors of the text it no longer holds: without them it is found by
+	// its words until it is embedded, and a migration sees it.
+	if projection.EmbeddingText(existing) != projection.EmbeddingText(obj) {
+		if err := p.dst.Embeddings().DeleteObject(ctx, obj.ID); err != nil {
+			return true, fmt.Errorf("drop vectors of the earlier text: %w", err)
+		}
 	}
 	return true, nil
 }

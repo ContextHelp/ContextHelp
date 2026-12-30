@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/ideacrafterslabs/ctxt/internal/embeddings/migrate"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
@@ -72,6 +73,10 @@ func (s *Service) FederationAccept(
 	}
 
 	created := 0
+	// A push carries no vectors. Queued on a failed accept too: the resend
+	// skips what this one stored.
+	var arrived []storage.KnowledgeObject
+	defer func() { migrate.QueueArrived(ctx, s.store, arrived) }()
 	insertedEdges := make(map[string]bool)
 	var dropErrs []error
 
@@ -106,6 +111,7 @@ func (s *Service) FederationAccept(
 			return created, fmt.Errorf("federation accept: create object %q: %w", obj.ID, err)
 		}
 		created++
+		arrived = append(arrived, *row)
 		if err := blob.Ensure(ctx, s.Store(ctx).Blobs(), row); err != nil {
 			return created, fmt.Errorf("federation accept: object %q: %w", obj.ID, err)
 		}

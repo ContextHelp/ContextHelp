@@ -13,6 +13,7 @@ import (
 	"github.com/ideacrafterslabs/ctxt/internal/config"
 	"github.com/ideacrafterslabs/ctxt/internal/dblock"
 	"github.com/ideacrafterslabs/ctxt/internal/directopen"
+	"github.com/ideacrafterslabs/ctxt/internal/embeddings/migrate"
 	"github.com/ideacrafterslabs/ctxt/internal/storage"
 	"github.com/ideacrafterslabs/ctxt/internal/storage/blob"
 	"github.com/ideacrafterslabs/ctxt/internal/storageutil"
@@ -270,6 +271,11 @@ func (p *LocalPusher) Push(
 		return err
 	}
 
+	// A push carries no vectors: the target's daemon embeds what lands when
+	// it runs next. Queued on a failed push too: the resend skips what this
+	// one stored.
+	var arrived []storage.KnowledgeObject
+	defer func() { migrate.QueueArrived(ctx, drv, arrived) }()
 	insertedEdges := make(map[string]bool)
 	for i := range objects {
 		written, err := p.pushObject(ctx, objs, targetBlobs, &objects[i])
@@ -279,6 +285,7 @@ func (p *LocalPusher) Push(
 		if !written {
 			continue
 		}
+		arrived = append(arrived, objects[i])
 		if err := p.pushEdges(ctx, edgeStore, edges, objects[i].ID, insertedEdges); err != nil {
 			return err
 		}
