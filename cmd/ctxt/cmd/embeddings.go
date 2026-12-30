@@ -218,8 +218,8 @@ type embeddingsListItem struct {
 	RegisteredAt string  `json:"registered_at"`
 	DeprecatedAt *string `json:"deprecated_at"`
 	Coverage     float64 `json:"coverage"`
-	// Waiting is the number of objects whose embedding failed and is
-	// queued to be tried again.
+	// Waiting is the number of objects queued to be embedded: their
+	// embedding failed, or they came from another instance.
 	Waiting int `json:"waiting"`
 }
 
