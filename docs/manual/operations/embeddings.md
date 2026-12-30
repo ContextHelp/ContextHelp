@@ -13,7 +13,7 @@ Setting up semantic search for the first time is shorter: [Turn on semantic sear
 | `ctxt embeddings set-default <id>` | Makes the model the one queries use, once it covers enough objects. |
 | `ctxt embeddings deprecate <id>` | Stops embedding new captures with the model from a date on. |
 | `ctxt embeddings purge <id>` | Deletes a deprecated model's vectors, index and registry entry after a grace period. |
-| `ctxt embeddings list` / `provider` | Read-only: models with their coverage and objects waiting for a retry; the provider a command resolves to. |
+| `ctxt embeddings list` / `provider` | Read-only: models with their coverage and objects waiting to be embedded; the provider a command resolves to. |
 
 Every registered model that isn't deprecated is embedded on every capture, so each one costs one provider call per capture. Deprecate models you are done with.
 
@@ -56,7 +56,16 @@ Re-analysis and body replacement differ:
 - Cancelling the job drops its objects from the queue; `migrate --to` still embeds them.
 - `ctxt embeddings list` shows the number of objects queued per model under `Waiting` (`waiting` with `--format json`).
 
-Only objects whose embedding was attempted and failed are queued. Objects that are never embedded, such as raw captures, entity pages or objects without text, are not. An encrypted capture isn't queued either: its vectors come from the plaintext, which a retry doesn't have. dpkms logs a warning for it.
+Besides objects from another instance (below), only objects whose embedding was attempted and failed are queued. Objects that are never embedded, such as raw captures, entity pages or objects without text, are not. An encrypted capture isn't queued either: its vectors come from the plaintext, which a retry doesn't have. dpkms logs a warning for it.
+
+## Objects from another instance
+
+Vectors don't travel between instances. An object that arrives through `federation.pull` or a federation push is stored, then queued to be embedded here under every model a capture is embedded with. It is one `embeddings:migrate` job for the objects of a page or a push, which runs within about a minute, and a failure is retried as above. Until it runs, the object is found by its words only. An object edited by a publisher you pull from loses its earlier vectors and is embedded again.
+
+- The text goes to the same providers as your captures: with a hosted model registered, what you receive is sent to it too.
+- Raw captures, entity pages and encrypted objects are not embedded.
+- A push into the database of a stopped instance leaves the job there. Its dpkms runs it at the next start.
+- Objects that arrived before dpkms queued them this way, or while it was killed, have no vector. Run `ctxt embeddings migrate --to <model_id>` once.
 
 ## Switch to another model
 
@@ -164,7 +173,7 @@ ctxt embeddings register <model_id> [--embedding-provider B] [--embedding-model 
 
 ### `list`
 
-`ctxt embeddings list` shows every model: dimension, the default (`*`), coverage, objects waiting for a retry, and when it was registered and deprecated. Coverage is the fraction of objects with a vector for the model; an empty database reports `1.00`. Waiting counts the objects queued because [their embedding failed](#when-embedding-fails-at-capture). `--format json` gives the same fields for scripts.
+`ctxt embeddings list` shows every model: dimension, the default (`*`), coverage, objects waiting to be embedded, and when it was registered and deprecated. Coverage is the fraction of objects with a vector for the model; an empty database reports `1.00`. Waiting counts the objects queued because [their embedding failed](#when-embedding-fails-at-capture) or because they [came from another instance](#objects-from-another-instance). `--format json` gives the same fields for scripts.
 
 ### `provider`
 
