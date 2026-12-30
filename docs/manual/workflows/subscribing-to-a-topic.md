@@ -76,6 +76,8 @@ object is stored once; an object the publisher edits is updated in
 place. Pulled objects carry a `pulled_from` metadata entry naming the
 publisher, the entry and the publisher's object id. An object already in
 your instance that did not come from this entry is never overwritten.
+What arrives is embedded with your own model, so semantic search finds it
+shortly after the pull ([details](../operations/embeddings.md#objects-from-another-instance)).
 
 The puller backs off when the publisher answers 429 (it waits the
 `Retry-After`, or the interval when that is longer) and does not retry a
